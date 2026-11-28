@@ -16,6 +16,11 @@ public sealed record LoginRequest(string Email, string Password);
 /// <summary>Rotating refresh token exchange.</summary>
 public sealed record RefreshRequest(string RefreshToken);
 
+/// <summary>Change the signed-in account's password.</summary>
+/// <param name="CurrentPassword">Proof of ownership; re-verified server-side.</param>
+/// <param name="NewPassword">Policy-checked, then hashed.</param>
+public sealed record ChangePasswordRequest(string CurrentPassword, string NewPassword);
+
 /// <summary>Issued credentials plus just enough account context to render a header.</summary>
 /// <param name="ExpiresIn">Access-token lifetime in seconds.</param>
 public sealed record TokenResponse(
