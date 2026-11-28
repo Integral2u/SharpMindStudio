@@ -48,6 +48,9 @@ public static class ErrorCodes
     /// <summary>The resource does not exist, or the caller may not see it.</summary>
     public const string NotFound = "not_found";
 
+    /// <summary>The account's plan does not allow this action.</summary>
+    public const string LimitReached = "limit_reached";
+
     /// <summary>Temporarily unavailable; retry.</summary>
     public const string Unavailable = "unavailable";
 }
