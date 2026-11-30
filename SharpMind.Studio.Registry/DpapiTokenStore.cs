@@ -1,15 +1,13 @@
-using System.Security.Cryptography;
 using System.Text.Json;
 
 namespace SharpMind.Studio.Registry;
 
 /// <summary>
-/// Persists the session across restarts, DPAPI-protected for the current Windows user.
+/// Persists the session across restarts.
 /// </summary>
 /// <remarks>
-/// Tokens are encrypted with the OS user key, so another account on the machine cannot read
-/// them. On non-Windows platforms it degrades to memory only: the app still runs, the session
-/// just does not survive a restart.
+/// Stored through <see cref="ProtectedFile"/>: DPAPI on Windows, a <c>0600</c> file elsewhere.
+/// A corrupt or foreign file simply means "signed out", never a crash.
 /// </remarks>
 public sealed class DpapiTokenStore : ITokenStore
 {
@@ -56,21 +54,18 @@ public sealed class DpapiTokenStore : ITokenStore
         }
         catch (IOException)
         {
-            // Leaving a stale file is harmless: the next Load cannot decrypt an empty state.
+            // A stale file is harmless: the next Load cannot decrypt an empty state.
         }
     }
 
     private void Load()
     {
-        if (!OperatingSystem.IsWindows() || !File.Exists(_path))
+        if (!File.Exists(_path))
             return;
 
         try
         {
-            byte[] protectedBytes = File.ReadAllBytes(_path);
-            byte[] plain = ProtectedData.Unprotect(protectedBytes, optionalEntropy: null, DataProtectionScope.CurrentUser);
-
-            Tokens? tokens = JsonSerializer.Deserialize<Tokens>(plain, Json);
+            Tokens? tokens = JsonSerializer.Deserialize<Tokens>(ProtectedFile.Read(_path), Json);
 
             if (tokens is { Access.Length: > 0, Refresh.Length: > 0 })
                 _memory.Save(tokens.Access, tokens.Refresh);
@@ -83,21 +78,13 @@ public sealed class DpapiTokenStore : ITokenStore
 
     private void Persist()
     {
-        if (!OperatingSystem.IsWindows())
-            return;
-
         try
         {
-            string? directory = Path.GetDirectoryName(_path);
-            if (directory is not null)
-                Directory.CreateDirectory(directory);
-
             byte[] plain = JsonSerializer.SerializeToUtf8Bytes(
                 new Tokens(_memory.AccessToken ?? string.Empty, _memory.RefreshToken ?? string.Empty),
                 Json);
 
-            byte[] protectedBytes = ProtectedData.Protect(plain, optionalEntropy: null, DataProtectionScope.CurrentUser);
-            File.WriteAllBytes(_path, protectedBytes);
+            ProtectedFile.Write(_path, plain);
         }
         catch (Exception)
         {

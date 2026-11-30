@@ -1,12 +1,15 @@
-using System.Security.Cryptography;
 using System.Text.Json;
 
 namespace SharpMind.Studio.Registry;
 
 /// <summary>
-/// The instance's long-lived ES256 identity, DPAPI-protected for the current Windows user,
-/// plus the id the registry assigned it.
+/// The instance's long-lived ES256 identity, plus the id the registry assigned it.
 /// </summary>
+/// <remarks>
+/// Stored through <see cref="ProtectedFile"/>: DPAPI on Windows, a <c>0600</c> file elsewhere.
+/// Losing this file costs one re-registration, which consumes a plan slot until the old
+/// instance is revoked.
+/// </remarks>
 public sealed class InstanceKeyStore
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
@@ -26,17 +29,14 @@ public sealed class InstanceKeyStore
     }
 
     /// <summary>Read the saved identity, or null when there is none yet.</summary>
-    public (string InstanceId, byte[] PrivateKey) ? Load()
+    public (string InstanceId, byte[] PrivateKey)? Load()
     {
-        if (!OperatingSystem.IsWindows() || !File.Exists(_path))
+        if (!File.Exists(_path))
             return null;
 
         try
         {
-            byte[] plain = ProtectedData.Unprotect(
-                File.ReadAllBytes(_path), optionalEntropy: null, DataProtectionScope.CurrentUser);
-
-            StoredKey? stored = JsonSerializer.Deserialize<StoredKey>(plain, Json);
+            StoredKey? stored = JsonSerializer.Deserialize<StoredKey>(ProtectedFile.Read(_path), Json);
 
             if (stored is null || stored.InstanceId.Length == 0 || stored.PrivateKey.Length == 0)
                 return null;
@@ -45,6 +45,7 @@ public sealed class InstanceKeyStore
         }
         catch (Exception)
         {
+            // Corrupt or written by another user: register again.
             return null;
         }
     }
@@ -52,19 +53,12 @@ public sealed class InstanceKeyStore
     /// <summary>Persist the identity and the assigned instance id.</summary>
     public void Save(string instanceId, byte[] privateKey)
     {
-        if (!OperatingSystem.IsWindows())
-            return;
-
         try
         {
-            string? directory = Path.GetDirectoryName(_path);
-            if (directory is not null)
-                Directory.CreateDirectory(directory);
-
             byte[] plain = JsonSerializer.SerializeToUtf8Bytes(
                 new StoredKey(instanceId, Convert.ToBase64String(privateKey)), Json);
 
-            File.WriteAllBytes(_path, ProtectedData.Protect(plain, optionalEntropy: null, DataProtectionScope.CurrentUser));
+            ProtectedFile.Write(_path, plain);
         }
         catch (Exception)
         {
