@@ -11,6 +11,10 @@ public sealed record RegisterRequest(string Email, string Handle, string Passwor
 public sealed record RegisterResponse(string AccountId, string Handle, string Email);
 
 /// <summary>Password login. Guests use their own email, never the owner's.</summary>
+/// <param name="Email">
+/// Email address or handle. Anything containing <c>@</c> is treated as an email; otherwise the
+/// value is matched against a root account's handle.
+/// </param>
 public sealed record LoginRequest(string Email, string Password);
 
 /// <summary>Rotating refresh token exchange.</summary>
