@@ -35,7 +35,16 @@ public sealed record InvitationDetails(
     DateTimeOffset ExpiresAt);
 
 /// <summary>Guest accepts the invitation and chooses their own password.</summary>
-public sealed record AcceptInvitationRequest(string Password, string? DisplayName = null);
+/// <param name="Password">New password, or the existing one when <paramref name="ExistingAccount"/> is set.</param>
+/// <param name="DisplayName">Used only when creating an account.</param>
+/// <param name="ExistingAccount">
+/// True when the invitee already has a SharpMind Studio account under this email. The password
+/// is then verified rather than set, and the invitation attaches to that account.
+/// </param>
+public sealed record AcceptInvitationRequest(
+    string Password,
+    string? DisplayName = null,
+    bool ExistingAccount = false);
 
 /// <summary>An accepted guest, as the owner sees them.</summary>
 public sealed record GuestSummary(

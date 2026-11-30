@@ -21,6 +21,12 @@ public sealed record RefreshRequest(string RefreshToken);
 /// <param name="NewPassword">Policy-checked, then hashed.</param>
 public sealed record ChangePasswordRequest(string CurrentPassword, string NewPassword);
 
+/// <summary>Start a password reset. The response never reveals whether the email exists.</summary>
+public sealed record ForgotPasswordRequest(string Email);
+
+/// <summary>Finish a password reset with the single-use token from the email.</summary>
+public sealed record ResetPasswordRequest(string Token, string NewPassword);
+
 /// <summary>Issued credentials plus just enough account context to render a header.</summary>
 /// <param name="ExpiresIn">Access-token lifetime in seconds.</param>
 public sealed record TokenResponse(

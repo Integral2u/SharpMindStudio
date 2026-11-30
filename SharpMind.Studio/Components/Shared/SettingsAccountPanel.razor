@@ -27,7 +27,34 @@
 
             <label class="field">
                 <span class="field-label">Password</span>
-                <input type="password" autocomplete="current-password" @bind="_password" @bind:event="oninput" />
+                <span style="display:flex; gap:.4rem; align-items:center;">
+                    <input type="@(_showPassword ? "text" : "password")"
+                           autocomplete="current-password"
+                           @bind="_password" @bind:event="oninput" />
+
+                    <button type="button"
+                            class="btn"
+                            style="padding:0 .45rem; line-height:1;"
+                            title="@(_showPassword ? "Hide password" : "Show password")"
+                            aria-label="@(_showPassword ? "Hide password" : "Show password")"
+                            @onclick="() => _showPassword = !_showPassword">
+                        @if (_showPassword)
+                        {
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                                <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8S1 12 1 12z" />
+                                <circle cx="12" cy="12" r="3" />
+                                <line x1="1" y1="1" x2="23" y2="23" />
+                            </svg>
+                        }
+                        else
+                        {
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                                <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8S1 12 1 12z" />
+                                <circle cx="12" cy="12" r="3" />
+                            </svg>
+                        }
+                    </button>
+                </span>
             </label>
 
             @if (_error is not null)
@@ -108,6 +135,7 @@
     private string _password = "";
     private string? _error;
     private bool _busy;
+    private bool _showPassword;
 
     protected override void OnInitialized() => Session.Changed += OnChanged;
 

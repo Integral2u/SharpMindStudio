@@ -1,5 +1,6 @@
 ﻿using SharpMind.Studio;
 using SharpMind.Studio.Components;
+using SharpMind.Studio.Registry;
 using SharpMind.Studio.Services;
 using SharpMind.Studio.Services.Chat;
 using SharpMind.Studio.Core.Storage;
@@ -44,6 +45,18 @@ builder.Services.AddSingleton<ComputeIdleService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<ComputeIdleService>());
 builder.Services.AddSingleton(SshKnownHosts.Default);
 builder.Services.AddSingleton<SshHostService>();
+
+// Account service. Tokens are in memory for now; the OS keystore comes with the pairing work.
+builder.Services.AddSingleton(new RegistryOptions
+{
+    BaseUrl = builder.Configuration["Studio:RegistryUrl"] ?? "https://app.integral2u.com",
+});
+builder.Services.AddSingleton<ITokenStore, DpapiTokenStore>();
+builder.Services.AddSingleton(sp => new RegistryClient(
+    new HttpClient(),
+    sp.GetRequiredService<RegistryOptions>(),
+    sp.GetRequiredService<ITokenStore>()));
+builder.Services.AddSingleton<RegistrySession>();
 builder.Services.AddHttpClient<OpenRouterClient>(client =>
 {
     client.Timeout = Timeout.InfiniteTimeSpan;
@@ -152,6 +165,11 @@ builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 
 var app = builder.Build();
+
+// Reconnect a saved session before the first render. Skipped entirely when signed out, so a
+// cold start with no account makes no network call.
+if (app.Services.GetRequiredService<ITokenStore>().RefreshToken is { Length: > 0 })
+    await app.Services.GetRequiredService<RegistrySession>().TryRestoreAsync();
 
 var mcpHost = app.Services.GetRequiredService<SharpMind.Studio.Core.Mcp.McpServerHost>();
 mcpHost.ClientCapabilities = A2uiMcp.Capabilities();
