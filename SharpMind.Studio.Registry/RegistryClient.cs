@@ -6,6 +6,7 @@ using SharpMind.Studio.Contracts.Auth;
 using SharpMind.Studio.Contracts.Billing;
 using SharpMind.Studio.Contracts.Contexts;
 using SharpMind.Studio.Contracts.Errors;
+using SharpMind.Studio.Contracts.Instances;
 
 namespace SharpMind.Studio.Registry;
 
@@ -87,6 +88,28 @@ public sealed class RegistryClient
     /// <summary>Personal plus guest contexts.</summary>
     public Task<ContextsResponse?> GetContextsAsync(CancellationToken cancellationToken = default) =>
         GetAsync<ContextsResponse>("v1/contexts", cancellationToken);
+
+    /// <summary>Register this machine as an instance. Idempotent by public key.</summary>
+    public async Task<InstanceSummary?> RegisterInstanceAsync(
+        string label,
+        string platform,
+        string publicKey,
+        CancellationToken cancellationToken = default)
+    {
+        using HttpResponseMessage response = await SendAsync(
+            HttpMethod.Post,
+            "v1/instances",
+            new InstanceRegistration(label, platform, publicKey),
+            cancellationToken).ConfigureAwait(false);
+
+        return response.IsSuccessStatusCode
+            ? await response.Content.ReadFromJsonAsync<InstanceSummary>(Json, cancellationToken).ConfigureAwait(false)
+            : null;
+    }
+
+    /// <summary>Instances on this account, with the plan ceiling.</summary>
+    public Task<InstancesResponse?> GetInstancesAsync(CancellationToken cancellationToken = default) =>
+        GetAsync<InstancesResponse>("v1/instances", cancellationToken);
 
     /// <summary>Feature map, hidden entries already omitted by the server.</summary>
     public async Task<Dictionary<string, Contracts.Features.FeatureState>> GetFeaturesAsync(

@@ -1,0 +1,207 @@
+using System.Net.WebSockets;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using SharpMind.Studio.Contracts.Instances;
+using SharpMind.Studio.Contracts.Presence;
+
+namespace SharpMind.Studio.Registry;
+
+/// <summary>
+/// Holds one presence socket while the user is signed in, so the registry can say this
+/// instance is running.
+/// </summary>
+/// <remarks>
+/// The socket is the presence: connect, prove the key, stay connected. Nothing is polled and
+/// nothing is persisted beyond the instance id and the key. Reconnects back off so a registry
+/// restart does not stampede.
+/// </remarks>
+public sealed class InstancePresenceService : BackgroundService
+{
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    private readonly RegistrySession _session;
+    private readonly RegistryClient _client;
+    private readonly RegistryOptions _options;
+    private readonly InstanceKeyStore _keys;
+    private readonly ILogger<InstancePresenceService> _logger;
+
+    /// <summary>Create the service.</summary>
+    public InstancePresenceService(
+        RegistrySession session,
+        RegistryClient client,
+        RegistryOptions options,
+        InstanceKeyStore keys,
+        ILogger<InstancePresenceService> logger)
+    {
+        _session = session;
+        _client = client;
+        _options = options;
+        _keys = keys;
+        _logger = logger;
+    }
+
+    /// <summary>True while the registry considers this instance online.</summary>
+    public bool IsOnline { get; private set; }
+
+    /// <summary>The registry-assigned instance id, once registered.</summary>
+    public string? InstanceId { get; private set; }
+
+    /// <inheritdoc />
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        TimeSpan backoff = TimeSpan.FromSeconds(3);
+
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            try
+            {
+                if (!_session.IsSignedIn)
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(2), stoppingToken).ConfigureAwait(false);
+                    continue;
+                }
+
+                await RunConnectedAsync(stoppingToken).ConfigureAwait(false);
+                backoff = TimeSpan.FromSeconds(3);
+            }
+            catch (OperationCanceledException)
+            {
+                // Shutting down.
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Presence connection ended");
+            }
+            finally
+            {
+                IsOnline = false;
+            }
+
+            try
+            {
+                await Task.Delay(backoff, stoppingToken).ConfigureAwait(false);
+                backoff = TimeSpan.FromSeconds(Math.Min(backoff.TotalSeconds * 2, 60));
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+        }
+    }
+
+    private async Task RunConnectedAsync(CancellationToken cancellationToken)
+    {
+        (string instanceId, byte[] privateKey) = await EnsureRegisteredAsync(cancellationToken).ConfigureAwait(false);
+
+        using ECDsa key = ECDsa.Create();
+        key.ImportPkcs8PrivateKey(privateKey, out _);
+
+        using var socket = new ClientWebSocket();
+        socket.Options.KeepAliveInterval = TimeSpan.FromSeconds(20);
+
+        await socket.ConnectAsync(PresenceUri(), cancellationToken).ConfigureAwait(false);
+
+        await SendAsync(socket, new { type = "hello", instanceId }, cancellationToken).ConfigureAwait(false);
+
+        using JsonDocument challenge = await ReceiveAsync(socket, cancellationToken).ConfigureAwait(false);
+        string nonce = challenge.RootElement.GetProperty("nonce").GetString()!;
+
+        byte[] data = Encoding.UTF8.GetBytes(PresenceProtocol.SigningString(instanceId, nonce));
+        string signature = Convert.ToBase64String(key.SignData(
+            data, HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation));
+
+        await SendAsync(socket, new { type = "proof", signature }, cancellationToken).ConfigureAwait(false);
+
+        using JsonDocument ready = await ReceiveAsync(socket, cancellationToken).ConfigureAwait(false);
+
+        if (ready.RootElement.GetProperty("type").GetString() != "ready")
+        {
+            _logger.LogWarning("Registry refused presence: {Reply}", ready.RootElement.ToString());
+            return;
+        }
+
+        IsOnline = true;
+        _logger.LogInformation("Instance {InstanceId} is online", instanceId);
+
+        byte[] incoming = new byte[256];
+
+        while (socket.State == WebSocketState.Open && !cancellationToken.IsCancellationRequested)
+        {
+            // The server ignores everything but close; a periodic frame keeps the path warm.
+            await Task.Delay(TimeSpan.FromSeconds(25), cancellationToken).ConfigureAwait(false);
+
+            await SendAsync(socket, new { type = "ping" }, cancellationToken).ConfigureAwait(false);
+
+            // Drain anything the server sent, without blocking the loop.
+            if (socket.State == WebSocketState.Open)
+            {
+                using var drain = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                drain.CancelAfter(TimeSpan.FromMilliseconds(50));
+
+                try
+                {
+                    await socket.ReceiveAsync(incoming, drain.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    // Nothing waiting: normal.
+                }
+            }
+        }
+    }
+
+    private async Task<(string InstanceId, byte[] PrivateKey)> EnsureRegisteredAsync(CancellationToken cancellationToken)
+    {
+        if (_keys.Load() is { } saved)
+        {
+            InstanceId = saved.InstanceId;
+            return saved;
+        }
+
+        using ECDsa key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        string publicKey = Convert.ToBase64String(key.ExportSubjectPublicKeyInfo());
+        byte[] privateKey = key.ExportPkcs8PrivateKey();
+
+        InstanceSummary? registered = await _client
+            .RegisterInstanceAsync(Environment.MachineName, PlatformName(), publicKey, cancellationToken)
+            .ConfigureAwait(false);
+
+        if (registered is null)
+            throw new InvalidOperationException("Instance registration failed. Check the account plan and sign in again.");
+
+        _keys.Save(registered.Id, privateKey);
+        InstanceId = registered.Id;
+
+        return (registered.Id, privateKey);
+    }
+
+    private Uri PresenceUri()
+    {
+        var baseUri = new Uri(_options.BaseUrl.TrimEnd('/'));
+        string scheme = baseUri.Scheme == "https" ? "wss" : "ws";
+
+        return new Uri($"{scheme}://{baseUri.Authority}/v1/presence");
+    }
+
+    private static string PlatformName() =>
+        OperatingSystem.IsWindows() ? "windows" :
+        OperatingSystem.IsMacOS() ? "macos" : "linux";
+
+    private static Task SendAsync(WebSocket socket, object message, CancellationToken cancellationToken) =>
+        socket.SendAsync(
+            JsonSerializer.SerializeToUtf8Bytes(message, Json),
+            WebSocketMessageType.Text,
+            endOfMessage: true,
+            cancellationToken);
+
+    private static async Task<JsonDocument> ReceiveAsync(WebSocket socket, CancellationToken cancellationToken)
+    {
+        byte[] buffer = new byte[8192];
+        WebSocketReceiveResult result = await socket.ReceiveAsync(buffer, cancellationToken).ConfigureAwait(false);
+
+        return JsonDocument.Parse(buffer.AsMemory(0, result.Count));
+    }
+}

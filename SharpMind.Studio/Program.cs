@@ -57,6 +57,8 @@ builder.Services.AddSingleton(sp => new RegistryClient(
     sp.GetRequiredService<RegistryOptions>(),
     sp.GetRequiredService<ITokenStore>()));
 builder.Services.AddSingleton<RegistrySession>();
+builder.Services.AddSingleton<InstanceKeyStore>();
+builder.Services.AddHostedService<InstancePresenceService>();
 builder.Services.AddHttpClient<OpenRouterClient>(client =>
 {
     client.Timeout = Timeout.InfiniteTimeSpan;
