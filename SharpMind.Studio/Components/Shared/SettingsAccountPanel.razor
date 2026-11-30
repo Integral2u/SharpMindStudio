@@ -1,6 +1,7 @@
 @using SharpMind.Studio.Registry
 @implements IDisposable
 @inject RegistrySession Session
+@inject RegistryOptions Options
 @inject IJSRuntime JS
 
 <details class="panel settings-collapsible" open>
@@ -66,7 +67,7 @@
                 <button type="button" class="btn primary" disabled="@_busy" @onclick="SignInAsync">
                     @(_busy ? "Signing in..." : "Sign in")
                 </button>
-                <a class="small faint" href="https://www.integral2u.com/wiki/" target="_blank" rel="noopener">Forgot password?</a>
+                <a class="small faint" href="@($"{Options.BaseUrl.TrimEnd('/')}/forgot")" target="_blank" rel="noopener">Forgot password?</a>
             </div>
         }
         else
