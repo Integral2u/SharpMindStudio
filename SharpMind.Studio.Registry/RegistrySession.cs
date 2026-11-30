@@ -94,6 +94,14 @@ public sealed class RegistrySession
         Raise();
     }
 
+    /// <summary>Start a checkout and return the URL to open.</summary>
+    public Task<string?> CreateCheckoutUrlAsync(CancellationToken cancellationToken = default) =>
+        _client.CreateCheckoutAsync(cancellationToken);
+
+    /// <summary>Open the billing portal and return the URL to open.</summary>
+    public Task<string?> CreatePortalUrlAsync(CancellationToken cancellationToken = default) =>
+        _client.CreatePortalAsync(cancellationToken);
+
     private async Task LoadDetailsAsync(CancellationToken cancellationToken)
     {
         Plan = await _client.GetPlanAsync(cancellationToken).ConfigureAwait(false);

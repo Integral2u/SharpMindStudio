@@ -1,0 +1,192 @@
+@using SharpMind.Studio.Registry
+@implements IDisposable
+@inject RegistrySession Session
+@inject IJSRuntime JS
+
+<details class="panel settings-collapsible" open>
+    <summary class="panel-head">
+        <div>
+            <div class="eyebrow">Account</div>
+            <h2>@(Session.IsSignedIn ? Session.Account!.Handle : "Sign in")</h2>
+        </div>
+        <span class="faint small mono">@(Session.IsSignedIn ? Session.Plan?.Tier : "signed out")</span>
+    </summary>
+
+    <div class="panel-body stack">
+        @if (!Session.IsSignedIn)
+        {
+            <span class="small faint">
+                Signing in is optional. Local models, chats and training keep working without it;
+                an account is needed for remote access and for inviting guests.
+            </span>
+
+            <label class="field">
+                <span class="field-label">Email</span>
+                <input type="email" autocomplete="username" @bind="_email" @bind:event="oninput" />
+            </label>
+
+            <label class="field">
+                <span class="field-label">Password</span>
+                <input type="password" autocomplete="current-password" @bind="_password" @bind:event="oninput" />
+            </label>
+
+            @if (_error is not null)
+            {
+                <span class="small" style="color:#fca5a5">@_error</span>
+            }
+
+            <div class="row">
+                <button type="button" class="btn primary" disabled="@_busy" @onclick="SignInAsync">
+                    @(_busy ? "Signing in..." : "Sign in")
+                </button>
+                <a class="small faint" href="https://www.integral2u.com/wiki/" target="_blank" rel="noopener">Forgot password?</a>
+            </div>
+        }
+        else
+        {
+            <div class="kv">
+                <span class="faint">Email</span>
+                <span class="mono">@Session.Account!.Email</span>
+            </div>
+            <div class="kv">
+                <span class="faint">Confirmed</span>
+                <span class="mono">@(Session.Plan?.EmailVerified == true ? "yes" : "no")</span>
+            </div>
+            <div class="kv">
+                <span class="faint">Plan</span>
+                <span class="mono">@(Session.Plan?.Tier ?? "-")</span>
+            </div>
+            <div class="kv">
+                <span class="faint">Instances</span>
+                <span class="mono">@Format(Session.Plan?.MaxInstances)</span>
+            </div>
+            <div class="kv">
+                <span class="faint">Guest seats</span>
+                <span class="mono">@GuestSeats()</span>
+            </div>
+
+            @if (Session.HasMultipleContexts)
+            {
+                <div class="kv">
+                    <span class="faint">Acting as</span>
+                    <span class="mono">@Session.ActiveContext?.Label</span>
+                </div>
+                <div class="row">
+                    @foreach (var context in Session.Contexts)
+                    {
+                        <button type="button"
+                                class="btn @(context.Id == Session.ActiveContext?.Id ? "primary" : "")"
+                                @onclick="() => Session.SelectContext(context.Id)">
+                            @context.Label
+                        </button>
+                    }
+                </div>
+            }
+
+            @if (_error is not null)
+            {
+                <span class="small" style="color:#fca5a5">@_error</span>
+            }
+
+            <div class="row">
+                @if (Session.Plan?.Tier is "paid" or "internal")
+                {
+                    <button type="button" class="btn" disabled="@_busy" @onclick="ManageAsync">Manage subscription</button>
+                }
+                else
+                {
+                    <button type="button" class="btn primary" disabled="@_busy" @onclick="ManageAsync">Upgrade to Remote</button>
+                }
+                <button type="button" class="btn" disabled="@_busy" @onclick="SignOutAsync">Sign out</button>
+            </div>
+        }
+    </div>
+</details>
+
+@code {
+    private string _email = "";
+    private string _password = "";
+    private string? _error;
+    private bool _busy;
+
+    protected override void OnInitialized() => Session.Changed += OnChanged;
+
+    private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Session.Changed -= OnChanged;
+
+    private async Task SignInAsync()
+    {
+        _busy = true;
+        _error = null;
+
+        try
+        {
+            await Session.SignInAsync(_email.Trim(), _password);
+            _password = "";
+        }
+        catch (RegistryException ex)
+        {
+            _error = ex.Code switch
+            {
+                "invalid_credentials" => "Email or password is incorrect.",
+                "too_many_attempts" => "Too many attempts. Wait a few minutes.",
+                "forbidden" => "That account is not active.",
+                _ => ex.Message,
+            };
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task SignOutAsync()
+    {
+        _busy = true;
+        try { await Session.SignOutAsync(); }
+        finally { _busy = false; }
+    }
+
+    private async Task ManageAsync()
+    {
+        _busy = true;
+        _error = null;
+
+        try
+        {
+            string? url = Session.Plan?.Tier is "paid" or "internal"
+                ? await Session.CreatePortalUrlAsync()
+                : await Session.CreateCheckoutUrlAsync();
+
+            if (url is null)
+            {
+                _error = "Billing is not available right now.";
+                return;
+            }
+
+            await JS.InvokeVoidAsync("open", url, "_blank");
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private static string Format(int? value) => value switch
+    {
+        null => "-",
+        < 0 => "unlimited",
+        _ => value.Value.ToString(System.Globalization.CultureInfo.InvariantCulture),
+    };
+
+    private string GuestSeats()
+    {
+        if (Session.Plan is not { } plan)
+            return "-";
+
+        return plan.MaxGuests < 0
+            ? "unlimited"
+            : $"{plan.GuestsUsed} of {plan.MaxGuests}";
+    }
+}
