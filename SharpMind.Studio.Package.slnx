@@ -6,6 +6,7 @@
   <Project Path="SharpMind.Studio.ComputeHost/SharpMind.Studio.ComputeHost.csproj" />
   <Project Path="SharpMind.Studio.Contracts/SharpMind.Studio.Contracts.csproj" />
   <Project Path="SharpMind.Studio.Core/SharpMind.Studio.Core.csproj" />
+  <Project Path="SharpMind.Studio.Registry/SharpMind.Studio.Registry.csproj" />
   <Project Path="SharpMind.Studio.Tests/SharpMind.Studio.Tests.csproj" />
   <Project Path="SharpMind.Studio.UI/SharpMind.Studio.UI.csproj" />
   <Project Path="SharpMind.Studio/SharpMind.Studio.csproj" />
