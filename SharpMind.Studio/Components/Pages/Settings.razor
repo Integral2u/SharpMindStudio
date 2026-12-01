@@ -968,9 +968,9 @@ else if (_tab == "pair")
         <div class="panel-body stack">
             <label class="tool-toggle">
                 <input type="checkbox" checked="@_lanEnabled" @onchange="SetLanEnabled" />
-                <span>Allow LAN device pairing</span>
+                <span>Allow phone access</span>
             </label>
-            <div class="small faint">Lets phones on this network connect. Takes effect immediately; no restart needed. Pairing setup stays loopback-only.</div>
+            <div class="small faint">Lets paired phones connect on this network, and through your account's integral2u.com address while you are signed in. Takes effect immediately; no restart needed. Pairing setup stays loopback-only.</div>
             <div class="status-line">@_lanStatus</div>
 
             <GatewayAdminPanel LanEnabled="_lanEnabled" />

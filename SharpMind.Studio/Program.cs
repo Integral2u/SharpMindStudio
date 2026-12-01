@@ -1,4 +1,5 @@
-﻿using SharpMind.Studio;
+﻿using Microsoft.AspNetCore.HttpOverrides;
+using SharpMind.Studio;
 using SharpMind.Studio.Components;
 using SharpMind.Studio.Registry;
 using SharpMind.Studio.Services;
@@ -60,6 +61,18 @@ builder.Services.AddSingleton<RegistrySession>();
 builder.Services.AddSingleton<InstanceKeyStore>();
 builder.Services.AddSingleton<InstancePresenceService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<InstancePresenceService>());
+builder.Services.AddSingleton<InstanceTunnelService>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<InstanceTunnelService>());
+
+// Tunnel requests arrive from loopback; forwarded headers restore the phone's address, host and
+// scheme. Only loopback counts as a trusted proxy, so a LAN client cannot spoof them.
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders =
+        ForwardedHeaders.XForwardedFor |
+        ForwardedHeaders.XForwardedHost |
+        ForwardedHeaders.XForwardedProto;
+});
 builder.Services.AddHttpClient<OpenRouterClient>(client =>
 {
     client.Timeout = Timeout.InfiniteTimeSpan;
@@ -179,6 +192,8 @@ mcpHost.ClientCapabilities = A2uiMcp.Capabilities();
 mcpHost.CallMeta = A2uiMcp.CallMeta();
 
 // Configure the HTTP request pipeline.
+app.UseForwardedHeaders();
+
 if (!app.Environment.IsDevelopment())
 {
     app.UseExceptionHandler("/Error", createScopeForErrors: true);

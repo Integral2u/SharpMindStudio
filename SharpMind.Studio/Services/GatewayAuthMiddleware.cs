@@ -7,7 +7,7 @@ public sealed class GatewayAuthMiddleware(RequestDelegate next)
 {
     public async Task InvokeAsync(HttpContext context, GatewayService gateway)
     {
-        if (GatewayEndpoints.IsLoopback(context))
+        if (GatewayEndpoints.IsLoopback(context) && !TunnelOrigin.IsTunneled(context.Request))
         {
             context.Items["GatewayAdmin"] = true;
             await next(context);

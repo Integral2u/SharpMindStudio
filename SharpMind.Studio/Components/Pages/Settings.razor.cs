@@ -263,8 +263,8 @@ public partial class Settings
         _lanEnabled = args.Value is true;
         Gateway.SaveLanEnabled(_lanEnabled);
         _lanStatus = _lanEnabled
-            ? "LAN pairing is on. Phones on this network can connect now."
-            : "LAN pairing is off. Phones are disconnected.";
+            ? "Phone access is on. Paired devices can connect on this network and through your account address."
+            : "Phone access is off. Connected devices are disconnected.";
     }
 
     private async Task ResetServerAsync()

@@ -8,6 +8,19 @@ public sealed class RegistryOptions
 
     /// <summary>Override for staging or a local instance.</summary>
     public static RegistryOptions ForBaseUrl(string baseUrl) => new() { BaseUrl = baseUrl.TrimEnd('/') };
+
+    /// <summary>The account's vanity host, e.g. <c>https://bob.integral2u.com</c>.</summary>
+    public string VanityUrl(string handle)
+    {
+        var uri = new Uri(BaseUrl);
+        string host = uri.Host;
+
+        // app.example.com → example.com; the handle replaces the first label.
+        if (host.StartsWith("app.", StringComparison.OrdinalIgnoreCase))
+            host = host[4..];
+
+        return $"{uri.Scheme}://{handle.ToLowerInvariant()}.{host}";
+    }
 }
 
 /// <summary>

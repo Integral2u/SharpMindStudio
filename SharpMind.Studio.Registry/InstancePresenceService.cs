@@ -136,23 +136,62 @@ public sealed class InstancePresenceService : BackgroundService
         // timeout" would drop the connection every keep-alive interval.
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         Task keepAlive = KeepAliveAsync(socket, lifetime.Token);
+        Task signOutWatch = WatchSignOutAsync(socket, lifetime);
 
         try
         {
-            await DrainAsync(socket, cancellationToken).ConfigureAwait(false);
+            await DrainAsync(socket, lifetime.Token).ConfigureAwait(false);
         }
         finally
         {
             lifetime.Cancel();
 
-            try
+            foreach (Task task in new[] { keepAlive, signOutWatch })
             {
-                await keepAlive.ConfigureAwait(false);
+                try
+                {
+                    await task.ConfigureAwait(false);
+                }
+                catch (Exception)
+                {
+                    // Whatever ended the socket will be reported by the receive loop.
+                }
             }
-            catch (Exception)
+        }
+    }
+
+    private async Task WatchSignOutAsync(WebSocket socket, CancellationTokenSource lifetime)
+    {
+        try
+        {
+            while (!lifetime.IsCancellationRequested)
             {
-                // Whatever ended the socket will be reported by the receive loop.
+                await Task.Delay(TimeSpan.FromSeconds(2), lifetime.Token).ConfigureAwait(false);
+
+                if (_session.IsSignedIn)
+                    continue;
+
+                if (socket.State == WebSocketState.Open)
+                {
+                    try
+                    {
+                        await socket.CloseOutputAsync(
+                            WebSocketCloseStatus.NormalClosure,
+                            "signed out",
+                            CancellationToken.None).ConfigureAwait(false);
+                    }
+                    catch (Exception)
+                    {
+                        // Already gone.
+                    }
+                }
+
+                return;
             }
+        }
+        catch (OperationCanceledException)
+        {
+            // The connection ended first.
         }
     }
 
