@@ -1,6 +1,7 @@
 using SharpMind.Studio.Contracts.Auth;
 using SharpMind.Studio.Contracts.Billing;
 using SharpMind.Studio.Contracts.Contexts;
+using SharpMind.Studio.Contracts.Instances;
 
 namespace SharpMind.Studio.Registry;
 
@@ -101,6 +102,14 @@ public sealed class RegistrySession
     /// <summary>Open the billing portal and return the URL to open.</summary>
     public Task<string?> CreatePortalUrlAsync(CancellationToken cancellationToken = default) =>
         _client.CreatePortalAsync(cancellationToken);
+
+    /// <summary>Instances on the account, with the plan ceiling.</summary>
+    public Task<InstancesResponse?> GetInstancesAsync(CancellationToken cancellationToken = default) =>
+        _client.GetInstancesAsync(cancellationToken);
+
+    /// <summary>Revoke an instance, freeing its plan slot.</summary>
+    public Task<bool> RevokeInstanceAsync(string id, CancellationToken cancellationToken = default) =>
+        _client.RevokeInstanceAsync(id, cancellationToken);
 
     private async Task LoadDetailsAsync(CancellationToken cancellationToken)
     {

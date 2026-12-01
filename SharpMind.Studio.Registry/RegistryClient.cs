@@ -111,6 +111,18 @@ public sealed class RegistryClient
     public Task<InstancesResponse?> GetInstancesAsync(CancellationToken cancellationToken = default) =>
         GetAsync<InstancesResponse>("v1/instances", cancellationToken);
 
+    /// <summary>Revoke an instance, freeing its plan slot. Returns false when it is already gone.</summary>
+    public async Task<bool> RevokeInstanceAsync(string id, CancellationToken cancellationToken = default)
+    {
+        using HttpResponseMessage response = await SendAsync(
+            HttpMethod.Delete,
+            "v1/instances/" + Uri.EscapeDataString(id),
+            null,
+            cancellationToken).ConfigureAwait(false);
+
+        return response.IsSuccessStatusCode;
+    }
+
     /// <summary>Feature map, hidden entries already omitted by the server.</summary>
     public async Task<Dictionary<string, Contracts.Features.FeatureState>> GetFeaturesAsync(
         CancellationToken cancellationToken = default)

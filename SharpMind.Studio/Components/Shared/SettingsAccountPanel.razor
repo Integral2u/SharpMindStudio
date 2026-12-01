@@ -1,7 +1,9 @@
 @using SharpMind.Studio.Registry
+@using SharpMind.Studio.Contracts.Instances
 @implements IDisposable
 @inject RegistrySession Session
 @inject RegistryOptions Options
+@inject InstancePresenceService Presence
 @inject IJSRuntime JS
 
 <details class="panel settings-collapsible" open>
@@ -86,12 +88,54 @@
             </div>
             <div class="kv">
                 <span class="faint">Instances</span>
-                <span class="mono">@Format(Session.Plan?.MaxInstances)</span>
+                <span class="mono">@InstanceUsage()</span>
             </div>
             <div class="kv">
                 <span class="faint">Guest seats</span>
                 <span class="mono">@GuestSeats()</span>
             </div>
+
+            @if (_instances is { } loaded)
+            {
+                @if (loaded.Instances.Count == 0)
+                {
+                    <span class="small faint">
+                        No instances yet. This machine registers itself the first time it connects.
+                    </span>
+                }
+                else
+                {
+                    <div class="instance-list">
+                        @foreach (InstanceSummary instance in loaded.Instances)
+                        {
+                            <div class="instance-row">
+                                <span class="dot @(instance.Online ? "" : "off")"
+                                      title="@(instance.Online ? "Online now" : "Not connected")"></span>
+                                <span class="instance-name mono small" title="@instance.Label">@instance.Label</span>
+                                <span class="faint small">@instance.Platform</span>
+
+                                @if (IsCurrent(instance))
+                                {
+                                    <span class="faint small" title="The instance you are using right now">this machine</span>
+                                    <span></span>
+                                }
+                                else
+                                {
+                                    <span class="faint small">@Seen(instance)</span>
+                                    <button type="button"
+                                            class="btn"
+                                            style="padding:.15rem .5rem; font-size:.72rem;"
+                                            disabled="@_busy"
+                                            title="Remove this instance and free its slot"
+                                            @onclick="() => RevokeAsync(instance)">
+                                        Revoke
+                                    </button>
+                                }
+                            </div>
+                        }
+                    </div>
+                }
+            }
 
             @if (Session.HasMultipleContexts)
             {
@@ -138,11 +182,125 @@
     private bool _busy;
     private bool _showPassword;
 
-    protected override void OnInitialized() => Session.Changed += OnChanged;
+    private InstancesResponse? _instances;
+    private Timer? _timer;
+    private bool _loadingInstances;
 
-    private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
+    protected override void OnInitialized()
+    {
+        Session.Changed += OnChanged;
 
-    public void Dispose() => Session.Changed -= OnChanged;
+        // Presence flips on a background socket, so the list polls. Ten seconds is plenty for a
+        // settings panel, and it keeps a machine that quit from sitting green forever.
+        _timer = new Timer(
+            _ => _ = InvokeAsync(async () =>
+            {
+                if (Session.IsSignedIn)
+                    await LoadInstancesAsync();
+            }),
+            state: null,
+            TimeSpan.FromSeconds(2),
+            TimeSpan.FromSeconds(10));
+    }
+
+    private void OnChanged(object? sender, EventArgs e)
+    {
+        _ = InvokeAsync(async () =>
+        {
+            if (Session.IsSignedIn)
+            {
+                await LoadInstancesAsync();
+                return;
+            }
+
+            _instances = null;
+            StateHasChanged();
+        });
+    }
+
+    public void Dispose()
+    {
+        Session.Changed -= OnChanged;
+        _timer?.Dispose();
+    }
+
+    private async Task LoadInstancesAsync()
+    {
+        if (!Session.IsSignedIn || _loadingInstances)
+            return;
+
+        _loadingInstances = true;
+
+        try
+        {
+            InstancesResponse? loaded = await Session.GetInstancesAsync();
+
+            if (loaded is not null)
+                _instances = loaded;
+        }
+        catch (Exception)
+        {
+            // Leave the last known list on screen; the next tick retries.
+        }
+        finally
+        {
+            _loadingInstances = false;
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private async Task RevokeAsync(InstanceSummary instance)
+    {
+        _busy = true;
+        _error = null;
+
+        try
+        {
+            if (!await Session.RevokeInstanceAsync(instance.Id))
+            {
+                _error = $"Could not revoke {instance.Label}.";
+                return;
+            }
+
+            await LoadInstancesAsync();
+        }
+        finally
+        {
+            _busy = false;
+            StateHasChanged();
+        }
+    }
+
+    private bool IsCurrent(InstanceSummary instance) =>
+        Presence.InstanceId is { Length: > 0 } id && id == instance.Id;
+
+    private string InstanceUsage()
+    {
+        if (Session.Plan is not { } plan)
+            return "-";
+
+        int used = _instances?.Instances.Count ?? 0;
+
+        return plan.MaxInstances < 0
+            ? $"{used} of unlimited"
+            : $"{used} of {plan.MaxInstances}";
+    }
+
+    private static string Seen(InstanceSummary instance)
+    {
+        if (instance.Online)
+            return "online";
+
+        if (instance.LastSeenAt is not { } seen)
+            return "never connected";
+
+        TimeSpan age = DateTimeOffset.UtcNow - seen;
+
+        return age.TotalMinutes < 1 ? "last seen just now"
+            : age.TotalHours < 1 ? $"last seen {(int)age.TotalMinutes}m ago"
+            : age.TotalDays < 1 ? $"last seen {(int)age.TotalHours}h ago"
+            : $"last seen {(int)age.TotalDays}d ago";
+    }
 
     private async Task SignInAsync()
     {
@@ -201,13 +359,6 @@
             _busy = false;
         }
     }
-
-    private static string Format(int? value) => value switch
-    {
-        null => "-",
-        < 0 => "unlimited",
-        _ => value.Value.ToString(System.Globalization.CultureInfo.InvariantCulture),
-    };
 
     private string GuestSeats()
     {

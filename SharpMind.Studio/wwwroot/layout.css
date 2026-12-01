@@ -626,6 +626,31 @@ button.nav-chat-link {
     background: var(--accent);
     box-shadow: 0 0 0 .2rem rgba(var(--accent-rgb), .12);
 }
+.dot.off {
+    background: var(--faint);
+    box-shadow: none;
+}
+
+/* Instance rows in the account panel: dot, name, platform, last seen, revoke. */
+.instance-list {
+    display: grid;
+    gap: .3rem;
+    padding: .45rem .55rem;
+    border: 1px solid var(--line);
+    border-radius: .5rem;
+    background: var(--overlay);
+}
+.instance-row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto auto auto;
+    align-items: center;
+    gap: .55rem;
+}
+.instance-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
 
 .nav-badge {
     margin-left: auto;
