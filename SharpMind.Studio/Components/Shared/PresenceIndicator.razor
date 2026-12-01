@@ -1,0 +1,44 @@
+@using SharpMind.Studio.Registry
+@implements IDisposable
+@inject RegistrySession Session
+@inject InstancePresenceService Presence
+
+<span class="dot" style="@DotStyle"></span>
+<span title="@Detail">@Label</span>
+
+@code {
+    private Timer? _timer;
+
+    protected override void OnInitialized()
+    {
+        Session.Changed += OnSessionChanged;
+
+        // Presence flips on a background socket, so the chip polls rather than waiting for a
+        // navigation. Three seconds is imperceptible and costs nothing on a desktop app.
+        _timer = new Timer(_ => _ = InvokeAsync(StateHasChanged), state: null, 3000, 3000);
+    }
+
+    private void OnSessionChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        Session.Changed -= OnSessionChanged;
+        _timer?.Dispose();
+    }
+
+    private bool Online => Session.IsSignedIn && Presence.IsOnline;
+
+    private string Label =>
+        !Session.IsSignedIn ? "offline"
+        : Online ? Session.Account!.Handle
+        : Session.Account!.Handle + " · offline";
+
+    private string DotStyle => Online
+        ? string.Empty
+        : "background: var(--faint); box-shadow: none;";
+
+    private string Detail =>
+        !Session.IsSignedIn ? "Not signed in. Settings \u2192 Account to sign in."
+        : Online ? "Instance online and reachable"
+        : "Signed in, but the instance is not connected to the registry";
+}

@@ -590,16 +590,17 @@ button.nav-chat-link {
 .topbar-links a:hover { color: var(--text); }
 .topbar-links .sponsor {
     padding: .24rem .7rem;
-    border: 1px solid rgba(var(--accent-rgb), .3);
+    border: 1px solid var(--line);
     border-radius: 99px;
-    color: var(--accent);
+    color: var(--faint);
     font-size: .7rem;
     font-weight: 600;
+    text-decoration: none;
 }
 .topbar-links .sponsor:hover {
-    color: var(--accent);
-    border-color: rgba(var(--accent-rgb), .55);
-    background: rgba(var(--accent-rgb), .08);
+    color: var(--text);
+    border-color: var(--line-2);
+    background: transparent;
 }
 .topbar-links .powered {
     padding: .24rem .7rem;
