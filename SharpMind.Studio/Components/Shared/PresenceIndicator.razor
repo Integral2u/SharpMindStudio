@@ -40,5 +40,6 @@
     private string Detail =>
         !Session.IsSignedIn ? "Not signed in. Settings \u2192 Account to sign in."
         : Online ? "Instance online and reachable"
+        : Presence.LastError is { Length: > 0 } error ? "Not connected: " + error
         : "Signed in, but the instance is not connected to the registry";
 }

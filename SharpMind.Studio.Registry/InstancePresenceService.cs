@@ -49,6 +49,9 @@ public sealed class InstancePresenceService : BackgroundService
     /// <summary>The registry-assigned instance id, once registered.</summary>
     public string? InstanceId { get; private set; }
 
+    /// <summary>Last connection failure, for the UI to show when the chip is grey.</summary>
+    public string? LastError { get; private set; }
+
     /// <inheritdoc />
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -73,6 +76,7 @@ public sealed class InstancePresenceService : BackgroundService
             }
             catch (Exception ex)
             {
+                LastError = ex.Message;
                 _logger.LogWarning(ex, "Presence connection ended");
             }
             finally
@@ -124,6 +128,7 @@ public sealed class InstancePresenceService : BackgroundService
         }
 
         IsOnline = true;
+        LastError = null;
         _logger.LogInformation("Instance {InstanceId} is online", instanceId);
 
         byte[] incoming = new byte[256];

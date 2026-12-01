@@ -834,3 +834,9 @@ body[data-appearance="light"] .studio-version a {
 body[data-appearance="light"] .topbar {
     background: var(--panel);
 }
+
+/* The account panel supplies its own reveal control; hide the engine's duplicate. */
+input::-ms-reveal,
+input::-ms-clear {
+    display: none;
+}

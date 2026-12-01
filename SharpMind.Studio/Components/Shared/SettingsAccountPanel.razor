@@ -28,14 +28,14 @@
 
             <label class="field">
                 <span class="field-label">Password</span>
-                <span style="display:flex; gap:.4rem; align-items:center;">
+                <span style="position:relative; display:block;">
                     <input type="@(_showPassword ? "text" : "password")"
                            autocomplete="current-password"
+                           style="padding-right:2.2rem;"
                            @bind="_password" @bind:event="oninput" />
 
                     <button type="button"
-                            class="btn"
-                            style="padding:0 .45rem; line-height:1;"
+                            style="position:absolute; right:.35rem; top:50%; transform:translateY(-50%); background:none; border:0; padding:.1rem; line-height:0; cursor:pointer; color:var(--faint);"
                             title="@(_showPassword ? "Hide password" : "Show password")"
                             aria-label="@(_showPassword ? "Hide password" : "Show password")"
                             @onclick="() => _showPassword = !_showPassword">
