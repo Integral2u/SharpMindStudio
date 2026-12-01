@@ -599,7 +599,7 @@ button.nav-chat-link {
 }
 .topbar-links .sponsor:hover {
     color: var(--text);
-    border-color: var(--line-2);
+    border-color: var(--line-strong);
     background: transparent;
 }
 .topbar-links .powered {
@@ -629,6 +629,52 @@ button.nav-chat-link {
 .dot.off {
     background: var(--faint);
     box-shadow: none;
+}
+
+/* Presence chip: status plus a right-click account menu. */
+.presence-chip {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: .45rem;
+    outline: none;
+    cursor: context-menu;
+}
+.presence-menu {
+    position: absolute;
+    top: calc(100% + .45rem);
+    left: 0;
+    z-index: 60;
+    min-width: 14rem;
+    display: grid;
+    gap: .1rem;
+    padding: .35rem;
+    border: 1px solid var(--line-strong);
+    border-radius: .55rem;
+    background: var(--panel);
+    box-shadow: 0 14px 36px rgba(0, 0, 0, .38);
+    cursor: default;
+}
+.presence-menu-head {
+    display: grid;
+    gap: .1rem;
+    padding: .35rem .55rem .45rem;
+    border-bottom: 1px solid var(--line);
+}
+.presence-menu-item {
+    width: 100%;
+    padding: .4rem .55rem;
+    border: 0;
+    border-radius: .35rem;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-size: .78rem;
+    text-align: left;
+    cursor: pointer;
+}
+.presence-menu-item:hover {
+    background: var(--overlay);
 }
 
 /* Instance rows in the account panel: dot, name, platform, last seen, revoke. */

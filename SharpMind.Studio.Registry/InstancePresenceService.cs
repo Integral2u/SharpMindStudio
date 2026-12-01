@@ -131,30 +131,65 @@ public sealed class InstancePresenceService : BackgroundService
         LastError = null;
         _logger.LogInformation("Instance {InstanceId} is online", instanceId);
 
-        byte[] incoming = new byte[256];
+        // Receive and keep-alive run side by side until the server hangs up. They cannot share a
+        // loop: cancelling a ReceiveAsync aborts the whole socket in .NET, so a "drain with a
+        // timeout" would drop the connection every keep-alive interval.
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        Task keepAlive = KeepAliveAsync(socket, lifetime.Token);
+
+        try
+        {
+            await DrainAsync(socket, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            lifetime.Cancel();
+
+            try
+            {
+                await keepAlive.ConfigureAwait(false);
+            }
+            catch (Exception)
+            {
+                // Whatever ended the socket will be reported by the receive loop.
+            }
+        }
+    }
+
+    private static async Task DrainAsync(WebSocket socket, CancellationToken cancellationToken)
+    {
+        byte[] buffer = new byte[1024];
 
         while (socket.State == WebSocketState.Open && !cancellationToken.IsCancellationRequested)
         {
-            // The server ignores everything but close; a periodic frame keeps the path warm.
-            await Task.Delay(TimeSpan.FromSeconds(25), cancellationToken).ConfigureAwait(false);
+            WebSocketReceiveResult result = await socket
+                .ReceiveAsync(buffer, cancellationToken)
+                .ConfigureAwait(false);
 
-            await SendAsync(socket, new { type = "ping" }, cancellationToken).ConfigureAwait(false);
+            if (result.MessageType == WebSocketMessageType.Close)
+                break;
+        }
+    }
 
-            // Drain anything the server sent, without blocking the loop.
-            if (socket.State == WebSocketState.Open)
+    private static async Task KeepAliveAsync(WebSocket socket, CancellationToken cancellationToken)
+    {
+        try
+        {
+            while (socket.State == WebSocketState.Open && !cancellationToken.IsCancellationRequested)
             {
-                using var drain = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                drain.CancelAfter(TimeSpan.FromMilliseconds(50));
+                await Task.Delay(TimeSpan.FromSeconds(25), cancellationToken).ConfigureAwait(false);
 
-                try
-                {
-                    await socket.ReceiveAsync(incoming, drain.Token).ConfigureAwait(false);
-                }
-                catch (OperationCanceledException)
-                {
-                    // Nothing waiting: normal.
-                }
+                // The server ignores everything but close; this keeps NAT and proxy paths warm.
+                await SendAsync(socket, new { type = "ping" }, cancellationToken).ConfigureAwait(false);
             }
+        }
+        catch (OperationCanceledException)
+        {
+            // Normal shutdown.
+        }
+        catch (Exception)
+        {
+            // A failed send means the socket is gone; the receive loop notices it too.
         }
     }
 
