@@ -7,6 +7,41 @@ public sealed class GatewayAuthMiddleware(RequestDelegate next)
 {
     public async Task InvokeAsync(HttpContext context, GatewayService gateway)
     {
+        if (TunnelOrigin.IsTunneled(context.Request) &&
+            GatewayGuest.TryFrom(context.Request, out GatewayGuest guest))
+        {
+            string guestPath = context.Request.Path.Value ?? "/";
+
+            if (!GatewayGuest.AllowsPath(guestPath))
+            {
+                context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                context.Response.ContentType = "text/plain";
+                await context.Response.WriteAsync("Not available to guests.", context.RequestAborted);
+                return;
+            }
+
+            // Guests land on the shared Chat list, not the Welcome composer. They cannot start
+            // a new Chat conversation; Work has its own gated entry point.
+            if (guestPath is "/" or "")
+            {
+                context.Response.Redirect("/chat");
+                return;
+            }
+
+            context.Items[GatewayGuest.ItemKey] = guest;
+            context.User = new ClaimsPrincipal(new ClaimsIdentity(
+            [
+                new Claim(ClaimTypes.NameIdentifier, guest.GuestAccountId),
+                new Claim(ClaimTypes.Name, guest.GuestHandle),
+                new Claim("studio:guest", "true"),
+                new Claim("studio:role", guest.Role),
+                new Claim("studio:work-create", guest.AllowWorkCreate ? "true" : "false"),
+            ], "StudioGuest"));
+
+            await next(context);
+            return;
+        }
+
         if (GatewayEndpoints.IsLoopback(context) && !TunnelOrigin.IsTunneled(context.Request))
         {
             context.Items["GatewayAdmin"] = true;

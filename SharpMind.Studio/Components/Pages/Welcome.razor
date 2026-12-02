@@ -19,6 +19,7 @@
 @inject StudioWorkspaceService Workspace
 @inject StudioWorkService Work
 @inject NavigationManager Nav
+@inject StudioDeviceAccess DeviceAccess
 @inject IJSRuntime JS
 @inject PathPickerService Picker
 
@@ -615,6 +616,12 @@
 
     protected override async Task OnInitializedAsync()
     {
+        if (DeviceAccess.IsGuest)
+        {
+            Nav.NavigateTo("/chat");
+            return;
+        }
+
         ChatService.Changed += OnChatChanged;
         _models = await Catalog.RefreshAsync();
         _runs = await Workspace.RecentRunsAsync();

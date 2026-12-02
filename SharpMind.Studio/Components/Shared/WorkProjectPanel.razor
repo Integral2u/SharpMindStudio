@@ -33,20 +33,29 @@
                         <option value="@project.Path">@project.Name@(project.IsDefault ? " (default)" : "")</option>
                     }
                 </select>
-                <button type="button" class="button" @onclick="CreateProjectAsync">New project</button>
-                <button type="button" class="button" @onclick="NewChatAsync"
-                        disabled="@(ChatService.IsStreaming || ChatService.IsLoading)">
-                    New chat
-                </button>
-                <button type="button" class="button @(_showSettings ? "primary" : "")" @onclick="ToggleSettings">
-                    @(_showSettings ? "Hide settings" : "Project settings")
-                </button>
+                @if (!DeviceAccess.IsGuest)
+                {
+                    <button type="button" class="button" @onclick="CreateProjectAsync">New project</button>
+                }
+                @if (!DeviceAccess.IsGuest || DeviceAccess.AllowWorkCreate)
+                {
+                    <button type="button" class="button" @onclick="NewChatAsync"
+                            disabled="@(ChatService.IsStreaming || ChatService.IsLoading)">
+                        New chat
+                    </button>
+                }
+                @if (!DeviceAccess.IsGuest)
+                {
+                    <button type="button" class="button @(_showSettings ? "primary" : "")" @onclick="ToggleSettings">
+                        @(_showSettings ? "Hide settings" : "Project settings")
+                    </button>
+                }
                 <WikiGuideLink Page="work" Label="Work guide" />
             </div>
         }
     </div>
 
-    @if (_showSettings && !DeviceAccess.IsMobile)
+    @if (_showSettings && !DeviceAccess.IsMobile && !DeviceAccess.IsGuest)
     {
         <div class="work-project-body" @onchange="AutoSaveAsync">
             <div class="work-project-grid">

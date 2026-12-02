@@ -63,6 +63,8 @@
                 </div>
             </div>
             <div class="panel-body stack">
+                @if (!DeviceAccess.IsGuest || (_workMode && DeviceAccess.AllowWorkCreate))
+                {
                 <div class="composer-shell">
                     @if (_pendingArtifacts.Count > 0)
                     {
@@ -202,6 +204,7 @@
                         </button>
                     </div>
                 </div>
+                }
 
                 @if (_commandError is not null)
                 {
@@ -569,7 +572,7 @@ else
                                 @(_showOptions ? "Hide options" : "Options")
                             </button>
                         }
-                        @if (!_workMode)
+                        @if (!_workMode && !DeviceAccess.IsGuest)
                         {
                             <button type="button" class="button" @onclick="BeginNewChatAsync">New chat</button>
                         }
