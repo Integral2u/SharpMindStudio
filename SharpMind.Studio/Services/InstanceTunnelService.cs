@@ -290,6 +290,12 @@ public sealed class InstanceTunnelService : BackgroundService
         }
         catch (Exception ex)
         {
+            _logger.LogWarning(
+                ex,
+                "Tunnel stream {Kind} failed for {Path}",
+                open.Kind,
+                open.Path);
+
             await TryResetAsync(link, streamId, ex.Message).ConfigureAwait(false);
         }
         finally
@@ -462,28 +468,42 @@ public sealed class InstanceTunnelService : BackgroundService
         CancellationToken cancellationToken)
     {
         byte[] buffer = new byte[16 * 1024];
+        using var message = new MemoryStream();
 
         while (socket.State == WebSocketState.Open && !cancellationToken.IsCancellationRequested)
         {
-            WebSocketReceiveResult result = await socket
-                .ReceiveAsync(buffer, cancellationToken)
-                .ConfigureAwait(false);
+            message.SetLength(0);
 
-            if (result.MessageType == WebSocketMessageType.Close)
+            WebSocketReceiveResult result;
+
+            do
             {
-                await link.SendJsonAsync(
-                    TunnelFrameType.WsClose,
-                    streamId,
-                    new TunnelClose(
-                        (int)(result.CloseStatus ?? WebSocketCloseStatus.NormalClosure),
-                        result.CloseStatusDescription),
-                    cancellationToken).ConfigureAwait(false);
-                return;
-            }
+                result = await socket
+                    .ReceiveAsync(buffer, cancellationToken)
+                    .ConfigureAwait(false);
 
-            byte[] payload = new byte[1 + result.Count];
+                if (result.MessageType == WebSocketMessageType.Close)
+                {
+                    await link.SendJsonAsync(
+                        TunnelFrameType.WsClose,
+                        streamId,
+                        new TunnelClose(
+                            (int)(result.CloseStatus ?? WebSocketCloseStatus.NormalClosure),
+                            result.CloseStatusDescription),
+                        cancellationToken).ConfigureAwait(false);
+                    return;
+                }
+
+                message.Write(buffer, 0, result.Count);
+
+                if (message.Length > TunnelProtocol.MaxPayloadBytes)
+                    throw new InvalidOperationException("A WebSocket message is larger than the tunnel allows.");
+            }
+            while (!result.EndOfMessage);
+
+            byte[] payload = new byte[1 + (int)message.Length];
             payload[0] = result.MessageType == WebSocketMessageType.Text ? (byte)1 : (byte)2;
-            buffer.AsSpan(0, result.Count).CopyTo(payload.AsSpan(1));
+            message.GetBuffer().AsSpan(0, (int)message.Length).CopyTo(payload.AsSpan(1));
 
             await link.SendAsync(TunnelFrameType.Data, streamId, payload, cancellationToken)
                 .ConfigureAwait(false);
