@@ -320,14 +320,17 @@
                         }
                     </div>
                 }
-                <NavLink class="nav-link" href="training">
-                    <span class="nav-index">06</span> Training
-                    @if (Training.IsRunning || Rehearsal.IsRunning || Exam.IsRunning)
-                    {
-                        <span class="spinner-ring" title="Training active"></span>
-                    }
-                </NavLink>
-                @if (LayerLabAvailable)
+                @if (!DeviceAccess.IsGuest)
+                {
+                    <NavLink class="nav-link" href="training">
+                        <span class="nav-index">06</span> Training
+                        @if (Training.IsRunning || Rehearsal.IsRunning || Exam.IsRunning)
+                        {
+                            <span class="spinner-ring" title="Training active"></span>
+                        }
+                    </NavLink>
+                }
+                @if (LayerLabAvailable && !DeviceAccess.IsGuest)
                 {
                     <NavLink class="nav-link" href="lab">
                         <span class="nav-index">07</span> Labs
@@ -373,7 +376,10 @@
                 {
                     <span class="dot"></span>
                     <span title="@EndpointDetail">@EndpointLabel</span>
-                    <PresenceIndicator />
+                    @if (!DeviceAccess.IsGuest)
+                    {
+                        <PresenceIndicator />
+                    }
                 }
             </div>
             <div class="topbar-links">

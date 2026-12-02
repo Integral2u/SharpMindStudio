@@ -1618,6 +1618,10 @@ else
 
     private async Task StartNewChatAsync()
     {
+        if (DeviceAccess.IsGuest &&
+            !string.Equals(DeviceAccess.GuestRole, "editor", StringComparison.OrdinalIgnoreCase))
+            return;
+
         if (_remoteChat)
         {
             if (!RemoteReady) return;
@@ -2782,6 +2786,10 @@ else
 
     private async Task SendCommandOrMessageAsync()
     {
+        if (DeviceAccess.IsGuest &&
+            !string.Equals(DeviceAccess.GuestRole, "editor", StringComparison.OrdinalIgnoreCase))
+            return;
+
         await SyncComposerFromDomAsync();
 
         if (_skillPaletteOpen || _contextPaletteOpen || _commandPaletteOpen)
