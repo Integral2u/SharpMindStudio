@@ -230,8 +230,21 @@ public sealed class AkamaiService
         if (string.IsNullOrWhiteSpace(provider.AkamaiInstanceId))
             throw new AkamaiException("This host has no Akamai Cloud instance yet.");
 
-        AkamaiInstance instance = await _client.GetInstanceAsync(
-            Key(id), provider.AkamaiInstanceId, cancellationToken).ConfigureAwait(false);
+        AkamaiInstance instance;
+        try
+        {
+            instance = await _client.GetInstanceAsync(
+                Key(id), provider.AkamaiInstanceId, cancellationToken).ConfigureAwait(false);
+        }
+        catch (AkamaiException ex) when (ex.StatusCode == 404)
+        {
+            // Destroyed outside Studio. Clear the tracked id so the Compute page
+            // stops showing the old saved "running" status.
+            _compute.SetAkamaiInstance(id, null, "destroyed", null, null, null);
+            throw new AkamaiException(
+                $"The Akamai instance {provider.AkamaiInstanceId} no longer exists; it was destroyed outside Studio.",
+                404);
+        }
 
         _compute.SetAkamaiInstance(
             id,

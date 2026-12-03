@@ -375,6 +375,11 @@ public sealed class ComputeDashboardService
                 {
                     throw;
                 }
+                catch (AkamaiException ex) when (ex.StatusCode == 404)
+                {
+                    // RefreshAsync has already cleared the tracked instance. Do not
+                    // keep showing the saved "running" row for a destroyed Linode.
+                }
                 catch (Exception ex)
                 {
                     failures.Add($"{provider.Name}: {ex.Message}");
@@ -382,6 +387,9 @@ public sealed class ComputeDashboardService
             }
 
             ComputeProviderSettings current = _compute.Find(provider.Id) ?? provider;
+            if (string.IsNullOrWhiteSpace(current.AkamaiInstanceId))
+                continue;
+
             rows.Add(new AkamaiComputeInstance(
                 current.Id,
                 current.Name,
