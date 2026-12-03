@@ -13,7 +13,9 @@ public sealed record ContextSummary(
     string Kind,
     string Label,
     string? OwnerHandle,
-    string Role);
+    string Role,
+    bool Online = true,
+    bool Usable = true);
 
 /// <summary>Every context the signed-in account may act in.</summary>
 public sealed record ContextsResponse(IReadOnlyList<ContextSummary> Contexts);

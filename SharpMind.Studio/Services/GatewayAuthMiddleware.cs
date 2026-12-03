@@ -1,12 +1,38 @@
 ﻿using System.Security.Claims;
 using SharpMind.Studio.Core.Gateway;
+using SharpMind.Studio.Registry;
 
 namespace SharpMind.Studio.Services;
 
 public sealed class GatewayAuthMiddleware(RequestDelegate next)
 {
-    public async Task InvokeAsync(HttpContext context, GatewayService gateway)
+    public async Task InvokeAsync(HttpContext context, GatewayService gateway, RegistrySession session)
     {
+        if (TunnelOrigin.IsTunneled(context.Request) &&
+            GatewayOwner.TryFrom(context.Request, out GatewayOwner owner))
+        {
+            if (!session.IsSignedIn ||
+                !string.Equals(session.Account?.Id, owner.AccountId, StringComparison.Ordinal))
+            {
+                context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                context.Response.ContentType = "text/plain";
+                await context.Response.WriteAsync(
+                    "This studio is signed in to a different account.", context.RequestAborted);
+                return;
+            }
+
+            context.Items[GatewayOwner.ItemKey] = owner;
+            context.User = new ClaimsPrincipal(new ClaimsIdentity(
+            [
+                new Claim(ClaimTypes.NameIdentifier, owner.AccountId),
+                new Claim(ClaimTypes.Name, owner.Handle),
+                new Claim("studio:owner", "true"),
+            ], "StudioOwner"));
+
+            await next(context);
+            return;
+        }
+
         if (TunnelOrigin.IsTunneled(context.Request) &&
             GatewayGuest.TryFrom(context.Request, out GatewayGuest guest))
         {

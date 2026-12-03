@@ -53,4 +53,6 @@ public sealed record GuestSummary(
     string Email,
     string Role,
     string State,
-    DateTimeOffset CreatedAt);
+    DateTimeOffset CreatedAt,
+    DateTimeOffset? LastSeenAt = null,
+    bool Online = false);
