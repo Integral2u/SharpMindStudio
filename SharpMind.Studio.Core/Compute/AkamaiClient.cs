@@ -242,6 +242,27 @@ public sealed class AkamaiClient
         return [.. items.Select(ParseInstance).OfType<AkamaiInstance>()];
     }
 
+    /// <summary>
+    /// Finds a firewall by exact label. A Linode destroyed outside Studio leaves
+    /// its firewall behind, so a redeploy must reuse it instead of trying to
+    /// create another with the same (globally unique) label.
+    /// </summary>
+    public async Task<string?> FindFirewallByLabelAsync(
+        string apiKey,
+        string label,
+        CancellationToken cancellationToken = default)
+    {
+        IReadOnlyList<JsonElement> items = await ReadAllPagesAsync(
+            apiKey, "networking/firewalls", cancellationToken).ConfigureAwait(false);
+        foreach (JsonElement item in items)
+        {
+            if (string.Equals(ReadString(item, "label"), label, StringComparison.Ordinal))
+                return ReadId(item, "id");
+        }
+
+        return null;
+    }
+
     public async Task<string> CreateFirewallAsync(
         string apiKey,
         string label,

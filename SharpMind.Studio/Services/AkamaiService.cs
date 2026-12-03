@@ -130,8 +130,12 @@ public sealed class AkamaiService
             options.HourlyCost);
 
         string label = $"sharpmind-{ShortId(id)}";
-        string firewallId = await _client.CreateFirewallAsync(
+        string? existingFirewallId = await _client.FindFirewallByLabelAsync(
             apiKey, label, cancellationToken).ConfigureAwait(false);
+        bool createdFirewall = string.IsNullOrWhiteSpace(existingFirewallId);
+        string firewallId = existingFirewallId
+            ?? await _client.CreateFirewallAsync(apiKey, label, cancellationToken)
+                .ConfigureAwait(false);
 
         AkamaiInstance instance;
         try
@@ -147,8 +151,11 @@ public sealed class AkamaiService
         }
         catch
         {
-            await TryDeleteFirewallAsync(apiKey, firewallId, cancellationToken)
-                .ConfigureAwait(false);
+            if (createdFirewall)
+            {
+                await TryDeleteFirewallAsync(apiKey, firewallId, cancellationToken)
+                    .ConfigureAwait(false);
+            }
             throw;
         }
 
@@ -161,8 +168,11 @@ public sealed class AkamaiService
         {
             await TryDeleteInstanceAsync(apiKey, instance.Id, cancellationToken)
                 .ConfigureAwait(false);
-            await TryDeleteFirewallAsync(apiKey, firewallId, cancellationToken)
-                .ConfigureAwait(false);
+            if (createdFirewall)
+            {
+                await TryDeleteFirewallAsync(apiKey, firewallId, cancellationToken)
+                    .ConfigureAwait(false);
+            }
             throw;
         }
 
