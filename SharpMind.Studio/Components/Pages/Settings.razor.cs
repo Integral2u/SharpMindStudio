@@ -1287,6 +1287,19 @@ public partial class Settings
         }
     }
 
+    private async Task RetryComputeErrorAsync()
+    {
+        string? id = _computeErrorHostId ?? Compute.DefaultProviderId;
+        if (!string.IsNullOrWhiteSpace(id))
+            await TestComputeAsync(id);
+    }
+
+    private void DismissComputeError()
+    {
+        _computeError = null;
+        _computeErrorHostId = null;
+    }
+
     private async Task TestComputeAsync(string id)
     {
         _computeBusy = true;

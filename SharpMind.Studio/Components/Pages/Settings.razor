@@ -260,7 +260,16 @@ else if (_tab == "openrouter")
             }
             @if (_computeError is not null && _computeErrorHostId is null)
             {
-                <div class="error-line">@_computeError</div>
+                <div class="error-line remote-host-error">
+                    <span>@_computeError</span>
+                    <button type="button" class="button compact" @onclick="RetryComputeErrorAsync"
+                            disabled="@(_computeBusy || Compute.DefaultProviderId is null)">
+                        Retry
+                    </button>
+                    <button type="button" class="button compact" @onclick="DismissComputeError">
+                        Dismiss
+                    </button>
+                </div>
             }
 
             @if (_computeEditing)
@@ -739,7 +748,17 @@ else if (_tab == "openrouter")
                         }
                         @if (_computeError is not null && _computeErrorHostId == provider.Id)
                         {
-                            <div class="error-line">@_computeError</div>
+                            <div class="error-line remote-host-error">
+                                <span>@_computeError</span>
+                                <button type="button" class="button compact"
+                                        @onclick="() => TestComputeAsync(provider.Id)"
+                                        disabled="@_computeBusy">
+                                    Retry
+                                </button>
+                                <button type="button" class="button compact" @onclick="DismissComputeError">
+                                    Dismiss
+                                </button>
+                            </div>
                         }
                     </div>
 

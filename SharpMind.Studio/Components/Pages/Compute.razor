@@ -74,7 +74,16 @@
 
 @if (_error is not null)
 {
-    <div class="error-line" style="margin-top: .8rem;">@_error</div>
+    <div class="error-line remote-host-error" style="margin-top: .8rem;">
+        <span>@_error</span>
+        <button type="button" class="button compact" @onclick="RefreshAsync"
+                disabled="@Dashboard.IsRefreshing">
+            Retry
+        </button>
+        <button type="button" class="button compact" @onclick="DismissComputePageError">
+            Dismiss
+        </button>
+    </div>
 }
 @if (_status is { Length: > 0 })
 {

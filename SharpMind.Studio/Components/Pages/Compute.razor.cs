@@ -24,6 +24,8 @@ public partial class Compute : IDisposable
 
     private void OnComputeChanged() => _ = InvokeAsync(StateHasChanged);
 
+    private void DismissComputePageError() => _error = null;
+
     private async Task RefreshAsync()
     {
         _error = null;
