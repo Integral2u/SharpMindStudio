@@ -137,7 +137,29 @@ public sealed class InferenceSettingsStore
     /// <summary>Tool permissions shared by every model.</summary>
     public ToolPermissionSet SystemToolPermissions
     {
-        get { lock (_gate) return _document.SystemTools ?? new ToolPermissionSet(); }
+        get
+        {
+            lock (_gate)
+            {
+                ToolPermissionSet set = _document.SystemTools ?? new ToolPermissionSet();
+
+                // The SSH tools are opt-in. Seed the group as Off until the user
+                // chooses Ask or Always in Settings > System > Tools. An explicit
+                // tool or group value is left untouched.
+                bool mentioned = set.TryGroup(SshAgentTools.Group, out _)
+                    || set.TryTool("ssh_run", out _)
+                    || set.TryTool("ssh_probe", out _)
+                    || set.TryTool("ssh_profiles", out _);
+                if (mentioned) return set;
+
+                var groups = new Dictionary<string, WorkToolPermission>(
+                    set.Groups, StringComparer.OrdinalIgnoreCase)
+                {
+                    [SshAgentTools.Group] = WorkToolPermission.Off,
+                };
+                return set with { Groups = groups };
+            }
+        }
     }
 
     public ToolPermissionSet? FamilyToolPermissions(string familyId)

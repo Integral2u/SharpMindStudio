@@ -77,6 +77,9 @@ public sealed record SshSetupRequest
     public string DataFolder { get; init; } = "/data/SharpMind";
 }
 
+/// <summary>The output of one agent command on a Compute host.</summary>
+public sealed record SshRunResult(int ExitCode, string Output, string Error);
+
 /// <summary>What the helper found on the host. Empty strings mean "not installed".</summary>
 public sealed record SshProbe(
     string? Os,
