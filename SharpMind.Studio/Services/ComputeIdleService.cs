@@ -32,6 +32,8 @@ public sealed class ComputeIdleService : IHostedService, IDisposable
     private readonly HashSet<string> _destroying = new(StringComparer.OrdinalIgnoreCase);
     private IReadOnlyList<ComputeIdleNotice> _notices = [];
     private string? _error;
+    private string? _dismissedError;
+    private bool _errorThisTick;
     private CancellationTokenSource? _cts;
     private Task? _loop;
 
@@ -63,6 +65,32 @@ public sealed class ComputeIdleService : IHostedService, IDisposable
     public string? Error
     {
         get { lock (_gate) return _error; }
+    }
+
+    /// <summary>
+    /// Hides the current idle error until a different error appears or the user
+    /// presses Retry. The background loop keeps running; this only suppresses
+    /// the repeated banner.
+    /// </summary>
+    public void DismissError()
+    {
+        lock (_gate)
+        {
+            _dismissedError = _error;
+            _error = null;
+        }
+        Notify();
+    }
+
+    /// <summary>Clears a dismissal so the next tick probes the host again.</summary>
+    public void Retry()
+    {
+        lock (_gate)
+        {
+            _dismissedError = null;
+            _error = null;
+        }
+        Notify();
     }
 
     public static string Format(TimeSpan remaining)
@@ -165,6 +193,7 @@ public sealed class ComputeIdleService : IHostedService, IDisposable
 
     private async Task TickAsync(CancellationToken cancellationToken)
     {
+        _errorThisTick = false;
         await _dashboard.RefreshAsync(cancellationToken).ConfigureAwait(false);
 
         DateTimeOffset now = DateTimeOffset.UtcNow;
@@ -274,6 +303,8 @@ public sealed class ComputeIdleService : IHostedService, IDisposable
         }
 
         SetNotices(notices);
+        if (!_errorThisTick)
+            SetError(null);
     }
 
     private async Task<AkamaiInstance?> AkamaiInstanceAsync(
@@ -380,6 +411,12 @@ public sealed class ComputeIdleService : IHostedService, IDisposable
             {
                 active = true;
             }
+            catch (Exception) when (!cancellationToken.IsCancellationRequested)
+            {
+                // An unreachable host is treated as busy: the idle sweep must
+                // never destroy a job it cannot observe.
+                active = true;
+            }
         }
 
         _jobProbes[providerId] = new JobProbe(now, active);
@@ -451,6 +488,16 @@ public sealed class ComputeIdleService : IHostedService, IDisposable
         bool changed;
         lock (_gate)
         {
+            if (error is not null)
+                _errorThisTick = true;
+
+            bool suppressed = error is not null
+                && string.Equals(error, _dismissedError, StringComparison.Ordinal);
+            if (suppressed)
+                error = null;
+            else if (error is null)
+                _dismissedError = null;
+
             changed = !string.Equals(_error, error, StringComparison.Ordinal);
             _error = error;
         }

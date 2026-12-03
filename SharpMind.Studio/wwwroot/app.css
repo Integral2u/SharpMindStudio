@@ -512,6 +512,14 @@ details.panel.settings-collapsible > summary.panel-head:hover {
     color: var(--bad);
 }
 
+.button.compact {
+    min-height: 1.45rem;
+    padding: .1rem .45rem;
+    font-size: .62rem;
+    letter-spacing: .04em;
+    white-space: nowrap;
+}
+
 .table .button {
     min-height: 1.8rem;
     padding: .25rem .6rem;
@@ -682,6 +690,13 @@ details.panel.settings-collapsible > summary.panel-head:hover {
     color: var(--bad);
     font-family: var(--mono);
     font-size: .74rem;
+}
+
+.remote-host-error {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .35rem;
 }
 
 .probe {
