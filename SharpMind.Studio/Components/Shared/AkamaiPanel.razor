@@ -74,6 +74,13 @@
                     @VisibleTypes.Count() of @_types.Count type(s) shown.
                 </span>
             }
+            @if (SelectedType is { IsGpu: false } && Purpose == "training")
+            {
+                <span class="small faint">
+                    This is a CPU plan. Training will run on the CPU and be much slower —
+                    choose a <span class="mono">g2-gpu-*</span> type for GPU.
+                </span>
+            }
         </div>
         <div class="field">
             <label class="field-label" for="akamai-image-@ProviderId">Linode OS image</label>
@@ -443,7 +450,7 @@
                 type.HourlyCost,
                 Compute.SshImage(ProviderId),
                 provider.SshContainerName ?? "sharpmind",
-                provider.UseGpu || type.IsGpu);
+                type.IsGpu);
 
             var progress = new Progress<SshProgress>(update =>
             {

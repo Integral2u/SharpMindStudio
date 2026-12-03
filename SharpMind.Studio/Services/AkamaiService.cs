@@ -106,6 +106,12 @@ public sealed class AkamaiService
         }
         if (string.IsNullOrWhiteSpace(options.ImageId))
             throw new AkamaiException("Choose a Linode image.");
+        if (options.UseGpu && !IsGpuType(options.TypeId))
+        {
+            throw new AkamaiException(
+                $"GPU host is ticked, but the selected Linode type '{options.TypeId}' is CPU-only. "
+                + "Choose a GPU type such as g2-gpu-rtx4000a1-s (~$0.52/hr), or turn off 'GPU host'.");
+        }
         if (SshSetupScript.LooksUnpublished(options.Image))
         {
             throw new AkamaiException(
@@ -298,6 +304,10 @@ public sealed class AkamaiService
 
         _compute.SetAkamaiInstance(id, null, "destroyed", null, null, null);
     }
+
+    private static bool IsGpuType(string? typeId) =>
+        !string.IsNullOrWhiteSpace(typeId)
+        && typeId.Contains("-gpu-", StringComparison.OrdinalIgnoreCase);
 
     private async Task<AkamaiInstance> WaitForBootAsync(
         string apiKey,
