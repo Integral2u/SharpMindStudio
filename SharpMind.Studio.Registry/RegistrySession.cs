@@ -2,6 +2,7 @@ using SharpMind.Studio.Contracts.Auth;
 using SharpMind.Studio.Contracts.Billing;
 using SharpMind.Studio.Contracts.Contexts;
 using SharpMind.Studio.Contracts.Instances;
+using SharpMind.Studio.Contracts.Invitations;
 
 namespace SharpMind.Studio.Registry;
 
@@ -110,6 +111,23 @@ public sealed class RegistrySession
     /// <summary>Revoke an instance, freeing its plan slot.</summary>
     public Task<bool> RevokeInstanceAsync(string id, CancellationToken cancellationToken = default) =>
         _client.RevokeInstanceAsync(id, cancellationToken);
+
+    /// <summary>Guests on this account, including revoked ones.</summary>
+    public Task<List<GuestSummary>?> GetGuestsAsync(CancellationToken cancellationToken = default) =>
+        _client.GetGuestsAsync(cancellationToken);
+
+    /// <summary>Invite a guest; the link is also emailed.</summary>
+    public Task<InvitationCreated?> InviteGuestAsync(
+        string guestHandle,
+        string email,
+        string role,
+        int expiresInHours = 72,
+        CancellationToken cancellationToken = default) =>
+        _client.InviteGuestAsync(guestHandle, email, role, expiresInHours, cancellationToken);
+
+    /// <summary>Revoke a guest credential.</summary>
+    public Task<bool> RevokeGuestAsync(string guestId, CancellationToken cancellationToken = default) =>
+        _client.RevokeGuestAsync(guestId, cancellationToken);
 
     private async Task LoadDetailsAsync(CancellationToken cancellationToken)
     {

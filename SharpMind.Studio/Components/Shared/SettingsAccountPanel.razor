@@ -1,5 +1,6 @@
 @using SharpMind.Studio.Registry
 @using SharpMind.Studio.Contracts.Instances
+@using SharpMind.Studio.Contracts.Invitations
 @implements IDisposable
 @inject RegistrySession Session
 @inject RegistryOptions Options
@@ -138,6 +139,98 @@
                 }
             }
 
+            @if (Session.Plan is { } plan && plan.MaxGuests != 0)
+            {
+                <div class="stack" style="gap:.45rem;">
+                    <span class="field-label">Guests</span>
+
+                    <div class="row" style="gap:.35rem;">
+                        <input class="input" style="max-width:9rem;"
+                               placeholder="handle" maxlength="30"
+                               @bind="_inviteHandle" />
+                        <input class="input" style="max-width:14rem;"
+                               placeholder="email" type="email"
+                               @bind="_inviteEmail" />
+                        <select class="input" style="max-width:9rem;" @bind="_inviteRole">
+                            <option value="viewer">Viewer</option>
+                            <option value="editor">Editor</option>
+                        </select>
+                        <button type="button" class="btn"
+                                disabled="@_guestBusy"
+                                @onclick="InviteAsync">
+                            @(_guestBusy ? "Working..." : "Invite")
+                        </button>
+                    </div>
+
+                    @if (_inviteLink is not null)
+                    {
+                        <span class="small faint">Invitation link (also emailed): <span class="mono">@_inviteLink</span></span>
+                    }
+
+                    @if (_guestError is not null)
+                    {
+                        <span class="small" style="color:#fca5a5">@_guestError</span>
+                    }
+
+                    @if (_guests is { Count: > 0 })
+                    {
+                        <div class="instance-list">
+                            @foreach (GuestSummary guest in _guests)
+                            {
+                                <div class="instance-row">
+                                    <span class="dot @(guest.State == "active" ? "" : "off")"
+                                          title="@(guest.State == "active" ? "Active" : "Revoked")"></span>
+                                    <span class="instance-name mono small" title="@guest.Email">@guest.Handle</span>
+                                    <span class="faint small">@guest.Role</span>
+                                    <span class="faint small">
+                                        @if (guest.State != "active")
+                                        {
+                                            <text>revoked</text>
+                                        }
+                                        else if (guest.Online)
+                                        {
+                                            <text>active now</text>
+                                        }
+                                        else if (guest.LastSeenAt is { } seen)
+                                        {
+                                            <text>seen @seen.LocalDateTime.ToString("g")</text>
+                                        }
+                                        else
+                                        {
+                                            <text>not seen</text>
+                                        }
+                                    </span>
+
+                                    @if (guest.State == "active")
+                                    {
+                                        <button type="button"
+                                                class="btn"
+                                                style="padding:.15rem .5rem; font-size:.72rem;"
+                                                disabled="@_guestBusy"
+                                                @onclick="() => RevokeGuestAsync(guest)">
+                                            Revoke
+                                        </button>
+                                    }
+                                    else
+                                    {
+                                        <button type="button"
+                                                class="btn"
+                                                style="padding:.15rem .5rem; font-size:.72rem;"
+                                                @onclick="() => PrefillInvite(guest)">
+                                            Re-invite
+                                        </button>
+                                    }
+                                </div>
+                            }
+                        </div>
+                    }
+                    else
+                    {
+                        <span class="small faint">No guests yet.</span>
+                    }
+                </div>
+            }
+
             @if (Session.HasMultipleContexts)
             {
                 <div class="kv">
@@ -192,9 +285,27 @@
     private Timer? _timer;
     private bool _loadingInstances;
 
+    private List<GuestSummary>? _guests;
+    private bool _loadingGuests;
+    private bool _guestBusy;
+    private string? _guestError;
+    private string _inviteHandle = "";
+    private string _inviteEmail = "";
+    private string _inviteRole = "viewer";
+    private string? _inviteLink;
+
     protected override void OnInitialized()
     {
         Session.Changed += OnChanged;
+
+        if (Session.IsSignedIn)
+        {
+            _ = InvokeAsync(async () =>
+            {
+                await LoadInstancesAsync();
+                await LoadGuestsAsync();
+            });
+        }
 
         // Presence flips on a background socket, so the list polls. Ten seconds is plenty for a
         // settings panel, and it keeps a machine that quit from sitting green forever.
@@ -216,10 +327,12 @@
             if (Session.IsSignedIn)
             {
                 await LoadInstancesAsync();
+                await LoadGuestsAsync();
                 return;
             }
 
             _instances = null;
+            _guests = null;
             StateHasChanged();
         });
     }
@@ -253,6 +366,108 @@
             _loadingInstances = false;
             await InvokeAsync(StateHasChanged);
         }
+    }
+
+    private async Task LoadGuestsAsync()
+    {
+        if (!Session.IsSignedIn || _loadingGuests)
+            return;
+
+        _loadingGuests = true;
+
+        try
+        {
+            List<GuestSummary>? loaded = await Session.GetGuestsAsync();
+
+            if (loaded is not null)
+                _guests = loaded;
+        }
+        catch (Exception)
+        {
+            // Keep the last known list; the next action or sign-in retries.
+        }
+        finally
+        {
+            _loadingGuests = false;
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private async Task InviteAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_inviteHandle) || string.IsNullOrWhiteSpace(_inviteEmail))
+        {
+            _guestError = "Enter a handle and an email.";
+            return;
+        }
+
+        _guestBusy = true;
+        _guestError = null;
+        _inviteLink = null;
+
+        try
+        {
+            InvitationCreated? created = await Session.InviteGuestAsync(
+                _inviteHandle.Trim(),
+                _inviteEmail.Trim(),
+                _inviteRole);
+
+            if (created is null)
+            {
+                _guestError = "Could not create the invitation. Check the handle, the guest limit, and the email.";
+                return;
+            }
+
+            _inviteLink = created.Link;
+            _inviteHandle = "";
+            _inviteEmail = "";
+            await LoadGuestsAsync();
+        }
+        catch (Exception ex)
+        {
+            _guestError = ex.Message;
+        }
+        finally
+        {
+            _guestBusy = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task RevokeGuestAsync(GuestSummary guest)
+    {
+        bool confirmed = await JS.InvokeAsync<bool>("confirm", $"Revoke {guest.Handle}?");
+
+        if (!confirmed)
+            return;
+
+        _guestBusy = true;
+        _guestError = null;
+
+        try
+        {
+            if (!await Session.RevokeGuestAsync(guest.AccountId))
+            {
+                _guestError = $"Could not revoke {guest.Handle}.";
+                return;
+            }
+
+            await LoadGuestsAsync();
+        }
+        finally
+        {
+            _guestBusy = false;
+            StateHasChanged();
+        }
+    }
+
+    private void PrefillInvite(GuestSummary guest)
+    {
+        _inviteHandle = guest.Handle;
+        _inviteEmail = guest.Email;
+        _inviteRole = string.Equals(guest.Role, "editor", StringComparison.Ordinal) ? "editor" : "viewer";
+        _inviteLink = null;
+        _guestError = null;
     }
 
     private async Task RevokeAsync(InstanceSummary instance)

@@ -7,6 +7,7 @@ using SharpMind.Studio.Contracts.Billing;
 using SharpMind.Studio.Contracts.Contexts;
 using SharpMind.Studio.Contracts.Errors;
 using SharpMind.Studio.Contracts.Instances;
+using SharpMind.Studio.Contracts.Invitations;
 
 namespace SharpMind.Studio.Registry;
 
@@ -117,6 +118,41 @@ public sealed class RegistryClient
         using HttpResponseMessage response = await SendAsync(
             HttpMethod.Delete,
             "v1/instances/" + Uri.EscapeDataString(id),
+            null,
+            cancellationToken).ConfigureAwait(false);
+
+        return response.IsSuccessStatusCode;
+    }
+
+    /// <summary>Guests on this owner's account, including revoked ones.</summary>
+    public Task<List<GuestSummary>?> GetGuestsAsync(CancellationToken cancellationToken = default) =>
+        GetAsync<List<GuestSummary>>("v1/owner/guests", cancellationToken);
+
+    /// <summary>Invite a guest and return the one-time link (also emailed).</summary>
+    public async Task<InvitationCreated?> InviteGuestAsync(
+        string guestHandle,
+        string email,
+        string role,
+        int expiresInHours = 72,
+        CancellationToken cancellationToken = default)
+    {
+        using HttpResponseMessage response = await SendAsync(
+            HttpMethod.Post,
+            "v1/owner/invitations",
+            new CreateInvitationRequest(guestHandle, email, role, expiresInHours),
+            cancellationToken).ConfigureAwait(false);
+
+        return response.IsSuccessStatusCode
+            ? await response.Content.ReadFromJsonAsync<InvitationCreated>(Json, cancellationToken).ConfigureAwait(false)
+            : null;
+    }
+
+    /// <summary>Revoke a guest credential by its id.</summary>
+    public async Task<bool> RevokeGuestAsync(string guestId, CancellationToken cancellationToken = default)
+    {
+        using HttpResponseMessage response = await SendAsync(
+            HttpMethod.Delete,
+            "v1/owner/guests/" + Uri.EscapeDataString(guestId),
             null,
             cancellationToken).ConfigureAwait(false);
 
