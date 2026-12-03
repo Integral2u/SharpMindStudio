@@ -22,6 +22,16 @@ _Planned for 1.1.3._
   Linodes. The wiki has a new Akamai guide and the provider comparison lists the
   new host type.
 
+- **Native Work search and opt-in SSH tools.** The built-in `SearchFiles` tool now
+  supports regular expressions, case-sensitive matching and an `include` glob,
+  respects `.gitignore`, skips build folders and binary files, streams lines and
+  limits each expression in time. It needs no `rg` executable. A new
+  **Remote · SSH** tool group adds `ssh_profiles`, `ssh_run` and `ssh_probe` for
+  Compute hosts that already have an SSH address and saved credentials. The tools
+  run in-process through SSH.NET, never accept a host or key from the model, cap
+  output and command time, and start **Off**; enable the group in
+  Settings > System > Tools or per project. No Compute deployment path changed.
+
 - **Publish trained models to HuggingFace.** Training has a new **Publish** tab.
   It converts an `.smm` export to GGUF, quantizes it (F16, Q8_0, Q6_K, Q5_K,
   Q4_K, Q4_0 or Q2_K), and uploads it under a configurable name such as

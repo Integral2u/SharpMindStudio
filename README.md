@@ -88,8 +88,10 @@ and `%vault:NAME%` references itself, then starts each allowed program directly.
 never hands the command line to PowerShell, cmd or bash. Commands come from a
 layered allowlist (System → Project → Family → Model → Session), and the typed
 wrappers `git_status`, `git_diff`, `git_log`, `dotnet_build`, `dotnet_test` and
-`rg_search` sit ahead of the generic shell. Project archive/recovery, session
-moves and per-agent tool-call budgets are included.
+`rg_search` sit ahead of the generic shell. The native `SearchFiles` tool adds
+regex, glob and `.gitignore` support without an external program, and the
+opt-in `ssh_run`/`ssh_probe` tools reach saved Compute hosts in-process. Project
+archive/recovery, session moves and per-agent tool-call budgets are included.
 
 GPU training is **LoRA fine-tuning only** and needs a LLaMA/Qwen-style base
 (RMSNorm + RoPE/NoPE + gated FFN). From-scratch pretraining stays on the CPU. GPU

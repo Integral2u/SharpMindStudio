@@ -287,6 +287,22 @@
                 <span class="mono">RunProcess</span> follows the same mode: Restricted requires
                 an allowlist entry, while Unrestricted can start any program.
             </p>
+            <p>
+                <span class="mono">SearchFiles</span> is the native search tool and needs no
+                external program. It accepts <span class="mono">regex</span>,
+                <span class="mono">caseSensitive</span> and an <span class="mono">include</span>
+                glob, respects <span class="mono">.gitignore</span>, skips build folders and
+                binary files, and applies a time limit to each expression.
+            </p>
+            <p>
+                The <strong>Remote · SSH</strong> group adds
+                <span class="mono">ssh_profiles</span>, <span class="mono">ssh_run</span> and
+                <span class="mono">ssh_probe</span>. They only reach Compute hosts that already
+                have an SSH address and saved credentials, and they run in-process through the
+                same SSH library as Compute setup. The group starts <strong>Off</strong>; enable
+                it in Settings → System → Tools or per project. Every call is a real remote
+                command, so <strong>Ask</strong> is the sensible default once it is enabled.
+            </p>
 
             <h3 id="secrets">Secrets in commands</h3>
             <p>
