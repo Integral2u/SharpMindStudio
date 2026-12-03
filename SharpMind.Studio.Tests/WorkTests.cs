@@ -155,6 +155,74 @@ public sealed class WorkFileToolsTests
         Assert.Contains("src/a.txt:2", result);
         Assert.DoesNotContain("bin/b.txt", result);
     }
+
+    [Fact]
+    public async Task Search_SupportsRegexAndCaseSensitivity()
+    {
+        using var temp = new TempDirectory();
+        await File.WriteAllTextAsync(
+            temp.Combine("a.cs"),
+            "var name = \"Alpha\";\nvar other = \"beta\";\n");
+
+        var tools = new WorkFileTools(temp.Path, _ => Task.FromResult(true));
+        string insensitive = await tools.SearchFiles("alpha", regex: true);
+        string sensitive = await tools.SearchFiles("Alpha", regex: true, caseSensitive: true);
+        string lowerSensitive = await tools.SearchFiles("alpha", regex: true, caseSensitive: true);
+        string pattern = await tools.SearchFiles(@"name\s*=\s*""(?<value>\w+)""", regex: true);
+
+        Assert.Contains("a.cs:1", insensitive);
+        Assert.Contains("a.cs:1", sensitive);
+        Assert.DoesNotContain("a.cs", lowerSensitive);
+        Assert.Contains("a.cs:1", pattern);
+    }
+
+    [Fact]
+    public async Task Search_AppliesIncludeGlob()
+    {
+        using var temp = new TempDirectory();
+        await File.WriteAllTextAsync(temp.Combine("a.cs"), "needle");
+        await File.WriteAllTextAsync(temp.Combine("b.txt"), "needle");
+
+        var tools = new WorkFileTools(temp.Path, _ => Task.FromResult(true));
+        string result = await tools.SearchFiles("needle", include: "*.cs");
+
+        Assert.Contains("a.cs", result);
+        Assert.DoesNotContain("b.txt", result);
+    }
+
+    [Fact]
+    public async Task Search_RespectsGitIgnoreAndSkipsBinaries()
+    {
+        using var temp = new TempDirectory();
+        Directory.CreateDirectory(temp.Combine("generated"));
+        await File.WriteAllTextAsync(temp.Combine(".gitignore"), "generated/\n*.log\n");
+        await File.WriteAllTextAsync(temp.Combine("keep.txt"), "needle");
+        await File.WriteAllTextAsync(temp.Combine("generated", "out.txt"), "needle");
+        await File.WriteAllTextAsync(temp.Combine("trace.log"), "needle");
+        await File.WriteAllBytesAsync(
+            temp.Combine("blob.dat"),
+            [0x6E, 0x65, 0x65, 0x64, 0x6C, 0x65, 0x00, 0x01]);
+
+        var tools = new WorkFileTools(temp.Path, _ => Task.FromResult(true));
+        string result = await tools.SearchFiles("needle");
+
+        Assert.Contains("keep.txt:1", result);
+        Assert.DoesNotContain("generated/out.txt", result);
+        Assert.DoesNotContain("trace.log", result);
+        Assert.DoesNotContain("blob.dat", result);
+    }
+
+    [Fact]
+    public async Task Search_ReportsInvalidRegex()
+    {
+        using var temp = new TempDirectory();
+        await File.WriteAllTextAsync(temp.Combine("a.txt"), "needle");
+
+        var tools = new WorkFileTools(temp.Path, _ => Task.FromResult(true));
+        string result = await tools.SearchFiles("(", regex: true);
+
+        Assert.Contains("Invalid regular expression", result);
+    }
 }
 
 public sealed class SystemWorkSkillsStoreTests

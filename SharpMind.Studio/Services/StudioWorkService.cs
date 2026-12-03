@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using SharpMind.Inference.Agent;
 using SharpMind.Studio.Core.Agents;
 using SharpMind.Studio.Core.A2ui;
+using SharpMind.Studio.Core.Compute;
 using SharpMind.Studio.Core.Mcp;
 using SharpMind.Studio.Core.Vault;
 using SharpMind.Studio.Core.Work;
@@ -71,6 +72,8 @@ public sealed class StudioWorkService : IDisposable
     private readonly StudioAgentService _agents;
     private readonly InferenceSettingsService _inference;
     private readonly SharpMind.Studio.Core.Mcp.McpServerHost _mcp;
+    private readonly ComputeProviderService? _compute;
+    private readonly SshHostService? _ssh;
     private readonly StudioA2uiService? _a2ui;
     private readonly ISecretResolver _secrets;
     private readonly StudioSafetyService? _safety;
@@ -93,7 +96,7 @@ public sealed class StudioWorkService : IDisposable
     /// <summary>The tool-call gate for the running turn, inherited by delegated agents.</summary>
     private IToolCallFilter? _activeFilter;
 
-    public StudioWorkService(StudioWorkspaceService workspace, SystemWorkSkillsService systemSkills, WorkToolService tools, StudioDeviceAccess device, StudioAgentService agents, InferenceSettingsService inference, SharpMind.Studio.Core.Mcp.McpServerHost mcp, ISecretResolver secrets, StudioSafetyService? safety = null, StudioA2uiService? a2ui = null)
+    public StudioWorkService(StudioWorkspaceService workspace, SystemWorkSkillsService systemSkills, WorkToolService tools, StudioDeviceAccess device, StudioAgentService agents, InferenceSettingsService inference, SharpMind.Studio.Core.Mcp.McpServerHost mcp, ISecretResolver secrets, ComputeProviderService? compute = null, SshHostService? ssh = null, StudioSafetyService? safety = null, StudioA2uiService? a2ui = null)
     {
         _workspace = workspace;
         _systemSkills = systemSkills;
@@ -102,6 +105,8 @@ public sealed class StudioWorkService : IDisposable
         _agents = agents;
         _inference = inference;
         _mcp = mcp;
+        _compute = compute;
+        _ssh = ssh;
         _a2ui = a2ui;
         _secrets = secrets ?? NullSecretResolver.Instance;
         _safety = safety;
@@ -261,6 +266,32 @@ public sealed class StudioWorkService : IDisposable
         Notify();
     }
 
+    private SshAgentTools? CreateSshTools() =>
+        _ssh is null ? null : new SshAgentTools(SshProfiles, ResolveSshProfile, _ssh);
+
+    private IReadOnlyList<SshToolProfile> SshProfiles()
+    {
+        if (_compute is null) return [];
+        var profiles = new List<SshToolProfile>();
+        foreach (ComputeProviderSettings provider in _compute.Providers)
+        {
+            SshTarget? target = _compute.SshTargetFor(provider.Id);
+            if (target is null) continue;
+            profiles.Add(new SshToolProfile(provider.Id, provider.Name, target.Display));
+        }
+
+        return profiles;
+    }
+
+    private SshCredentials? ResolveSshProfile(string profile)
+    {
+        if (_compute is null) return null;
+        ComputeProviderSettings? host = _compute.Providers.FirstOrDefault(value =>
+            string.Equals(value.Id, profile, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(value.Name, profile, StringComparison.OrdinalIgnoreCase));
+        return host is null ? null : _compute.SshCredentials(host.Id);
+    }
+
     public IAgentBuilder? CreateAgent(
         string mode,
         float? temperature = null,
@@ -345,6 +376,8 @@ public sealed class StudioWorkService : IDisposable
                 _workspace.Project.Root,
                 AllowedRoots(),
                 access => CheckAccessAsync(access, profile: effective)));
+            if (CreateSshTools() is { } sshTools)
+                builder.WithTools(sshTools);
             builder.WithTools(new WorkWebTools(access => CheckAccessAsync(access, profile: effective)));
             builder.WithTools(new WorkProcessTools(
                 _workspace.Project.Root,
@@ -659,11 +692,9 @@ public sealed class StudioWorkService : IDisposable
 
     public bool IsToolEnabled(string name)
     {
-        if (_settings.ToolPermissions.TryTool(name, out WorkToolPermission value))
-            return value != WorkToolPermission.Off;
         if (_settings.DisabledTools.Contains(name, StringComparer.OrdinalIgnoreCase)) return false;
-        return _tools.IsDefaultEnabled(name) ||
-               _settings.EnabledTools.Contains(name, StringComparer.OrdinalIgnoreCase);
+        if (_settings.EnabledTools.Contains(name, StringComparer.OrdinalIgnoreCase)) return true;
+        return ResolveProfile(null).For(name, _tools.GroupFor(name)).IsVisible;
     }
 
     /// <summary>
@@ -871,9 +902,8 @@ public sealed class StudioWorkService : IDisposable
 
         // AgentBuilder filters DisabledTools while it reflects the tool objects, so
         // discover the names first and set the filter before the real registration.
-        object[] toolObjects =
-        [
-            .. wrapperTools,
+        var toolObjects = new List<object>(wrapperTools)
+        {
             new WorkFileTools(_workspace.Project.Root, AllowedRoots(), Permission),
             new WorkWebTools(Permission),
             new WorkProcessTools(
@@ -883,10 +913,11 @@ public sealed class StudioWorkService : IDisposable
                 _secrets,
                 commandPolicy,
                 () => shell.Current),
-            .. _tools.PluginTools,
-        ];
+        };
+        if (CreateSshTools() is { } sshTools) toolObjects.Add(sshTools);
+        toolObjects.AddRange(_tools.PluginTools);
         var probe = new AgentBuilder(agent.Name);
-        probe.WithTools(toolObjects);
+        probe.WithTools([.. toolObjects]);
         var allowed = agent.AllowedTools.Count > 0
             ? new HashSet<string>(agent.AllowedTools, StringComparer.OrdinalIgnoreCase)
             : null;
@@ -898,7 +929,7 @@ public sealed class StudioWorkService : IDisposable
                 !effective.For(name, _tools.GroupFor(name)).IsVisible)],
             ToolCallFilter = _activeFilter,
         };
-        builder.WithTools(toolObjects);
+        builder.WithTools([.. toolObjects]);
         // MCP is a process, so the project's Run permission is the consent gate,
         // the same check Connect uses. The agent's own tool layer and allow list
         // still narrow which servers and tools it can reach.

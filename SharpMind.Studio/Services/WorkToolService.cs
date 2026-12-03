@@ -4,6 +4,7 @@ using SharpMind.Studio.Core.Mcp;
 using SharpMind.Studio.Core.Safety;
 using SharpMind.Studio.Core.Serialization;
 using SharpMind.Studio.Core.Storage;
+using SharpMind.Studio.Core.Work;
 
 namespace SharpMind.Studio.Services;
 
@@ -54,6 +55,9 @@ public sealed class WorkToolService
         ("dotnet_test", "CLI · .NET"),
         ("rg_search", "CLI · search"),
         ("FetchUrl", "Web"),
+        ("ssh_profiles", SshAgentTools.Group),
+        ("ssh_run", SshAgentTools.Group),
+        ("ssh_probe", SshAgentTools.Group),
         ("UIShowOptionSelection", "Interface"),
         ("UIGetFreeMemory", "System"),
         ("UIGetSystemSpecs", "System"),
