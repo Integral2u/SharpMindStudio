@@ -5,6 +5,7 @@ using SharpMind.Studio.Registry;
 using SharpMind.Studio.Services;
 using SharpMind.Studio.Services.Chat;
 using SharpMind.Studio.Core.Storage;
+using SharpMind.Studio.Core.Sharing;
 using SharpMind.Studio.Core.Compute;
 using SharpMind.Studio.Core.A2ui;
 using SharpMind.Studio.Core.Gateway;
@@ -25,6 +26,7 @@ studioUrls += ";" + (builder.Configuration["Studio:LanUrl"] ?? "http://0.0.0.0:5
 builder.WebHost.UseUrls(studioUrls);
 builder.Services.Configure<StudioOptions>(builder.Configuration.GetSection("Studio"));
 builder.Services.AddSingleton<StudioWorkspaceService>();
+builder.Services.AddSingleton(new ShareStore(StudioPaths.Projects));
 builder.Services.AddSingleton<StudioPluginService>();
 builder.Services.AddSingleton<ThemeService>();
 builder.Services.AddSingleton<StudioActivityService>();
@@ -168,6 +170,7 @@ builder.Services.AddSingleton<StudioVisualizerService>();
 builder.Services.AddSingleton<StudioLatentService>();
 #endif
 builder.Services.AddScoped<StudioDeviceAccess>();
+builder.Services.AddScoped<ShareService>();
 builder.Services.AddScoped<PathPickerService>();
 builder.Services.AddScoped<StudioWorkService>();
 builder.Services.AddScoped<StudioA2uiService>();

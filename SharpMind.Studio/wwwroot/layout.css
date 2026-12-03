@@ -927,3 +927,103 @@ input::-ms-reveal,
 input::-ms-clear {
     display: none;
 }
+
+/* Sharing --------------------------------------------------------------- */
+
+.nav-shared {
+    flex: 0 0 auto;
+    padding: 0 .3rem;
+    border: 1px solid rgba(var(--accent-rgb), .35);
+    border-radius: .3rem;
+    color: var(--accent);
+    background: rgba(var(--accent-rgb), .08);
+    font-family: var(--mono);
+    font-size: .54rem;
+    letter-spacing: .06em;
+    line-height: 1.35;
+    text-transform: uppercase;
+}
+
+.work-project-identity > .nav-shared,
+.nav-chat-main > .nav-shared {
+    align-self: flex-start;
+}
+
+.share-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 70;
+    background: rgba(0, 0, 0, .45);
+    backdrop-filter: blur(1px);
+}
+
+.share-drawer {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 71;
+    width: min(23rem, 92vw);
+    display: flex;
+    flex-direction: column;
+    gap: .7rem;
+    padding: 1rem;
+    overflow-y: auto;
+    border-left: 1px solid var(--line);
+    background: var(--panel);
+    box-shadow: -1.4rem 0 3rem rgba(0, 0, 0, .35);
+}
+
+.share-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: .75rem;
+}
+
+.share-head h2 {
+    margin: .1rem 0 0;
+    font-size: 1rem;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+}
+
+.share-warning {
+    padding: .6rem .7rem;
+    border: 1px solid rgba(var(--accent-rgb), .4);
+    border-radius: .45rem;
+    background: rgba(var(--accent-rgb), .08);
+    color: var(--text);
+    font-size: .76rem;
+    line-height: 1.45;
+}
+
+.share-guest {
+    display: flex;
+    align-items: center;
+    gap: .5rem;
+    padding: .4rem .45rem;
+    border-radius: .4rem;
+    cursor: pointer;
+}
+
+.share-guest:hover {
+    background: var(--overlay);
+}
+
+.share-guest-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: .82rem;
+}
+
+.share-online {
+    width: .45rem;
+    height: .45rem;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 0 .15rem rgba(var(--accent-rgb), .18);
+}

@@ -10,12 +10,14 @@
 @inject SharpMind.Studio.Services.ComputeDashboardService Compute
 @inject SharpMind.Studio.Services.ComputeIdleService Idle
 @using SharpMind.Studio.Core.Compute
+@using SharpMind.Studio.Core.Sharing
 @using SharpMind.Studio.Services
 @inject SharpMind.Studio.Services.ModelCatalogService Catalog
 @inject Microsoft.AspNetCore.Components.NavigationManager Nav
 @inject IJSRuntime JS
 @inject Microsoft.AspNetCore.Components.Authorization.AuthenticationStateProvider AuthState
 @inject SharpMind.Studio.Services.StudioDeviceAccess DeviceAccess
+@inject SharpMind.Studio.Services.ShareService Shares
 
 <div class="studio-root" data-theme="@Theme.Theme" data-appearance="@Theme.Appearance" style="@Theme.CssVariables">
     <canvas class="firefly-canvas" aria-hidden="true"></canvas>
@@ -99,12 +101,16 @@
                                                         @onclick="() => OpenSessionAsync(group, chat)">
                                                     @chat.Name@(chat.Provider == "openrouter" ? " / remote" : "")
                                                 </button>
+                                                @if (DeviceAccess.IsGuest || Shares.Count(ShareKinds.Chat, chat.Id) > 0)
+                                                {
+                                                    <span class="nav-shared" title="Shared with guests">shared</span>
+                                                }
                                                 @if (!string.IsNullOrWhiteSpace(_chatQuery) && !string.IsNullOrWhiteSpace(chat.Preview))
                                                 {
                                                     <div class="nav-chat-preview">@chat.Preview</div>
                                                 }
                                             </div>
-                                            @if (group.IsCurrent)
+                                            @if (group.IsCurrent && !DeviceAccess.IsGuest)
                                             {
                                                 <button type="button" class="nav-chat-rename" @onclick="() => ShowMoveSession(group, chat)"
                                                         title="Move session" aria-label="Move session">&#8594;</button>
@@ -119,9 +125,12 @@
                             </div>
                         }
                     }
-                    <button type="button" class="nav-chat-clear" @onclick="ClearChatsAsync">
-                        Clear this project's chats
-                    </button>
+                    @if (!DeviceAccess.IsGuest)
+                    {
+                        <button type="button" class="nav-chat-clear" @onclick="ClearChatsAsync">
+                            Clear this project's chats
+                        </button>
+                    }
                 </div>
             }
 
@@ -161,8 +170,12 @@
                                         <span class="nav-chat-caret">@(IsGroupOpen(group) ? "−" : "+")</span>
                                         <span class="nav-chat-group-name">@group.Name</span>
                                         <span class="nav-chat-count">@group.Sessions.Count</span>
+                                        @if (DeviceAccess.IsGuest || Shares.Count(ShareKinds.WorkProject, group.ProjectId) > 0)
+                                        {
+                                            <span class="nav-shared" title="Shared Work project">shared</span>
+                                        }
                                     </button>
-                                    @if (!group.IsDefault)
+                                    @if (!group.IsDefault && !DeviceAccess.IsGuest)
                                     {
                                         <button type="button" class="nav-chat-rename"
                                                 title="Project actions" aria-label="Project actions"
@@ -191,12 +204,16 @@
                                                             @onclick="() => OpenSessionAsync(group, chat)">
                                                         @chat.Name@(chat.Provider == "openrouter" ? " / remote" : "")
                                                     </button>
+                                                    @if (DeviceAccess.IsGuest || Shares.Count(ShareKinds.Chat, chat.Id) > 0)
+                                                    {
+                                                        <span class="nav-shared" title="Shared with guests">shared</span>
+                                                    }
                                                     @if (!string.IsNullOrWhiteSpace(_workQuery) && !string.IsNullOrWhiteSpace(chat.Preview))
                                                     {
                                                         <div class="nav-chat-preview">@chat.Preview</div>
                                                     }
                                                 </div>
-                                                @if (group.IsCurrent)
+                                                @if (group.IsCurrent && !DeviceAccess.IsGuest)
                                                 {
                                                     <button type="button" class="nav-chat-rename" @onclick="() => ShowMoveSession(group, chat)"
                                                             title="Move session" aria-label="Move session">&#8594;</button>
@@ -212,9 +229,12 @@
                             </div>
                         }
                     }
-                    <button type="button" class="nav-chat-clear" @onclick="ClearChatsAsync">
-                        Clear this project's chats
-                    </button>
+                    @if (!DeviceAccess.IsGuest)
+                    {
+                        <button type="button" class="nav-chat-clear" @onclick="ClearChatsAsync">
+                            Clear this project's chats
+                        </button>
+                    }
                 </div>
             }
 
@@ -483,6 +503,8 @@
     {
         var auth = await AuthState.GetAuthenticationStateAsync();
         DeviceAccess.SetFrom(auth.User);
+        Shares.Changed += OnSharesChanged;
+        ReloadGuestShares();
         Theme.Changed += OnThemeChanged;
         Activity.Changed += OnActivityChanged;
         ChatService.Changed += OnChatServiceChanged;
@@ -504,6 +526,7 @@
 
     public void Dispose()
     {
+        Shares.Changed -= OnSharesChanged;
         Theme.Changed -= OnThemeChanged;
         Activity.Changed -= OnActivityChanged;
         ChatService.Changed -= OnChatServiceChanged;
@@ -579,9 +602,11 @@
     private StudioProjectInfo? _projectAction;
     private NavSessionGroup? _moveGroup;
     private ChatSessionSummary? _moveChat;
+    private IReadOnlyList<ShareEntry> _guestShares = [];
 
     /// <summary>One project's sessions in the sidebar, expandable as a group.</summary>
     private sealed record NavSessionGroup(
+        string ProjectId,
         string Name,
         string Root,
         IReadOnlyList<ChatSessionSummary> Sessions,
@@ -720,6 +745,16 @@
         var groups = new List<NavSessionGroup>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
+        bool guest = DeviceAccess.IsGuest;
+
+        HashSet<string>? sharedChats = guest
+            ? [.. _guestShares.Where(entry => entry.ResourceKind == ShareKinds.Chat).Select(entry => entry.ResourceId)]
+            : null;
+
+        HashSet<string>? sharedProjects = guest
+            ? [.. _guestShares.Where(entry => entry.ResourceKind == ShareKinds.WorkProject).Select(entry => entry.ResourceId)]
+            : null;
+
         foreach (SharpMind.Studio.Services.StudioProjectInfo project in Workspace.Projects)
         {
             // Chat is the default project's conversation list. Sessions saved
@@ -748,9 +783,32 @@
 
             List<ChatSessionSummary> filtered = [.. sessions.Where(session =>
                 string.Equals(session.Mode, "work", StringComparison.OrdinalIgnoreCase) == work)];
-            if (filtered.Count == 0 && (!work || project.IsDefault)) continue;
+
+            if (guest)
+            {
+                if (work)
+                {
+                    // A project share exposes every chat in it, current and future. Individually
+                    // shared chats are also allowed, without opening the rest of the project.
+                    bool projectShared = sharedProjects!.Contains(project.Id);
+                    filtered = [.. filtered.Where(session =>
+                        projectShared || sharedChats!.Contains(session.Id))];
+
+                    if (!projectShared && filtered.Count == 0) continue;
+                }
+                else
+                {
+                    filtered = [.. filtered.Where(session => sharedChats!.Contains(session.Id))];
+                    if (filtered.Count == 0) continue;
+                }
+            }
+            else if (filtered.Count == 0 && (!work || project.IsDefault))
+            {
+                continue;
+            }
 
             groups.Add(new NavSessionGroup(
+                project.Id,
                 project.Name,
                 project.Path,
                 filtered,
@@ -762,6 +820,17 @@
             .OrderByDescending(group => group.IsCurrent)
             .ThenBy(group => group.Name, StringComparer.OrdinalIgnoreCase)];
     }
+
+    private void OnSharesChanged() => _ = InvokeAsync(() =>
+    {
+        ReloadGuestShares();
+        StateHasChanged();
+    });
+
+    private void ReloadGuestShares() =>
+        _guestShares = DeviceAccess.IsGuest && DeviceAccess.GuestAccountId.Length > 0
+            ? Shares.ForGuest(DeviceAccess.GuestAccountId)
+            : [];
 
     private bool IsGroupOpen(NavSessionGroup group) =>
         _groupOpen.TryGetValue(group.Root, out bool open) ? open : group.IsCurrent;
@@ -778,6 +847,14 @@
     {
         if (!string.Equals(group.Root, Workspace.Project.Root, StringComparison.OrdinalIgnoreCase))
         {
+            if (DeviceAccess.IsGuest)
+            {
+                await JS.InvokeVoidAsync(
+                    "alert",
+                    "This project is not open on the instance. Ask the owner to open it.");
+                return;
+            }
+
             try
             {
                 Workspace.SwitchProject(group.Root);
@@ -802,7 +879,7 @@
 
     private void ShowProjectActions(NavSessionGroup group)
     {
-        _projectAction = new StudioProjectInfo(group.Name, group.Root, group.IsDefault);
+        _projectAction = new StudioProjectInfo(group.ProjectId, group.Name, group.Root, group.IsDefault);
         _groupOpen[group.Root] = true;
     }
 
@@ -828,6 +905,14 @@
         {
             if (!string.Equals(group.Root, Workspace.Project.Root, StringComparison.OrdinalIgnoreCase))
             {
+                if (DeviceAccess.IsGuest)
+                {
+                    await JS.InvokeVoidAsync(
+                        "alert",
+                        "This project is not open on the instance. Ask the owner to open it.");
+                    return;
+                }
+
                 Workspace.SwitchProject(group.Root);
                 await ChatService.UseProjectAsync();
             }

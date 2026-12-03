@@ -22,6 +22,9 @@ public sealed class StudioDeviceAccess
     /// <summary>The guest's own handle, when this is a guest circuit.</summary>
     public string GuestHandle { get; private set; } = "";
 
+    /// <summary>The guest credential id, the key for the instance's share table.</summary>
+    public string GuestAccountId { get; private set; } = "";
+
     /// <summary>The owner's handle, when this is a guest circuit.</summary>
     public string GuestOwner { get; private set; } = "";
 
@@ -36,6 +39,8 @@ public sealed class StudioDeviceAccess
         GuestHandle = user.FindFirst("studio:guest-handle")?.Value
             ?? user.FindFirst(ClaimTypes.Name)?.Value
             ?? "";
+        GuestAccountId = user.FindFirst("studio:guest-id")?.Value
+            ?? (IsGuest ? user.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? "" : "");
         GuestOwner = user.FindFirst("studio:owner")?.Value ?? "";
 
         IsDevice = user.FindFirst("studio:device") is not null;

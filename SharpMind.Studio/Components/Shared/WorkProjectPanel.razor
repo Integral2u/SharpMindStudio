@@ -1,5 +1,6 @@
 @using SharpMind.Studio.Services
 @using SharpMind.Studio.Core.Mcp
+@using SharpMind.Studio.Core.Sharing
 @using SharpMind.Studio.Core.Work
 @implements IDisposable
 @inject StudioWorkspaceService Workspace
@@ -8,6 +9,7 @@
 @inject SystemWorkSkillsService Repo
 @inject WorkToolService ToolCatalog
 @inject StudioDeviceAccess DeviceAccess
+@inject ShareService Shares
 @inject NavigationManager Nav
 @inject IJSRuntime JS
 @inject PathPickerService Picker
@@ -17,6 +19,13 @@
         <div class="work-project-identity">
             <div class="eyebrow">Work project</div>
             <strong>@Workspace.Project.Document.Name</strong>
+            @if (!Workspace.IsDefaultProject
+                && Shares.IsShared(ShareKinds.WorkProject, Workspace.ProjectId))
+            {
+                <span class="nav-shared" title="Guests with access">
+                    shared with @Shares.Count(ShareKinds.WorkProject, Workspace.ProjectId)
+                </span>
+            }
             <span class="mono">@Workspace.Project.Root</span>
             @if (!string.IsNullOrWhiteSpace(_status))
             {
@@ -28,9 +37,14 @@
             <div class="work-project-actions">
                 <select class="input work-project-select" value="@_projectPath" @onchange="SwitchProjectAsync"
                         title="Switch project">
+                    @if (DeviceAccess.IsGuest
+                        && !_projects.Any(project => string.Equals(project.Path, Workspace.Project.Root, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        <option value="@Workspace.Project.Root">Current project (not shared)</option>
+                    }
                     @foreach (var project in _projects)
                     {
-                        <option value="@project.Path">@project.Name@(project.IsDefault ? " (default)" : "")</option>
+                        <option value="@project.Path">@project.Name@(project.IsDefault ? " (default)" : "")@(Shares.IsShared(ShareKinds.WorkProject, project.Id) ? " · shared" : "")</option>
                     }
                 </select>
                 @if (!DeviceAccess.IsGuest)
@@ -49,6 +63,13 @@
                     <button type="button" class="button @(_showSettings ? "primary" : "")" @onclick="ToggleSettings">
                         @(_showSettings ? "Hide settings" : "Project settings")
                     </button>
+                    @if (!Workspace.IsDefaultProject)
+                    {
+                        <button type="button" class="button @(_shareOpen ? "primary" : "")"
+                                @onclick="ToggleShare">
+                            @(_shareOpen ? "Sharing" : "Share project")
+                        </button>
+                    }
                 }
                 <WikiGuideLink Page="work" Label="Work guide" />
             </div>
@@ -294,6 +315,14 @@
     }
 </div>
 
+@if (_shareOpen && !Workspace.IsDefaultProject)
+{
+    <SharePanel Kind="@ShareKinds.WorkProject"
+                ResourceId="@Workspace.ProjectId"
+                Title="@Workspace.Project.Document.Name"
+                OnClose="CloseShare" />
+}
+
 @code {
     private sealed class ContextDraft
     {
@@ -316,6 +345,7 @@
     private IReadOnlyList<StudioProjectInfo> _projects = [];
     private string _projectPath = "";
     private bool _showSettings;
+    private bool _shareOpen;
     private bool _saving;
     private string _status = "";
     private string _systemPrompt = "";
@@ -336,6 +366,7 @@
         Workspace.ProjectChanged += OnProjectChanged;
         Work.Changed += OnWorkChanged;
         ChatService.Changed += OnChatChanged;
+        Shares.Changed += OnSharesChanged;
         LoadFields();
     }
 
@@ -344,7 +375,15 @@
         Workspace.ProjectChanged -= OnProjectChanged;
         Work.Changed -= OnWorkChanged;
         ChatService.Changed -= OnChatChanged;
+        Shares.Changed -= OnSharesChanged;
     }
+
+    private void OnSharesChanged() => _ = InvokeAsync(() =>
+    {
+        if (!DeviceAccess.IsGuest) return;
+        LoadFields();
+        StateHasChanged();
+    });
 
     /// <summary>
     /// Sending a prompt should show the conversation, not the settings form.
@@ -382,7 +421,9 @@
 
     private void LoadFields()
     {
-        _projects = Workspace.Projects;
+        _projects = DeviceAccess.IsGuest
+            ? [.. Workspace.Projects.Where(project => Shares.IsShared(ShareKinds.WorkProject, project.Id))]
+            : Workspace.Projects;
         _projectPath = Workspace.Project.Root;
         _systemPrompt = Work.Settings.SystemPrompt ?? "";
         _memory = Work.Memory;
@@ -423,6 +464,10 @@
         _showSettings = !_showSettings;
         if (_showSettings) LoadFields();
     }
+
+    private void ToggleShare() => _shareOpen = !_shareOpen;
+
+    private void CloseShare() => _shareOpen = false;
 
     private async Task SwitchProjectAsync(ChangeEventArgs args)
     {

@@ -8,6 +8,7 @@
 @using SharpMind.Studio.Core.Inference
 @using SharpMind.Studio.Core.OpenRouter
 @using SharpMind.Studio.Core.Runs
+@using SharpMind.Studio.Core.Sharing
 @using SharpMind.Studio.Core.Storage
 @using SharpMind.Studio.Core.Training
 @using SharpMind.Studio.Core.Work
@@ -24,6 +25,7 @@
 @inject StudioWorkService Work
 @inject StudioSafetyService Safety
 @inject StudioDeviceAccess DeviceAccess
+@inject ShareService Shares
 @inject ThemeService Theme
 @inject NavigationManager Nav
 @inject IJSRuntime JS
@@ -488,6 +490,13 @@ else
     <button type="button" class="chat-title-button" @onclick="RenameCurrentChatAsync"
             title="Rename chat">@ChatService.Document.Name <span class="faint">&#9998;</span></button>
 }</h2>
+                    @if (!_workMode && ChatService.Document is { } openChat
+                        && Shares.Count(ShareKinds.Chat, openChat.Id) > 0)
+                    {
+                        <span class="nav-shared" title="Guests with access">
+                            shared with @Shares.Count(ShareKinds.Chat, openChat.Id)
+                        </span>
+                    }
                     @if (!ChatService.IsRemote)
                     {
                         <div class="row" style="margin-top: .35rem;">
@@ -575,6 +584,13 @@ else
                         @if (!_workMode && !DeviceAccess.IsGuest)
                         {
                             <button type="button" class="button" @onclick="BeginNewChatAsync">New chat</button>
+                            @if (ChatService.Document is not null)
+                            {
+                                <button type="button" class="button @(_shareOpen ? "primary" : "")"
+                                        @onclick="ToggleShare">
+                                    @(_shareOpen ? "Sharing" : "Share")
+                                </button>
+                            }
                         }
                     </div>
                 }
@@ -1268,6 +1284,14 @@ else
         }
     </section>
 
+@if (_shareOpen && !_workMode && ChatService.Document is not null)
+{
+    <SharePanel Kind="@ShareKinds.Chat"
+                ResourceId="@ChatService.Document.Id"
+                Title="@ChatService.Document.Name"
+                OnClose="CloseShare" />
+}
+
 @if (_showTuneModal && _tuneModel is not null)
 {
     <div class="tune-modal-backdrop">
@@ -1372,6 +1396,7 @@ else
     private bool _startingNew = true;
     private bool _loadingModels = true;
     private bool _showOptions;
+    private bool _shareOpen;
 
     private string CurrentModelChoice => ChatService.Document?.Provider == "local"
         ? ChatService.Document.ModelPath ?? ""
@@ -2069,6 +2094,10 @@ else
     }
 
     private void CloseTune() => _showTuneModal = false;
+
+    private void ToggleShare() => _shareOpen = !_shareOpen;
+
+    private void CloseShare() => _shareOpen = false;
 
     private void OnTuneSaved()
     {

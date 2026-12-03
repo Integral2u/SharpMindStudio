@@ -9,7 +9,7 @@ using SharpMind.Studio.Core.Storage;
 
 namespace SharpMind.Studio.Services;
 
-public sealed record StudioProjectInfo(string Name, string Path, bool IsDefault);
+public sealed record StudioProjectInfo(string Id, string Name, string Path, bool IsDefault);
 
 public sealed record WorkspaceStateDocument
 {
@@ -57,6 +57,16 @@ public sealed class StudioWorkspaceService
     public event Action? ProjectChanged;
 
     public StudioProject Project { get; private set; } = null!;
+
+    /// <summary>True when the Chat project (not a Work project) is open.</summary>
+    public bool IsDefaultProject => SamePath(Project.Root, _defaultProjectRoot);
+
+    /// <summary>
+    /// Stable key for sharing. Legacy project files without an Id fall back to the
+    /// folder path so one empty Id can never collide with another project.
+    /// </summary>
+    public string ProjectId => ResolveProjectId(Project);
+
     public RunStore Runs { get; private set; } = null!;
     public ModelListStore ModelLists { get; private set; } = null!;
     public string ModelsFolder { get; }
@@ -382,13 +392,16 @@ public sealed class StudioWorkspaceService
         {
             if (!StudioProject.IsProject(root)) return null;
             StudioProject project = StudioProject.Open(root);
-            return new StudioProjectInfo(project.Document.Name, project.Root, isDefault);
+            return new StudioProjectInfo(ResolveProjectId(project), project.Document.Name, project.Root, isDefault);
         }
         catch
         {
             return null;
         }
     }
+
+    private static string ResolveProjectId(StudioProject project) =>
+        string.IsNullOrWhiteSpace(project.Document.Id) ? project.Root : project.Document.Id;
 
     private static string? ReadCurrentProject()
     {
