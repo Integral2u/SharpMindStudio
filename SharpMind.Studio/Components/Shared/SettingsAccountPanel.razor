@@ -161,6 +161,11 @@
                 <span class="small" style="color:#fca5a5">@_error</span>
             }
 
+            <a class="small faint" href="@($"{Options.BaseUrl.TrimEnd('/')}/account?web=1")"
+               target="_blank" rel="noopener">
+                Manage guests and instances on the web
+            </a>
+
             <div class="row">
                 @if (Session.Plan?.Tier is "paid" or "internal")
                 {
