@@ -119,6 +119,12 @@ public sealed class SshHostService : ISshCommandRunner
         ArgumentNullException.ThrowIfNull(request);
         Validate(request);
 
+        // The provider's plain Ubuntu image usually has no NVIDIA driver. Install
+        // it and reboot before setup continues, so a GPU host does not fail with
+        // "nvidia-smi is missing" on first use.
+        if (request.UseGpu)
+            await EnsureNvidiaDriverAsync(credentials, progress, cancellationToken).ConfigureAwait(false);
+
         var warnings = new List<string>();
         using SshClient client = await ConnectAsync(credentials, cancellationToken).ConfigureAwait(false);
         Report(progress, "connect", $"Connected to {credentials.Target.Display}.");
@@ -271,6 +277,89 @@ public sealed class SshHostService : ISshCommandRunner
             null,
             cancellationToken).ConfigureAwait(false);
         return result.Output.Trim();
+    }
+
+    /// <summary>
+    /// Checks for a working NVIDIA driver; if the host has a GPU but no driver,
+    /// installs the recommended driver, reboots, and waits for SSH to return.
+    /// </summary>
+    private async Task EnsureNvidiaDriverAsync(
+        SshCredentials credentials,
+        IProgress<SshProgress>? progress,
+        CancellationToken cancellationToken)
+    {
+        SshProbe probe = await ProbeAsync(
+            credentials, progress, cancellationToken, TimeSpan.FromSeconds(60)).ConfigureAwait(false);
+        if (probe.HasGpu) return;
+
+        Report(progress, "driver", "No NVIDIA driver found. Checking for a GPU and installing the recommended driver...");
+        SshRunResult install = await ExecuteAsync(
+            credentials, SshSetupScript.InstallNvidiaDriver(), TimeSpan.FromMinutes(30), cancellationToken)
+            .ConfigureAwait(false);
+
+        if (install.ExitCode == 3)
+        {
+            throw new InvalidOperationException(
+                "No NVIDIA GPU device was detected on this host. Use a GPU instance, "
+                + "or turn off 'GPU host' in Edit to run on the CPU.");
+        }
+        if (install.ExitCode == 5)
+        {
+            throw new InvalidOperationException(
+                "Automatic NVIDIA driver installation is only supported on Ubuntu/Debian. "
+                + "Install the driver manually, reboot, then run setup again.");
+        }
+        if (install.ExitCode != 0)
+        {
+            string detail = string.IsNullOrWhiteSpace(install.Error) ? install.Output : install.Error;
+            throw new InvalidOperationException(
+                $"The NVIDIA driver install failed (exit {install.ExitCode}): {detail}");
+        }
+
+        Report(progress, "reboot", "NVIDIA driver installed. Rebooting the host to load it...");
+        try
+        {
+            await ExecuteAsync(
+                credentials, SshSetupScript.RebootHost(), TimeSpan.FromSeconds(15), cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch
+        {
+            // The reboot can drop the SSH session before the command replies.
+        }
+
+        DateTimeOffset deadline = DateTimeOffset.UtcNow.AddMinutes(10);
+        while (DateTimeOffset.UtcNow < deadline)
+        {
+            await Task.Delay(TimeSpan.FromSeconds(5), cancellationToken).ConfigureAwait(false);
+            try
+            {
+                SshProbe after = await ProbeAsync(
+                    credentials, null, cancellationToken, TimeSpan.FromSeconds(30)).ConfigureAwait(false);
+                if (after.HasGpu)
+                {
+                    Report(progress, "driver", $"NVIDIA driver ready: {after.Gpu}.");
+                    return;
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch
+            {
+                // SSH is still coming back; keep waiting.
+            }
+        }
+
+        throw new InvalidOperationException(
+            "The host rebooted but nvidia-smi did not come up within 10 minutes. "
+            + "Secure Boot may be enabled, or the driver install did not complete. "
+            + "Run 'nvidia-smi' on the host and install the driver manually if needed.");
     }
 
     private static async Task<SshProbe> ProbeOnAsync(

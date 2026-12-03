@@ -197,6 +197,38 @@ public static class SshSetupScript
         docker --version
         """;
 
+    /// <summary>
+    /// Installs the recommended NVIDIA driver on an apt-based GPU host. The caller
+    /// reboots afterwards; this script only lays the packages down.
+    /// </summary>
+    public static string InstallNvidiaDriver() => """
+        set -euo pipefail
+        export DEBIAN_FRONTEND=noninteractive
+        if ! command -v apt-get >/dev/null 2>&1; then
+          echo "Automatic NVIDIA driver install is only supported on Ubuntu/Debian."
+          exit 5
+        fi
+        if ! command -v lspci >/dev/null 2>&1; then
+          apt-get update -y
+          apt-get install -y pciutils
+        fi
+        if ! lspci | grep -qi nvidia; then
+          echo "No NVIDIA GPU device was detected on this host."
+          exit 3
+        fi
+        apt-get update -y
+        apt-get install -y ubuntu-drivers-common "linux-headers-$(uname -r)"
+        ubuntu-drivers install --gpgpu || ubuntu-drivers install
+        echo "NVIDIA driver packages installed."
+        """;
+
+    /// <summary>Requests a reboot, returning before the SSH session drops.</summary>
+    public static string RebootHost() => """
+        set -euo pipefail
+        nohup sh -c 'sleep 2; reboot' >/dev/null 2>&1 &
+        echo "Reboot requested."
+        """;
+
     public static string InstallNvidiaToolkit() => """
         set -euo pipefail
         export DEBIAN_FRONTEND=noninteractive
