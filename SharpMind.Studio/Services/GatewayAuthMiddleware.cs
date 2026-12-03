@@ -34,6 +34,8 @@ public sealed class GatewayAuthMiddleware(RequestDelegate next)
                 new Claim(ClaimTypes.NameIdentifier, guest.GuestAccountId),
                 new Claim(ClaimTypes.Name, guest.GuestHandle),
                 new Claim("studio:guest", "true"),
+                new Claim("studio:guest-handle", guest.GuestHandle),
+                new Claim("studio:owner", guest.OwnerHandle),
                 new Claim("studio:role", guest.Role),
                 new Claim("studio:work-create", guest.AllowWorkCreate ? "true" : "false"),
             ], "StudioGuest"));

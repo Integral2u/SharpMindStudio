@@ -36,14 +36,14 @@
         </div>
 
         <nav class="nav">
-            @if (!DeviceAccess.IsMobile)
+            @if (!DeviceAccess.IsMobile && !DeviceAccess.IsGuest)
             {
                 <NavLink class="nav-link" href="" Match="NavLinkMatch.All">
                     <span class="nav-index">01</span> Home
                 </NavLink>
             }
 
-            @if (!DeviceAccess.IsMobile)
+            @if (!DeviceAccess.IsMobile && !DeviceAccess.IsGuest)
             {
                 <NavLink class="nav-link" href="test">
                     <span class="nav-index">02</span> Tests
@@ -218,7 +218,7 @@
                 </div>
             }
 
-            @if (!DeviceAccess.IsMobile)
+            @if (!DeviceAccess.IsMobile && !DeviceAccess.IsGuest)
             {
                 <div class="nav-chat-row">
                     <NavLink class="nav-link" href="compute">
@@ -376,7 +376,11 @@
                 {
                     <span class="dot"></span>
                     <span title="@EndpointDetail">@EndpointLabel</span>
-                    @if (!DeviceAccess.IsGuest)
+                    @if (DeviceAccess.IsGuest)
+                    {
+                        <GuestIndicator />
+                    }
+                    else
                     {
                         <PresenceIndicator />
                     }

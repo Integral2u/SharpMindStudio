@@ -19,6 +19,12 @@ public sealed class StudioDeviceAccess
     /// <summary>Whether the owner allows this guest to start new Work chats.</summary>
     public bool AllowWorkCreate { get; private set; }
 
+    /// <summary>The guest's own handle, when this is a guest circuit.</summary>
+    public string GuestHandle { get; private set; } = "";
+
+    /// <summary>The owner's handle, when this is a guest circuit.</summary>
+    public string GuestOwner { get; private set; } = "";
+
     public void SetFrom(ClaimsPrincipal user)
     {
         IsGuest = user.FindFirst("studio:guest") is not null;
@@ -27,6 +33,10 @@ public sealed class StudioDeviceAccess
             user.FindFirst("studio:work-create")?.Value,
             "true",
             StringComparison.OrdinalIgnoreCase);
+        GuestHandle = user.FindFirst("studio:guest-handle")?.Value
+            ?? user.FindFirst(ClaimTypes.Name)?.Value
+            ?? "";
+        GuestOwner = user.FindFirst("studio:owner")?.Value ?? "";
 
         IsDevice = user.FindFirst("studio:device") is not null;
         Mode = user.FindFirst("studio:mode")?.Value ?? "full";

@@ -60,14 +60,16 @@ public sealed record GatewayGuest(
         }
     }
 
-    /// <summary>Guests see Chat and Work; settings, training, labs, pairing and admin APIs are owner-only.</summary>
+    /// <summary>Guests see Chat and Work; settings, training, tests, compute, labs and admin APIs are owner-only.</summary>
     public static bool AllowsPath(string path) =>
         !Under(path, "/settings") &&
         !Under(path, "/gateway") &&
         !Under(path, "/pair") &&
         !Under(path, "/api") &&
         !Under(path, "/training") &&
-        !Under(path, "/lab");
+        !Under(path, "/lab") &&
+        !Under(path, "/test") &&
+        !Under(path, "/compute");
 
     private static bool Under(string path, string prefix) =>
         path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) &&

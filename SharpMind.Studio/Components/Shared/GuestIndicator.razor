@@ -1,0 +1,13 @@
+@using SharpMind.Studio.Services
+@inject StudioDeviceAccess DeviceAccess
+
+<span class="guest-chip" title="You are viewing this studio as a guest">
+    <span class="dot off"></span>
+    <span>@GuestHandle · guest of @GuestOwner</span>
+    <a class="guest-signout" href="/leave" data-enhance-nav="false">Sign out</a>
+</span>
+
+@code {
+    private string GuestHandle => DeviceAccess.GuestHandle.Length > 0 ? DeviceAccess.GuestHandle : "guest";
+    private string GuestOwner => DeviceAccess.GuestOwner.Length > 0 ? DeviceAccess.GuestOwner : "the owner";
+}

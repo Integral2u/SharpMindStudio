@@ -677,6 +677,22 @@ button.nav-chat-link {
     background: var(--overlay);
 }
 
+/* Guest identity: who they are, whose studio, and a way out. */
+.guest-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: .45rem;
+    color: var(--faint);
+}
+.guest-signout {
+    color: var(--text);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+.guest-signout:hover {
+    color: var(--accent);
+}
+
 /* Instance rows in the account panel: dot, name, platform, last seen, revoke. */
 .instance-list {
     display: grid;
