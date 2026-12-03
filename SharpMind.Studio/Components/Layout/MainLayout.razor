@@ -461,6 +461,10 @@
             <div class="compute-banner idle-banner">
                 <span class="compute-banner-dot" aria-hidden="true"></span>
                 <span>@idleError</span>
+                <span class="row" style="margin-left:auto; gap:.35rem;">
+                    <button type="button" class="button compact" @onclick="Idle.Retry">Retry</button>
+                    <button type="button" class="button compact" @onclick="Idle.DismissError">Dismiss</button>
+                </span>
             </div>
         }
 

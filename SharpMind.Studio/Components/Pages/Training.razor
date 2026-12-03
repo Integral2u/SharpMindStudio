@@ -134,7 +134,16 @@
                         </span>
                         @if (_remoteAcceleratorError is not null)
                         {
-                            <div class="error-line">@_remoteAcceleratorError</div>
+                            <div class="error-line remote-host-error" title="@_remoteAcceleratorErrorDetail">
+                                <span>@_remoteAcceleratorError —</span>
+                                <button type="button" class="button compact" @onclick="RetryRunTargetAsync"
+                                        disabled="@_remoteAcceleratorChecking">
+                                    Retry
+                                </button>
+                                <button type="button" class="button compact" @onclick="DismissRemoteAcceleratorError">
+                                    Dismiss
+                                </button>
+                            </div>
                         }
                     }
                 </div>
@@ -479,7 +488,16 @@ else if (_tab == "improve")
                         </span>
                         @if (_remoteAcceleratorError is not null)
                         {
-                            <div class="error-line">@_remoteAcceleratorError</div>
+                            <div class="error-line remote-host-error" title="@_remoteAcceleratorErrorDetail">
+                                <span>@_remoteAcceleratorError —</span>
+                                <button type="button" class="button compact" @onclick="RetryRunTargetAsync"
+                                        disabled="@_remoteAcceleratorChecking">
+                                    Retry
+                                </button>
+                                <button type="button" class="button compact" @onclick="DismissRemoteAcceleratorError">
+                                    Dismiss
+                                </button>
+                            </div>
                         }
                     }
                 </div>

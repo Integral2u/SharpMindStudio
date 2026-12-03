@@ -32,6 +32,9 @@ public partial class Training
     private string? _computeProviderId;
     private IReadOnlyList<ComputeAcceleratorInfo> _remoteAccelerators = [];
     private string? _remoteAcceleratorError;
+    private string? _remoteAcceleratorErrorDetail;
+    private string? _dismissedRemoteAcceleratorHostId;
+    private bool _remoteAcceleratorChecking;
 
     private string _convertSource = "";
     private string _convertDestination = "";
@@ -1429,8 +1432,15 @@ public partial class Training
     {
         _remoteAccelerators = [];
         _remoteAcceleratorError = null;
+        _remoteAcceleratorErrorDetail = null;
+        _remoteAcceleratorChecking = false;
         if (_computeProviderId is null) return;
 
+        // A dismissed warning stays hidden for this host until Retry or a host change.
+        if (string.Equals(_dismissedRemoteAcceleratorHostId, _computeProviderId, StringComparison.Ordinal))
+            return;
+
+        _remoteAcceleratorChecking = true;
         try
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
@@ -1439,10 +1449,39 @@ public partial class Training
         }
         catch (Exception ex)
         {
-            _remoteAcceleratorError = $"Could not read the host's accelerators: {ex.Message}";
+            _remoteAcceleratorErrorDetail = ex.Message;
+            _remoteAcceleratorError = $"{RemoteTargetName} unreachable";
+        }
+        finally
+        {
+            _remoteAcceleratorChecking = false;
         }
 
         await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task RetryRunTargetAsync()
+    {
+        _dismissedRemoteAcceleratorHostId = null;
+        await LoadRunTargetAsync();
+    }
+
+    private void DismissRemoteAcceleratorError()
+    {
+        _dismissedRemoteAcceleratorHostId = _computeProviderId;
+        _remoteAcceleratorError = null;
+        _remoteAcceleratorErrorDetail = null;
+    }
+
+    private string RemoteTargetName
+    {
+        get
+        {
+            if (_computeProviderId is null) return "Host";
+            return Compute.Providers
+                .FirstOrDefault(provider => provider.Id == _computeProviderId)?.Name
+                ?? "Host";
+        }
     }
 
     private async Task RunSelectedJob()
