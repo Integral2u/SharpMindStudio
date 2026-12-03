@@ -1,4 +1,5 @@
 ﻿using System.Text;
+using System.Text.RegularExpressions;
 using SharpMind.Core;
 
 namespace SharpMind.Studio.Core.Work;
@@ -18,7 +19,8 @@ public sealed class WorkFileTools(
 
     private static readonly HashSet<string> SkippedDirectories = new(StringComparer.OrdinalIgnoreCase)
     {
-        ".git", ".vs", ".idea", "bin", "obj", "node_modules",
+        ".git", ".hg", ".svn", ".vs", ".idea", ".venv", "__pycache__",
+        "bin", "obj", "node_modules", "packages",
     };
 
     private static readonly HashSet<string> BinaryExtensions = new(StringComparer.OrdinalIgnoreCase)
@@ -87,11 +89,17 @@ public sealed class WorkFileTools(
         }
     }
 
-    [ToolDesc("Searches text files inside the project for a literal string and returns matching lines with line numbers.")]
+    [ToolDesc(
+        "Searches text files inside the project and returns matching lines with line numbers. "
+        + "Literal search is case-insensitive by default; set regex=true for a regular expression. "
+        + "Respects .gitignore, skips binary files and build folders, and accepts a file glob in include.")]
     public async Task<string> SearchFiles(
-        [ToolDesc("Text to search for, case-insensitive.")] string query,
+        [ToolDesc("Text or regular expression to search for.")] string query,
         [ToolDesc("Relative directory to search from. Use '.' for the project root.")] string relativePath = ".",
-        [ToolDesc("Maximum number of matching lines to return.")] int maxResults = 50)
+        [ToolDesc("Maximum number of matching lines to return.")] int maxResults = 50,
+        [ToolDesc("Treat the query as a regular expression instead of literal text.")] bool regex = false,
+        [ToolDesc("Match case when true. The default is case-insensitive.")] bool caseSensitive = false,
+        [ToolDesc("File glob to include, for example '*.cs'. Use '*' for every text file.")] string include = "*")
     {
         try
         {
@@ -101,37 +109,162 @@ public sealed class WorkFileTools(
             string path = ResolvePath(relativePath);
             if (!await AllowedAsync(nameof(SearchFiles), WorkToolCategory.Read, relativePath))
                 return Denied(nameof(SearchFiles), relativePath);
-            if (!Directory.Exists(path)) return $"Directory not found: {relativePath}";
 
-            maxResults = Math.Clamp(maxResults, 1, 200);
-            var matches = new List<string>();
-            foreach (string file in EnumerateSearchFiles(path))
+            bool searchFile = File.Exists(path);
+            if (!searchFile && !Directory.Exists(path)) return $"Directory not found: {relativePath}";
+
+            Regex? pattern = null;
+            if (regex)
             {
-                if (matches.Count >= maxResults) break;
-                if (BinaryExtensions.Contains(Path.GetExtension(file))) continue;
-                if (new FileInfo(file).Length > 2 * 1024 * 1024) continue;
-
-                string[] lines;
-                try { lines = await File.ReadAllLinesAsync(file); }
-                catch { continue; }
-
-                for (int i = 0; i < lines.Length && matches.Count < maxResults; i++)
+                try
                 {
-                    if (!lines[i].Contains(query, StringComparison.OrdinalIgnoreCase)) continue;
-                    string relative = Path.GetRelativePath(_root, file).Replace('\\', '/');
-                    string text = lines[i].Trim();
-                    if (text.Length > 220) text = text[..220] + "...";
-                    matches.Add($"{relative}:{i + 1}: {text}");
+                    pattern = new Regex(
+                        query,
+                        RegexOptions.CultureInvariant
+                        | (caseSensitive ? RegexOptions.None : RegexOptions.IgnoreCase),
+                        TimeSpan.FromSeconds(1));
+                }
+                catch (ArgumentException ex)
+                {
+                    return $"Invalid regular expression: {ex.Message}";
                 }
             }
 
-            return matches.Count == 0
+            maxResults = Math.Clamp(maxResults, 1, 200);
+            var matches = new List<string>();
+            bool timedOut = false;
+            string searchRoot = searchFile ? Path.GetDirectoryName(path) ?? _root : path;
+
+            var pending = new Stack<(string Directory, GitIgnoreSet Ignores)>();
+            pending.Push((searchRoot, GitIgnoreSet.ForDirectory(searchRoot)));
+
+            while (pending.Count > 0 && matches.Count < maxResults)
+            {
+                (string directory, GitIgnoreSet ignores) = pending.Pop();
+                string[] files;
+                string[] directories;
+                try
+                {
+                    files = Directory.GetFiles(directory);
+                    directories = Directory.GetDirectories(directory);
+                }
+                catch
+                {
+                    continue;
+                }
+
+                Array.Sort(files, StringComparer.OrdinalIgnoreCase);
+                foreach (string file in files)
+                {
+                    if (matches.Count >= maxResults) break;
+                    if (searchFile && !string.Equals(file, path, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (BinaryExtensions.Contains(Path.GetExtension(file))) continue;
+                    if (ignores.IsIgnored(file, isDirectory: false)) continue;
+                    if (!IncludeMatches(include, searchRoot, file)) continue;
+
+                    long length;
+                    try { length = new FileInfo(file).Length; }
+                    catch { continue; }
+                    if (length > 2 * 1024 * 1024) continue;
+                    if (await IsBinaryAsync(file)) continue;
+
+                    try
+                    {
+                        int lineNumber = 0;
+                        await foreach (string line in File.ReadLinesAsync(file))
+                        {
+                            lineNumber++;
+                            if (!LineMatches(line, query, pattern, caseSensitive)) continue;
+
+                            string relative = Path.GetRelativePath(_root, file).Replace('\\', '/');
+                            string text = line.Trim();
+                            if (text.Length > 220) text = text[..220] + "...";
+                            matches.Add($"{relative}:{lineNumber}: {text}");
+                            if (matches.Count >= maxResults) break;
+                        }
+                    }
+                    catch (RegexMatchTimeoutException)
+                    {
+                        timedOut = true;
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        // A file that disappears or is locked during the walk is skipped.
+                    }
+                }
+
+                Array.Sort(directories, StringComparer.OrdinalIgnoreCase);
+                for (int i = directories.Length - 1; i >= 0; i--)
+                {
+                    string child = directories[i];
+                    if (SkippedDirectories.Contains(Path.GetFileName(child))) continue;
+                    try
+                    {
+                        if ((File.GetAttributes(child) & FileAttributes.ReparsePoint) != 0) continue;
+                    }
+                    catch
+                    {
+                        continue;
+                    }
+                    if (ignores.IsIgnored(child, isDirectory: true)) continue;
+                    pending.Push((child, ignores.Clone().WithFile(Path.Combine(child, ".gitignore"))));
+                }
+            }
+
+            string output = matches.Count == 0
                 ? $"No matches for \"{query}\"."
                 : string.Join(Environment.NewLine, matches);
+            if (timedOut)
+            {
+                output += Environment.NewLine
+                    + "One or more files exceeded the regular expression time limit and were skipped.";
+            }
+            return output;
         }
         catch (Exception ex)
         {
             return $"Error searching files: {ex.Message}";
+        }
+    }
+
+    private static bool LineMatches(string line, string query, Regex? pattern, bool caseSensitive) =>
+        pattern is not null
+            ? pattern.IsMatch(line)
+            : line.Contains(
+                query,
+                caseSensitive ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase);
+
+    private static bool IncludeMatches(string include, string searchRoot, string file)
+    {
+        if (string.IsNullOrWhiteSpace(include) || include == "*") return true;
+
+        if (include.Contains('/') || include.Contains('\\'))
+        {
+            string relative = Path.GetRelativePath(searchRoot, file).Replace('\\', '/');
+            return SearchGlob.IsMatch(include, relative, pathAware: true);
+        }
+
+        return SearchGlob.IsMatch(include, Path.GetFileName(file));
+    }
+
+    private static async Task<bool> IsBinaryAsync(string file)
+    {
+        try
+        {
+            await using var stream = new FileStream(
+                file,
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.ReadWrite,
+                bufferSize: 8192,
+                FileOptions.Asynchronous | FileOptions.SequentialScan);
+            byte[] buffer = new byte[8192];
+            int read = await stream.ReadAsync(buffer);
+            return buffer.AsSpan(0, read).IndexOf((byte)0) >= 0;
+        }
+        catch
+        {
+            return true;
         }
     }
 
@@ -330,43 +463,6 @@ public sealed class WorkFileTools(
         }
         return false;
     }
-    private static IEnumerable<string> EnumerateSearchFiles(string root)
-    {
-        var pending = new Stack<string>();
-        pending.Push(root);
-
-        while (pending.Count > 0)
-        {
-            string directory = pending.Pop();
-            string[] files;
-            string[] directories;
-            try
-            {
-                files = Directory.GetFiles(directory);
-                directories = Directory.GetDirectories(directory);
-            }
-            catch
-            {
-                continue;
-            }
-
-            foreach (string file in files) yield return file;
-            foreach (string child in directories)
-            {
-                if (SkippedDirectories.Contains(Path.GetFileName(child))) continue;
-                try
-                {
-                    if ((File.GetAttributes(child) & FileAttributes.ReparsePoint) != 0) continue;
-                }
-                catch
-                {
-                    continue;
-                }
-                pending.Push(child);
-            }
-        }
-    }
-
     private static string NormalizeRoot(string root)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(root);
