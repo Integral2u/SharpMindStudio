@@ -26,6 +26,14 @@
                 </span>
 
                 <button type="button" class="presence-menu-item" @onmousedown="OpenAccount">Account settings</button>
+                @if (Session.Plan?.Tier is "paid")
+                {
+                    <button type="button" class="presence-menu-item" @onmousedown="ManageBillingAsync">Manage or cancel plan</button>
+                }
+                else if (Session.Plan?.Tier is "free")
+                {
+                    <button type="button" class="presence-menu-item" @onmousedown="ManageBillingAsync">Upgrade plan</button>
+                }
                 <button type="button" class="presence-menu-item" @onmousedown="SignOutAsync">Sign out</button>
             }
             else
@@ -117,6 +125,30 @@
     {
         _menuOpen = false;
         Navigation.NavigateTo("/settings?tab=account");
+    }
+
+    private async Task ManageBillingAsync()
+    {
+        _menuOpen = false;
+
+        try
+        {
+            string? url = Session.Plan?.Tier is "paid"
+                ? await Session.CreatePortalUrlAsync()
+                : await Session.CreateCheckoutUrlAsync();
+
+            if (string.IsNullOrWhiteSpace(url))
+            {
+                Navigation.NavigateTo("/settings?tab=account");
+                return;
+            }
+
+            Navigation.NavigateTo(url, forceLoad: true);
+        }
+        catch
+        {
+            Navigation.NavigateTo("/settings?tab=account");
+        }
     }
 
     private async Task SignOutAsync()

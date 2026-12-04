@@ -356,13 +356,21 @@
             </a>
 
             <div class="row">
-                @if (Session.Plan?.Tier is "paid" or "internal")
+                @if (Session.Plan?.Tier is "paid")
                 {
-                    <button type="button" class="button" disabled="@_busy" @onclick="ManageAsync">Manage subscription</button>
+                    <button type="button" class="button" disabled="@_busy" @onclick="ManageAsync">
+                        Manage or cancel plan
+                    </button>
+                }
+                else if (Session.Plan?.Tier is "internal")
+                {
+                    <span class="small faint">Internal plan, billed by Integral2u.</span>
                 }
                 else
                 {
-                    <button type="button" class="button primary" disabled="@_busy" @onclick="ManageAsync">Upgrade to Remote</button>
+                    <button type="button" class="button primary" disabled="@_busy" @onclick="ManageAsync">
+                        Upgrade to Remote
+                    </button>
                 }
                 <button type="button" class="button" disabled="@_busy" @onclick="SignOutAsync">Sign out</button>
             </div>
@@ -785,6 +793,10 @@
             }
 
             await JS.InvokeVoidAsync("open", url, "_blank");
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
         }
         finally
         {
