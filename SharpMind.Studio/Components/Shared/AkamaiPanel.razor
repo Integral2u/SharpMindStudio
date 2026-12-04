@@ -57,8 +57,9 @@
         </div>
         <div class="field">
             <label class="field-label" for="akamai-type-search-@ProviderId">Find a type</label>
-            <input id="akamai-type-search-@ProviderId" class="input" @bind="_typeSearch"
-                   @bind:event="oninput" placeholder="gpu, shared, 32, g6" />
+            <input id="akamai-type-search-@ProviderId" class="input"
+                   value="@_typeSearch" @oninput="OnTypeSearchChanged"
+                   placeholder="gpu, shared, 32, g6" />
         </div>
         <div class="field">
             <label class="field-label" for="akamai-type-@ProviderId">Linode type</label>
@@ -393,6 +394,11 @@
         {
             _busy = false;
         }
+    }
+
+    private void OnTypeSearchChanged(ChangeEventArgs args)
+    {
+        _typeSearch = args.Value?.ToString() ?? "";
     }
 
     private void OnTypeChanged(ChangeEventArgs args)
