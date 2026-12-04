@@ -142,9 +142,7 @@ public sealed class RegistryClient
             new CreateInvitationRequest(guestHandle, email, role, expiresInHours),
             cancellationToken).ConfigureAwait(false);
 
-        return response.IsSuccessStatusCode
-            ? await response.Content.ReadFromJsonAsync<InvitationCreated>(Json, cancellationToken).ConfigureAwait(false)
-            : null;
+        return await ReadAsync<InvitationCreated>(response, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Revoke a guest credential by its id.</summary>
