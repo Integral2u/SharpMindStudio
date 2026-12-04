@@ -433,6 +433,13 @@
             _error = "Choose a Linode SSH key. Create one in the Linode profile first.";
             return;
         }
+        if (type.IsGpu && !RegionSupportsGpu)
+        {
+            _error = $"The selected region ({_region}) does not advertise GPU Linodes. "
+                + "Choose a GPU-capable region (for example us-ord / Chicago or us-sea / Seattle), "
+                + "or select a CPU type.";
+            return;
+        }
 
         _busy = true;
         _error = null;

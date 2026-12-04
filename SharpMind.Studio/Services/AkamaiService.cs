@@ -119,6 +119,10 @@ public sealed class AkamaiService
                 + "Press Edit and enter the full name, for example your-name/sharpmind-server:gpu.");
         }
 
+        progress?.Report(new SshProgress(
+            "akamai",
+            $"Requesting Linode type {options.TypeId} in {options.Region} (GPU={options.UseGpu})..."));
+
         _compute.SetAkamai(
             id,
             apiKey: null,
