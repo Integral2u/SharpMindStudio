@@ -31,6 +31,9 @@ public sealed record ForgotPasswordRequest(string Email);
 /// <summary>Finish a password reset with the single-use token from the email.</summary>
 public sealed record ResetPasswordRequest(string Token, string NewPassword);
 
+/// <summary>Permanently close the signed-in account after re-entering the password.</summary>
+public sealed record DeleteAccountRequest(string Password);
+
 /// <summary>Issued credentials plus just enough account context to render a header.</summary>
 /// <param name="ExpiresIn">Access-token lifetime in seconds.</param>
 public sealed record TokenResponse(
