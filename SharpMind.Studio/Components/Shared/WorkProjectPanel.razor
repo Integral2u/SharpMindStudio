@@ -477,13 +477,6 @@
         string path = args.Value?.ToString() ?? "";
         if (string.IsNullOrWhiteSpace(path) || path == Workspace.Project.Root) return;
 
-        if (DeviceAccess.IsGuest)
-        {
-            _status = "Ask the owner to open that project on the instance.";
-            LoadFields();
-            return;
-        }
-
         if (ChatService.IsStreaming || ChatService.IsLoading)
         {
             bool proceed = await JS.InvokeAsync<bool>(

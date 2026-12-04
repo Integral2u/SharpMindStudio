@@ -243,10 +243,15 @@
                                             }
                                             else
                                             {
+                                                <label class="guest-share-row">
+                                                    <input type="checkbox"
+                                                           checked="@(guest.Role == "editor")"
+                                                           disabled="@_guestBusy"
+                                                           @onchange="e => SetGuestRoleAsync(guest, e.Value)" />
+                                                    <strong>Can create new Work chats</strong>
+                                                </label>
                                                 <span class="small faint">
-                                                    @(guest.Role == "editor"
-                                                        ? "Editor: can start new Work chats in shared projects."
-                                                        : "Viewer: read-only. Re-invite as Editor to allow new Work chats.")
+                                                    Guests can read and reply in shared chats. Editors can also start new Work chats.
                                                 </span>
 
                                                 @foreach (GuestProjectShare project in _guestMatrix)
@@ -564,6 +569,27 @@
 
         _expandedGuest = accountId;
         LoadGuestMatrix();
+    }
+
+    private async Task SetGuestRoleAsync(GuestSummary guest, object? value)
+    {
+        bool editor = value is true;
+        _guestBusy = true;
+        _guestError = null;
+
+        try
+        {
+            if (!await Session.UpdateGuestRoleAsync(guest.AccountId, editor ? "editor" : "viewer"))
+                _guestError = $"Could not update {guest.Handle}.";
+
+            await LoadGuestsAsync();
+            if (_expandedGuest == guest.AccountId) LoadGuestMatrix();
+        }
+        finally
+        {
+            _guestBusy = false;
+            StateHasChanged();
+        }
     }
 
     private void LoadGuestMatrix()

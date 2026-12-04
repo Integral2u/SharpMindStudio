@@ -1117,14 +1117,6 @@ else
                     </div>
                 </div>
             }
-            @if (DeviceAccess.IsGuest && !(_workMode && DeviceAccess.AllowWorkCreate))
-            {
-                <div class="small faint" style="padding:.9rem 1.1rem; border-top:1px solid var(--line);">
-                    Read-only: this conversation is shared with you.
-                </div>
-            }
-            else
-            {
             <div class="chat-composer">
                 <div class="composer-shell">
                     @if (_pendingArtifacts.Count > 0)
@@ -1324,7 +1316,6 @@ else
                     <div class="error-line">@_voiceError</div>
                 }
             </div>
-            }
         }
     </section>
 
@@ -1694,8 +1685,7 @@ else
 
     private async Task StartNewChatAsync()
     {
-        if (DeviceAccess.IsGuest &&
-            !string.Equals(DeviceAccess.GuestRole, "editor", StringComparison.OrdinalIgnoreCase))
+        if (DeviceAccess.IsGuest && !(_workMode && DeviceAccess.AllowWorkCreate))
             return;
 
         if (_remoteChat)
@@ -2866,10 +2856,6 @@ else
 
     private async Task SendCommandOrMessageAsync()
     {
-        if (DeviceAccess.IsGuest &&
-            !string.Equals(DeviceAccess.GuestRole, "editor", StringComparison.OrdinalIgnoreCase))
-            return;
-
         await SyncComposerFromDomAsync();
 
         if (_skillPaletteOpen || _contextPaletteOpen || _commandPaletteOpen)

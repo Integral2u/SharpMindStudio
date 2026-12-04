@@ -6,6 +6,7 @@ using SharpMind.Studio.Contracts.Auth;
 using SharpMind.Studio.Contracts.Billing;
 using SharpMind.Studio.Contracts.Contexts;
 using SharpMind.Studio.Contracts.Errors;
+using SharpMind.Studio.Contracts.Guests;
 using SharpMind.Studio.Contracts.Instances;
 using SharpMind.Studio.Contracts.Invitations;
 
@@ -152,6 +153,21 @@ public sealed class RegistryClient
             HttpMethod.Delete,
             "v1/owner/guests/" + Uri.EscapeDataString(guestId),
             null,
+            cancellationToken).ConfigureAwait(false);
+
+        return response.IsSuccessStatusCode;
+    }
+
+    /// <summary>Change an active guest's role; editor may create Work chats.</summary>
+    public async Task<bool> UpdateGuestRoleAsync(
+        string guestId,
+        string role,
+        CancellationToken cancellationToken = default)
+    {
+        using HttpResponseMessage response = await SendAsync(
+            HttpMethod.Patch,
+            "v1/owner/guests/" + Uri.EscapeDataString(guestId),
+            new UpdateGuestRequest(role),
             cancellationToken).ConfigureAwait(false);
 
         return response.IsSuccessStatusCode;

@@ -129,6 +129,13 @@ public sealed class RegistrySession
     public Task<bool> RevokeGuestAsync(string guestId, CancellationToken cancellationToken = default) =>
         _client.RevokeGuestAsync(guestId, cancellationToken);
 
+    /// <summary>Change an active guest's role; editor may create Work chats.</summary>
+    public Task<bool> UpdateGuestRoleAsync(
+        string guestId,
+        string role,
+        CancellationToken cancellationToken = default) =>
+        _client.UpdateGuestRoleAsync(guestId, role, cancellationToken);
+
     private async Task LoadDetailsAsync(CancellationToken cancellationToken)
     {
         Plan = await _client.GetPlanAsync(cancellationToken).ConfigureAwait(false);

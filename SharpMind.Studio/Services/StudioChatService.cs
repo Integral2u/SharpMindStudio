@@ -17,6 +17,7 @@ using SharpMind.Studio.Core.Compute;
 using SharpMind.Studio.Core.Inference;
 using SharpMind.Studio.Core.OpenRouter;
 using SharpMind.Studio.Core.Runs;
+using SharpMind.Studio.Core.Sharing;
 using SharpMind.Studio.Core.Training;
 using SharpMind.Studio.Core.Work;
 using SharpMind.Studio.Services.Chat;
@@ -38,6 +39,7 @@ public sealed class StudioChatService : IAsyncDisposable
     private readonly StudioModelHost _host;
     private readonly StudioWorkService _work;
     private readonly StudioDeviceAccess _device;
+    private readonly ShareStore _shares;
     private readonly StudioPluginService _plugins;
     private readonly ThemeService _theme;
     private readonly StudioA2uiService _a2ui;
@@ -95,6 +97,7 @@ public sealed class StudioChatService : IAsyncDisposable
         StudioAgentService agents,
         StudioAgentRunner agentRunner,
         StudioDeviceAccess device,
+        ShareStore shares,
         StudioPluginService plugins,
         ThemeService theme,
         StudioA2uiService a2ui,
@@ -116,6 +119,7 @@ public sealed class StudioChatService : IAsyncDisposable
         _host = host;
         _work = work;
         _device = device;
+        _shares = shares;
         _plugins = plugins;
         _theme = theme;
         _a2ui = a2ui;
@@ -1148,6 +1152,13 @@ public sealed class StudioChatService : IAsyncDisposable
         {
             EndSession();
             ChatSessionDocument document = _store.Open(id);
+            if (!CanGuestAccess(document))
+            {
+                _error = "This conversation is not shared with you.";
+                _status = "Choose a conversation from the sidebar.";
+                return;
+            }
+
             _document = document;
             if (string.Equals(document.Provider, "openrouter", StringComparison.OrdinalIgnoreCase))
             {
@@ -1198,6 +1209,32 @@ public sealed class StudioChatService : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// True for the owner, and for a guest only when the chat is shared with them directly,
+    /// or it belongs to a Work project shared with them.
+    /// </summary>
+    private bool CanGuestAccess(ChatSessionDocument document)
+    {
+        if (!_device.IsGuest) return true;
+
+        string guestId = _device.GuestAccountId;
+        if (string.IsNullOrWhiteSpace(guestId)) return false;
+
+        IReadOnlyList<ShareEntry> grants = _shares.ForGuest(guestId);
+
+        if (grants.Any(entry =>
+            string.Equals(entry.ResourceKind, ShareKinds.Chat, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(entry.ResourceId, document.Id, StringComparison.OrdinalIgnoreCase)))
+        {
+            return true;
+        }
+
+        return string.Equals(document.Mode, "work", StringComparison.OrdinalIgnoreCase) &&
+            grants.Any(entry =>
+                string.Equals(entry.ResourceKind, ShareKinds.WorkProject, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(entry.ResourceId, _workspace.ProjectId, StringComparison.OrdinalIgnoreCase));
+    }
+
     public async Task SendAsync(string text, IReadOnlyList<ChatArtifact>? artifacts = null)
     {
         bool audioAttached = artifacts?.Any(item =>
@@ -1210,6 +1247,14 @@ public sealed class StudioChatService : IAsyncDisposable
             text = "Use the attached context.";
         if ((string.IsNullOrWhiteSpace(text) && !audioOnly) || _document is null || _streaming)
             return;
+
+        if (_document is { } openDocument && !CanGuestAccess(openDocument))
+        {
+            _error = "This conversation is not shared with you.";
+            _status = "Choose a conversation from the sidebar.";
+            Notify();
+            return;
+        }
 
         await _gate.WaitAsync().ConfigureAwait(false);
         try
@@ -1879,7 +1924,7 @@ public sealed class StudioChatService : IAsyncDisposable
 
     public async Task DeleteAsync(string id)
     {
-        if (_device.IsMobile) return;
+        if (_device.IsMobile || _device.IsGuest) return;
         await _gate.WaitAsync().ConfigureAwait(false);
         try
         {
@@ -1903,7 +1948,7 @@ public sealed class StudioChatService : IAsyncDisposable
 
     public async Task RenameAsync(string id, string name)
     {
-        if (_device.IsMobile) return;
+        if (_device.IsMobile || _device.IsGuest) return;
         await _gate.WaitAsync().ConfigureAwait(false);
         try
         {
@@ -1920,7 +1965,7 @@ public sealed class StudioChatService : IAsyncDisposable
 
     public async Task ClearAllAsync()
     {
-        if (_device.IsMobile) return;
+        if (_device.IsMobile || _device.IsGuest) return;
         await _gate.WaitAsync().ConfigureAwait(false);
         try
         {

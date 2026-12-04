@@ -31,3 +31,6 @@ public sealed record GuestContext(
 
 /// <summary>Guest contexts, in the same shape the account page already renders.</summary>
 public sealed record GuestContextsResponse(IReadOnlyList<GuestContext> Contexts);
+
+/// <summary>Owner changes a guest's ceiling. Role is viewer or editor.</summary>
+public sealed record UpdateGuestRequest(string Role);

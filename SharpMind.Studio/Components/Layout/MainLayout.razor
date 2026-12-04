@@ -863,14 +863,6 @@
     {
         if (!string.Equals(group.Root, Workspace.Project.Root, StringComparison.OrdinalIgnoreCase))
         {
-            if (DeviceAccess.IsGuest)
-            {
-                await JS.InvokeVoidAsync(
-                    "alert",
-                    "This project is not open on the instance. Ask the owner to open it.");
-                return;
-            }
-
             try
             {
                 Workspace.SwitchProject(group.Root);
@@ -921,14 +913,6 @@
         {
             if (!string.Equals(group.Root, Workspace.Project.Root, StringComparison.OrdinalIgnoreCase))
             {
-                if (DeviceAccess.IsGuest)
-                {
-                    await JS.InvokeVoidAsync(
-                        "alert",
-                        "This project is not open on the instance. Ask the owner to open it.");
-                    return;
-                }
-
                 Workspace.SwitchProject(group.Root);
                 await ChatService.UseProjectAsync();
             }
