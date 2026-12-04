@@ -1,5 +1,4 @@
-﻿window.studioChat = {
-    enterSend: function (event, buttonId) {
+﻿window.studioChat = {    enterSend: function (event, buttonId) {
         if (event.key !== "Enter" || event.shiftKey) return;
         event.preventDefault();
         const button = document.getElementById(buttonId);
@@ -177,4 +176,11 @@ window.studioAudio = (() => {
         }
     };
 })();
+
+window.studioField = {
+    setValue: function (id, value) {
+        const element = document.getElementById(id);
+        if (element && element.value !== value) element.value = value;
+    }
+};
 

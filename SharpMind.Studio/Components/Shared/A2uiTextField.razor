@@ -1,0 +1,60 @@
+@using Microsoft.AspNetCore.Components.Web
+@inject IJSRuntime JS
+
+@if (Multiline)
+{
+    <textarea id="@FieldId" class="input textarea"
+              @oninput="OnInput"
+              @onfocus="OnFocus"
+              @onblur="OnBlur"></textarea>
+}
+else
+{
+    <input id="@FieldId" class="input" type="@InputType"
+           @oninput="OnInput"
+           @onfocus="OnFocus"
+           @onblur="OnBlur" />
+}
+
+@code {
+    [Parameter] public string SurfaceId { get; set; } = "";
+    [Parameter] public string ComponentId { get; set; } = "";
+    [Parameter] public string Value { get; set; } = "";
+    [Parameter] public string Variant { get; set; } = "";
+    [Parameter] public bool Multiline { get; set; }
+    [Parameter] public EventCallback<string> ValueChanged { get; set; }
+
+    private string FieldId => $"a2ui-field-{SurfaceId}-{ComponentId}";
+    private string InputType => Variant switch
+    {
+        "number" => "number",
+        "obscured" => "password",
+        _ => "text",
+    };
+
+    private string _lastSynced = "";
+    private bool _focused;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // Never write back while the field is focused: the server event that carries
+        // the keystroke may still be in flight over the tunnel. External value changes
+        // still sync once the field loses focus.
+        if (_focused || string.Equals(Value, _lastSynced, StringComparison.Ordinal))
+            return;
+
+        try { await JS.InvokeVoidAsync("studioField.setValue", FieldId, Value); } catch { }
+        _lastSynced = Value;
+    }
+
+    private void OnInput(ChangeEventArgs args)
+    {
+        string value = args.Value?.ToString() ?? "";
+        _lastSynced = value;
+        _ = ValueChanged.InvokeAsync(value);
+    }
+
+    private void OnFocus(FocusEventArgs args) => _focused = true;
+
+    private void OnBlur(FocusEventArgs args) => _focused = false;
+}

@@ -559,6 +559,8 @@ button.nav-chat-link {
     border-bottom: 1px solid var(--line);
     background: var(--panel);
     backdrop-filter: blur(12px);
+    position: relative;
+    z-index: 65;
 }
 
 .topbar-title {

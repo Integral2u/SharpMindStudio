@@ -74,16 +74,12 @@ else if (TryComponent(out A2uiComponent? component) && component is not null)
                 {
                     <label class="field-label">@fieldLabel</label>
                 }
-                @if (component.GetString("variant") == "longText")
-                {
-                    <textarea class="input textarea" value="@ValueOf(component)"
-                              @oninput="e => SetText(component, e.Value)"></textarea>
-                }
-                else
-                {
-                    <input class="input" type="@InputType(component)" value="@ValueOf(component)"
-                           @oninput="e => SetText(component, e.Value)" />
-                }
+                <A2uiTextField SurfaceId="@Host.SurfaceId"
+                               ComponentId="@component.Id"
+                               Value="@ValueOf(component)"
+                               Variant="@(component.GetString("variant") ?? "")"
+                               Multiline="@(component.GetString("variant") == "longText")"
+                               ValueChanged="v => SetText(component, v)" />
             </div>
             break;
 

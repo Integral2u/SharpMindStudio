@@ -34,3 +34,16 @@ public sealed record GuestContextsResponse(IReadOnlyList<GuestContext> Contexts)
 
 /// <summary>Owner changes a guest's ceiling. Role is viewer or editor.</summary>
 public sealed record UpdateGuestRequest(string Role);
+
+/// <summary>Whether this account or guest credential accepts new invitations.</summary>
+public sealed record InvitationPreference(bool OptOut);
+
+/// <summary>Promote a guest credential to a full account. Handle defaults to the guest label.</summary>
+public sealed record PromoteGuestRequest(string? Handle = null);
+
+/// <summary>The promoted account, plus whether an existing account was linked.</summary>
+public sealed record PromoteGuestResponse(
+    string AccountId,
+    string Handle,
+    string Email,
+    bool LinkedExisting);

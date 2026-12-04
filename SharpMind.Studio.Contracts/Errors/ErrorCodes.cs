@@ -48,6 +48,9 @@ public static class ErrorCodes
     /// <summary>The resource does not exist, or the caller may not see it.</summary>
     public const string NotFound = "not_found";
 
+    /// <summary>The invited address has opted out of invitations.</summary>
+    public const string InvitationOptOut = "invitation_opt_out";
+
     /// <summary>The account's plan does not allow this action.</summary>
     public const string LimitReached = "limit_reached";
 
