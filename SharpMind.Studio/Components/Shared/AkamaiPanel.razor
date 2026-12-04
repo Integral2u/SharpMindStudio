@@ -77,7 +77,7 @@
                     @if (SelectedType is { } selected)
                     {
                         <text> Selected: </text><span class="mono">@selected.Id</span>
-                        <text> · $@selected.HourlyCost:0.000/hour</text>
+                        <text> · $@(selected.HourlyCost.ToString("0.000"))/hour</text>
                     }
                 </span>
             }
@@ -236,14 +236,9 @@
     {
         get
         {
-            string query = _typeSearch.Trim();
             return _types.Where(type =>
                 InRegion(type)
-                && (type.Id == _typeId
-                    || query.Length == 0
-                    || type.Id.Contains(query, StringComparison.OrdinalIgnoreCase)
-                    || type.Label.Contains(query, StringComparison.OrdinalIgnoreCase)
-                    || type.Class.Contains(query, StringComparison.OrdinalIgnoreCase)));
+                && (type.Id == _typeId || MatchesQuery(type)));
         }
     }
 
@@ -396,9 +391,35 @@
         }
     }
 
+    private bool MatchesQuery(AkamaiType type)
+    {
+        string query = _typeSearch.Trim();
+        return query.Length == 0
+            || type.Id.Contains(query, StringComparison.OrdinalIgnoreCase)
+            || type.Label.Contains(query, StringComparison.OrdinalIgnoreCase)
+            || type.Class.Contains(query, StringComparison.OrdinalIgnoreCase);
+    }
+
     private void OnTypeSearchChanged(ChangeEventArgs args)
     {
         _typeSearch = args.Value?.ToString() ?? "";
+        if (_typeSearch.Trim().Length == 0)
+            return;
+
+        // If the current selection does not match the new filter, move to the
+        // first match so the selected type and its cost update immediately.
+        AkamaiType? current = _types.FirstOrDefault(type => type.Id == _typeId);
+        if (current is not null && MatchesQuery(current))
+            return;
+
+        AkamaiType? first = _types
+            .Where(type => InRegion(type) && MatchesQuery(type))
+            .FirstOrDefault();
+        if (first is not null)
+        {
+            _typeId = first.Id;
+            _error = null;
+        }
     }
 
     private void OnTypeChanged(ChangeEventArgs args)
