@@ -56,15 +56,49 @@
         {
             <div class="panel-head">
                 <div>
-                    <div class="eyebrow">@(_workMode ? "New work conversation" : "New conversation")</div>
-                    <h2>@(_workMode ? "What should we work on?" : "What do you want to ask?")</h2>
+                    <div class="eyebrow">
+                        @(CanStartConversation
+                            ? (_workMode ? "New work conversation" : "New conversation")
+                            : (_workMode ? "Shared work project" : "Shared chat"))
+                    </div>
+                    <h2>
+                        @(CanStartConversation
+                            ? (_workMode ? "What should we work on?" : "What do you want to ask?")
+                            : "Choose a conversation")
+                    </h2>
                 </div>
                 <div class="row">
-                    <span class="faint small mono">@(_workMode ? "local or remote" : "local, remote or Compute")</span>
-                    <WikiGuideLink Page="inference" Label="Chat guide" />
+                    @if (CanStartConversation)
+                    {
+                        <span class="faint small mono">@(_workMode ? "local or remote" : "local, remote or Compute")</span>
+                    }
+                    else
+                    {
+                        <span class="faint small">shared with you</span>
+                    }
+                    <WikiGuideLink Page="@(_workMode ? "work" : "inference")"
+                                   Label="@(_workMode ? "Work guide" : "Chat guide")" />
                 </div>
             </div>
             <div class="panel-body stack">
+                @if (!CanStartConversation)
+                {
+                    <div class="empty">
+                        @if (_workMode)
+                        {
+                            <text>
+                                This Work project is shared with you. Choose a conversation from the sidebar.
+                                The owner has not allowed new Work chats for this guest.
+                            </text>
+                        }
+                        else
+                        {
+                            <text>Choose a shared conversation from the sidebar.</text>
+                        }
+                    </div>
+                }
+                else
+                {
                 @if (!DeviceAccess.IsGuest || (_workMode && DeviceAccess.AllowWorkCreate))
                 {
                 <div class="composer-shell">
@@ -466,6 +500,7 @@
                 {
                     <div class="error-line">@ChatService.Error</div>
                 }
+                }
             </div>
         }        else
         {
@@ -481,7 +516,7 @@
                             <text>@ChatService.Model?.Family.DisplayName | @ChatService.Model?.FileName</text>
                         }
                     </div>
-                    <h2>@if (DeviceAccess.IsMobile)
+                    <h2>@if (DeviceAccess.IsMobile || DeviceAccess.IsGuest)
 {
     @ChatService.Document.Name
 }
@@ -523,7 +558,7 @@ else
                         </div>
                     }
                 </div>
-                @if (!DeviceAccess.IsMobile)
+                @if (!DeviceAccess.IsMobile && !DeviceAccess.IsGuest)
                 {
                     <div class="row">
                         <select class="input chat-source-select" value="@ProviderValue"
@@ -1082,6 +1117,14 @@ else
                     </div>
                 </div>
             }
+            @if (DeviceAccess.IsGuest && !(_workMode && DeviceAccess.AllowWorkCreate))
+            {
+                <div class="small faint" style="padding:.9rem 1.1rem; border-top:1px solid var(--line);">
+                    Read-only: this conversation is shared with you.
+                </div>
+            }
+            else
+            {
             <div class="chat-composer">
                 <div class="composer-shell">
                     @if (_pendingArtifacts.Count > 0)
@@ -1281,6 +1324,7 @@ else
                     <div class="error-line">@_voiceError</div>
                 }
             </div>
+            }
         }
     </section>
 
@@ -1397,6 +1441,13 @@ else
     private bool _loadingModels = true;
     private bool _showOptions;
     private bool _shareOpen;
+
+    /// <summary>
+    /// A guest can only start a chat when the owner granted Work-create; otherwise the
+    /// landing page is a read-only hint to pick a shared conversation.
+    /// </summary>
+    private bool CanStartConversation =>
+        !DeviceAccess.IsGuest || (_workMode && DeviceAccess.AllowWorkCreate);
 
     private string CurrentModelChoice => ChatService.Document?.Provider == "local"
         ? ChatService.Document.ModelPath ?? ""

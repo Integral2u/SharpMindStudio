@@ -26,7 +26,10 @@
                     shared with @Shares.Count(ShareKinds.WorkProject, Workspace.ProjectId)
                 </span>
             }
-            <span class="mono">@Workspace.Project.Root</span>
+            @if (!DeviceAccess.IsGuest)
+            {
+                <span class="mono">@Workspace.Project.Root</span>
+            }
             @if (!string.IsNullOrWhiteSpace(_status))
             {
                 <span class="small faint work-project-status">@_status</span>
@@ -473,6 +476,13 @@
     {
         string path = args.Value?.ToString() ?? "";
         if (string.IsNullOrWhiteSpace(path) || path == Workspace.Project.Root) return;
+
+        if (DeviceAccess.IsGuest)
+        {
+            _status = "Ask the owner to open that project on the instance.";
+            LoadFields();
+            return;
+        }
 
         if (ChatService.IsStreaming || ChatService.IsLoading)
         {

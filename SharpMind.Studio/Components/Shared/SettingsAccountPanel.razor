@@ -1,10 +1,14 @@
 @using SharpMind.Studio.Registry
 @using SharpMind.Studio.Contracts.Instances
 @using SharpMind.Studio.Contracts.Invitations
+@using SharpMind.Studio.Core.Sharing
+@using SharpMind.Studio.Services
 @implements IDisposable
 @inject RegistrySession Session
 @inject RegistryOptions Options
 @inject InstancePresenceService Presence
+@inject StudioWorkspaceService Workspace
+@inject ShareService Shares
 @inject IJSRuntime JS
 
 <details class="panel settings-collapsible" open>
@@ -177,48 +181,121 @@
                         <div class="instance-list">
                             @foreach (GuestSummary guest in _guests)
                             {
-                                <div class="instance-row">
-                                    <span class="dot @(guest.State == "active" ? "" : "off")"
-                                          title="@(guest.State == "active" ? "Active" : "Revoked")"></span>
-                                    <span class="instance-name mono small" title="@guest.Email">@guest.Handle</span>
-                                    <span class="faint small">@guest.Role</span>
-                                    <span class="faint small">
-                                        @if (guest.State != "active")
+                                <div class="guest-card">
+                                    <div class="instance-row">
+                                        <button type="button" class="guest-toggle"
+                                                title="@(_expandedGuest == guest.AccountId ? "Hide sharing" : "Show sharing")"
+                                                @onclick="() => ToggleGuest(guest.AccountId)">
+                                            @(_expandedGuest == guest.AccountId ? "−" : "+")
+                                        </button>
+                                        <span class="dot @(guest.State == "active" ? "" : "off")"
+                                              title="@(guest.State == "active" ? "Active" : "Revoked")"></span>
+                                        <span class="instance-name mono small" title="@guest.Email">@guest.Handle</span>
+                                        <span class="faint small">@guest.Role</span>
+                                        <span class="faint small">
+                                            @if (guest.State != "active")
+                                            {
+                                                <text>revoked</text>
+                                            }
+                                            else if (guest.Online)
+                                            {
+                                                <text>active now</text>
+                                            }
+                                            else if (guest.LastSeenAt is { } seen)
+                                            {
+                                                <text>seen @seen.LocalDateTime.ToString("g")</text>
+                                            }
+                                            else
+                                            {
+                                                <text>not seen</text>
+                                            }
+                                        </span>
+
+                                        @if (guest.State == "active")
                                         {
-                                            <text>revoked</text>
-                                        }
-                                        else if (guest.Online)
-                                        {
-                                            <text>active now</text>
-                                        }
-                                        else if (guest.LastSeenAt is { } seen)
-                                        {
-                                            <text>seen @seen.LocalDateTime.ToString("g")</text>
+                                            <button type="button"
+                                                    class="btn"
+                                                    style="padding:.15rem .5rem; font-size:.72rem;"
+                                                    disabled="@_guestBusy"
+                                                    @onclick="() => RevokeGuestAsync(guest)">
+                                                Revoke
+                                            </button>
                                         }
                                         else
                                         {
-                                            <text>not seen</text>
+                                            <button type="button"
+                                                    class="btn"
+                                                    style="padding:.15rem .5rem; font-size:.72rem;"
+                                                    @onclick="() => PrefillInvite(guest)">
+                                                Re-invite
+                                            </button>
                                         }
-                                    </span>
+                                    </div>
 
-                                    @if (guest.State == "active")
+                                    @if (_expandedGuest == guest.AccountId)
                                     {
-                                        <button type="button"
-                                                class="btn"
-                                                style="padding:.15rem .5rem; font-size:.72rem;"
-                                                disabled="@_guestBusy"
-                                                @onclick="() => RevokeGuestAsync(guest)">
-                                            Revoke
-                                        </button>
-                                    }
-                                    else
-                                    {
-                                        <button type="button"
-                                                class="btn"
-                                                style="padding:.15rem .5rem; font-size:.72rem;"
-                                                @onclick="() => PrefillInvite(guest)">
-                                            Re-invite
-                                        </button>
+                                        <div class="guest-matrix">
+                                            @if (guest.State != "active")
+                                            {
+                                                <span class="small faint">
+                                                    Re-invite this guest before managing sharing.
+                                                </span>
+                                            }
+                                            else
+                                            {
+                                                <span class="small faint">
+                                                    @(guest.Role == "editor"
+                                                        ? "Editor: can start new Work chats in shared projects."
+                                                        : "Viewer: read-only. Re-invite as Editor to allow new Work chats.")
+                                                </span>
+
+                                                @foreach (GuestProjectShare project in _guestMatrix)
+                                                {
+                                                    <div class="guest-matrix-group">
+                                                        <div class="guest-share-row">
+                                                            @if (project.Project.IsDefault)
+                                                            {
+                                                                <strong>Chat</strong>
+                                                                <span class="small faint">individual conversations</span>
+                                                            }
+                                                            else
+                                                            {
+                                                                <input type="checkbox"
+                                                                       checked="@Shares.IsShared(ShareKinds.WorkProject, project.Project.Id)"
+                                                                       @onchange="() => ToggleProjectShare(guest, project.Project)" />
+                                                                <strong>@project.Project.Name</strong>
+                                                                <span class="small faint">whole project</span>
+                                                            }
+                                                        </div>
+
+                                                        @if (project.Chats.Count == 0)
+                                                        {
+                                                            <span class="small faint" style="padding-left:1.5rem;">No conversations.</span>
+                                                        }
+                                                        else
+                                                        {
+                                                            @foreach (ChatSessionSummary chat in project.Chats)
+                                                            {
+                                                                bool viaProject = !project.Project.IsDefault &&
+                                                                    Shares.IsShared(ShareKinds.WorkProject, project.Project.Id);
+                                                                <label class="guest-share-row @(viaProject ? "via-project" : "")"
+                                                                       style="padding-left:1.5rem;">
+                                                                    <input type="checkbox"
+                                                                           checked="@(viaProject || Shares.IsShared(ShareKinds.Chat, chat.Id))"
+                                                                           disabled="@viaProject"
+                                                                           @onchange="() => ToggleChatShare(guest, chat)" />
+                                                                    <span>@chat.Name</span>
+                                                                    @if (viaProject)
+                                                                    {
+                                                                        <span class="small faint">via project</span>
+                                                                    }
+                                                                </label>
+                                                            }
+                                                        }
+                                                    </div>
+                                                }
+                                            }
+                                        </div>
                                     }
                                 </div>
                             }
@@ -293,6 +370,13 @@
     private string _inviteEmail = "";
     private string _inviteRole = "viewer";
     private string? _inviteLink;
+
+    private sealed record GuestProjectShare(
+        StudioProjectInfo Project,
+        IReadOnlyList<ChatSessionSummary> Chats);
+
+    private IReadOnlyList<GuestProjectShare> _guestMatrix = [];
+    private string? _expandedGuest;
 
     protected override void OnInitialized()
     {
@@ -468,6 +552,69 @@
         _inviteRole = string.Equals(guest.Role, "editor", StringComparison.Ordinal) ? "editor" : "viewer";
         _inviteLink = null;
         _guestError = null;
+    }
+
+    private void ToggleGuest(string accountId)
+    {
+        if (string.Equals(_expandedGuest, accountId, StringComparison.Ordinal))
+        {
+            _expandedGuest = null;
+            return;
+        }
+
+        _expandedGuest = accountId;
+        LoadGuestMatrix();
+    }
+
+    private void LoadGuestMatrix()
+    {
+        var projects = new List<GuestProjectShare>();
+
+        foreach (StudioProjectInfo project in Workspace.Projects)
+        {
+            IReadOnlyList<ChatSessionSummary> chats = [];
+            string folder = Path.Combine(project.Path, "chats");
+
+            if (Directory.Exists(folder))
+            {
+                try
+                {
+                    chats = new ChatSessionStore(folder).List();
+                }
+                catch
+                {
+                    // A broken session folder must not take the account panel down.
+                }
+            }
+
+            string mode = project.IsDefault ? "chat" : "work";
+            chats = [.. chats.Where(chat =>
+                string.Equals(chat.Mode, mode, StringComparison.OrdinalIgnoreCase))];
+
+            projects.Add(new GuestProjectShare(project, chats));
+        }
+
+        _guestMatrix = projects;
+    }
+
+    private void ToggleProjectShare(GuestSummary guest, StudioProjectInfo project)
+    {
+        if (Shares.IsShared(ShareKinds.WorkProject, project.Id))
+            Shares.Unshare(ShareKinds.WorkProject, project.Id, guest.AccountId);
+        else
+            Shares.Share(ShareKinds.WorkProject, project.Id, guest);
+
+        StateHasChanged();
+    }
+
+    private void ToggleChatShare(GuestSummary guest, ChatSessionSummary chat)
+    {
+        if (Shares.IsShared(ShareKinds.Chat, chat.Id))
+            Shares.Unshare(ShareKinds.Chat, chat.Id, guest.AccountId);
+        else
+            Shares.Share(ShareKinds.Chat, chat.Id, guest);
+
+        StateHasChanged();
     }
 
     private async Task RevokeAsync(InstanceSummary instance)

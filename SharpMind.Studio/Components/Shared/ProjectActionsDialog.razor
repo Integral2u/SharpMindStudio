@@ -21,6 +21,12 @@
             }
         </div>
         <div class="studio-dialog-actions">
+            @if (!Project.IsDefault)
+            {
+                <button type="button" class="studio-dialog-button" @onclick="() => OnShare.InvokeAsync(Project)">
+                    Share project
+                </button>
+            }
             <button type="button" class="studio-dialog-button" @onclick="CloseAsync">
                 Cancel
             </button>
@@ -37,6 +43,7 @@
 @code {
     [Parameter, EditorRequired] public StudioProjectInfo Project { get; set; } = null!;
     [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback<StudioProjectInfo> OnShare { get; set; }
 
     private string _status = "";
 

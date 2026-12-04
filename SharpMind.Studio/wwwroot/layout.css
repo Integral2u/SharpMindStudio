@@ -714,6 +714,66 @@ button.nav-chat-link {
     white-space: nowrap;
 }
 
+.guest-card {
+    border: 1px solid var(--line);
+    border-radius: .45rem;
+    background: var(--panel-soft);
+}
+
+.guest-card .instance-row {
+    grid-template-columns: auto auto minmax(0, 1fr) auto auto auto;
+    padding: .35rem .45rem;
+}
+
+.guest-toggle {
+    width: 1.1rem;
+    height: 1.4rem;
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    font-family: var(--mono);
+    font-size: .8rem;
+    cursor: pointer;
+}
+
+.guest-toggle:hover {
+    color: var(--text);
+}
+
+.guest-matrix {
+    display: flex;
+    flex-direction: column;
+    gap: .5rem;
+    max-height: 20rem;
+    padding: .55rem .65rem .65rem;
+    overflow-y: auto;
+    border-top: 1px solid var(--line);
+}
+
+.guest-matrix-group {
+    display: flex;
+    flex-direction: column;
+    gap: .15rem;
+}
+
+.guest-share-row {
+    display: flex;
+    align-items: center;
+    gap: .45rem;
+    min-width: 0;
+    font-size: .78rem;
+}
+
+.guest-share-row > span:not(.small) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.guest-share-row.via-project {
+    opacity: .65;
+}
+
 .nav-badge {
     margin-left: auto;
     min-width: 1.35rem;

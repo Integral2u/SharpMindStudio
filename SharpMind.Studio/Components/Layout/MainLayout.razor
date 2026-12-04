@@ -367,12 +367,15 @@
         @if (!DeviceAccess.IsMobile)
         {
             <div class="sidebar-foot">
-                <div class="eyebrow">Project</div>
-                <div class="project-name">@Workspace.Project.Document.Name</div>
-                <NavLink class="sidebar-workspaces" href="work"
-                         title="Switch or create a workspace">
-                    Workspaces
-                </NavLink>
+                @if (!DeviceAccess.IsGuest)
+                {
+                    <div class="eyebrow">Project</div>
+                    <div class="project-name">@Workspace.Project.Document.Name</div>
+                    <NavLink class="sidebar-workspaces" href="work"
+                             title="Switch or create a workspace">
+                        Workspaces
+                    </NavLink>
+                }
                 <a class="github-link" href="https://integral2u.github.io/SharpMindStudio/wiki/index.html"
                    target="_blank" rel="noopener">Wiki guide</a>
                 <div class="studio-version">
@@ -387,7 +390,7 @@
     <main class="main">
         <header class="topbar">
             <div class="topbar-meta">
-                @if (Activity.IsBusy)
+                @if (Activity.IsBusy && !DeviceAccess.IsGuest)
                 {
                     <span class="spinner-ring"></span>
                     <span>@Activity.Status</span>
@@ -414,7 +417,7 @@
             </div>
         </header>
 
-        @if (Compute.RunningCount > 0 && !IsComputePage)
+        @if (Compute.RunningCount > 0 && !IsComputePage && !DeviceAccess.IsGuest)
         {
             <div class="compute-banner">
                 <span class="compute-banner-dot" aria-hidden="true"></span>
@@ -434,7 +437,7 @@
             </div>
         }
 
-        @if (Idle.Notices.Count > 0)
+        @if (Idle.Notices.Count > 0 && !DeviceAccess.IsGuest)
         {
             <div class="compute-banner idle-banner">
                 <span class="compute-banner-dot" aria-hidden="true"></span>
@@ -483,7 +486,15 @@
     <PathPickerDialog />
     @if (_projectAction is not null)
     {
-        <ProjectActionsDialog Project="_projectAction" OnClose="CloseProjectActions" />
+        <ProjectActionsDialog Project="_projectAction" OnClose="CloseProjectActions"
+                              OnShare="OpenProjectShare" />
+    }
+    @if (_shareProject is not null)
+    {
+        <SharePanel Kind="@ShareKinds.WorkProject"
+                    ResourceId="@_shareProject.Id"
+                    Title="@_shareProject.Name"
+                    OnClose="CloseProjectShare" />
     }
     @if (_moveGroup is not null && _moveChat is not null)
     {
@@ -604,6 +615,7 @@
     private List<NavSessionGroup> _workGroups = [];
     private readonly Dictionary<string, bool> _groupOpen = new(StringComparer.OrdinalIgnoreCase);
     private StudioProjectInfo? _projectAction;
+    private StudioProjectInfo? _shareProject;
     private NavSessionGroup? _moveGroup;
     private ChatSessionSummary? _moveChat;
     private IReadOnlyList<ShareEntry> _guestShares = [];
@@ -933,6 +945,14 @@
         _projectAction = null;
         LoadChats();
     }
+
+    private void OpenProjectShare(StudioProjectInfo project)
+    {
+        _projectAction = null;
+        _shareProject = project;
+    }
+
+    private void CloseProjectShare() => _shareProject = null;
 
     private async Task RenameChatAsync(SharpMind.Studio.Core.Chat.ChatSessionSummary chat)
     {

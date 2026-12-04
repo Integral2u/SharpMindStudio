@@ -1181,8 +1181,14 @@ public sealed class StudioChatService : IAsyncDisposable
         }
         catch (Exception ex)
         {
-            _error = $"{ex.GetType().Name}: {ex.Message}";
-            _status = "Could not open chat.";
+            bool missingChat = ex is FileNotFoundException &&
+                ex.Message.StartsWith("Chat '", StringComparison.Ordinal);
+            _error = missingChat
+                ? "That conversation is no longer available."
+                : $"{ex.GetType().Name}: {ex.Message}";
+            _status = missingChat
+                ? "Choose another conversation."
+                : "Could not open chat.";
             EndSession();
         }
         finally
