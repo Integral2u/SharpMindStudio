@@ -220,7 +220,6 @@
                         </div>
                     }
                     <textarea id="chat-new-input" class="welcome-prompt chat-new-prompt"
-                              value="@_input"
                               @oninput="OnComposerInput"
                               @onkeydown="OnComposerKeyDown"
                               placeholder="@(_workMode ? "Describe the task, or leave this empty to start a blank Work chat. Type / for commands or @ for context." : "Ask something, or leave this empty to start a blank chat. Type / for commands or @ for context.")"></textarea>
@@ -516,7 +515,7 @@
                             <text>@ChatService.Model?.Family.DisplayName | @ChatService.Model?.FileName</text>
                         }
                     </div>
-                    <h2>@if (DeviceAccess.IsMobile || DeviceAccess.IsGuest)
+                    <h2>@if (DeviceAccess.IsMobile || !CanManageCurrentChat)
 {
     @ChatService.Document.Name
 }
@@ -1237,7 +1236,6 @@ else
                         </div>
                     }
                     <textarea id="chat-input" class="textarea"
-                              value="@_input"
                               @oninput="OnComposerInput"
                               @onkeydown="OnComposerKeyDown"
                               placeholder="Message the model. Enter sends; Shift+Enter adds a line. Type / for commands."
@@ -1367,6 +1365,7 @@ else
     private string? _landingReasoningEffort;
     private string? _reasoningKey;
     private string _input = "";
+    private string _lastSyncedInput = "";
     private readonly List<ChatArtifact> _pendingArtifacts = [];
     private bool _showOverflow;
     private bool _commandPaletteOpen;
@@ -1439,6 +1438,12 @@ else
     /// </summary>
     private bool CanStartConversation =>
         !DeviceAccess.IsGuest || (_workMode && DeviceAccess.AllowWorkCreate);
+
+    /// <summary>A guest may rename or delete only the chats they started.</summary>
+    private bool CanManageCurrentChat =>
+        !DeviceAccess.IsGuest ||
+        (ChatService.Document?.CreatedByGuestId is { } creator &&
+         string.Equals(creator, DeviceAccess.GuestAccountId, StringComparison.Ordinal));
 
     private string CurrentModelChoice => ChatService.Document?.Provider == "local"
         ? ChatService.Document.ModelPath ?? ""
@@ -1568,6 +1573,8 @@ else
 
         if (ChatService.Document?.Id.Equals(ChatId, StringComparison.OrdinalIgnoreCase) != true)
         {
+            _input = "";
+            _lastSyncedInput = "";
             await ChatService.OpenAsync(ChatId);
             SyncFromChat();
             await RefreshRemoteReasoningAsync();
@@ -1578,10 +1585,25 @@ else
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (!_focusPending) return;
-        _focusPending = false;
-        string id = ChatService.Document is null || _startingNew ? "chat-new-input" : "chat-input";
-        try { await JS.InvokeVoidAsync("studioChat.focus", id); } catch { }
+        if (_focusPending)
+        {
+            _focusPending = false;
+            try { await JS.InvokeVoidAsync("studioChat.focus", ComposerId); } catch { }
+        }
+
+        // The textarea is deliberately uncontrolled while typing: a server round-trip
+        // must never write a stale value back over what the guest just typed. Programmatic
+        // changes (commands, transcript, send) sync here instead.
+        if (!string.Equals(_input, _lastSyncedInput, StringComparison.Ordinal))
+        {
+            try { await JS.InvokeVoidAsync("studioChat.setValue", ComposerId, _input); } catch { }
+            _lastSyncedInput = _input;
+        }
+
+        // A new Work chat navigates to its own URL; if the parameter pass misses the
+        // pending prompt, this catches it once the composer exists.
+        if (ChatService.Document is not null)
+            TrySendPendingPrompt();
     }
 
     public void Dispose()
@@ -1724,7 +1746,6 @@ else
                 _startingNew = false;
                 _focusPending = true;
                 Nav.NavigateTo(_workMode ? $"/work/{ChatService.Document.Id}" : $"/chat/{ChatService.Document.Id}");
-                TrySendPendingPrompt();
             }
 
             SyncFromChat();
@@ -1767,7 +1788,6 @@ else
             _startingNew = false;
             _focusPending = true;
             Nav.NavigateTo(_workMode ? $"/work/{ChatService.Document.Id}" : $"/chat/{ChatService.Document.Id}");
-            TrySendPendingPrompt();
         }
         UpdateLatestModelRun();
         SyncFromChat();
@@ -2228,6 +2248,7 @@ else
     private void OnComposerInput(ChangeEventArgs args)
     {
         _input = args.Value?.ToString() ?? "";
+        _lastSyncedInput = _input;
         _commandError = null;
         _commandStatus = null;
         _skillPaletteOpen = false;

@@ -110,10 +110,13 @@
                                                     <div class="nav-chat-preview">@chat.Preview</div>
                                                 }
                                             </div>
-                                            @if (group.IsCurrent && !DeviceAccess.IsGuest)
+                                            @if (group.IsCurrent && CanManageChat(chat))
                                             {
-                                                <button type="button" class="nav-chat-rename" @onclick="() => ShowMoveSession(group, chat)"
-                                                        title="Move session" aria-label="Move session">&#8594;</button>
+                                                @if (!DeviceAccess.IsGuest)
+                                                {
+                                                    <button type="button" class="nav-chat-rename" @onclick="() => ShowMoveSession(group, chat)"
+                                                            title="Move session" aria-label="Move session">&#8594;</button>
+                                                }
                                                 <button type="button" class="nav-chat-rename" @onclick="() => RenameChatAsync(chat)"
                                                         title="Rename chat" aria-label="Rename chat">&#9998;</button>
                                                 <button type="button" class="nav-chat-delete" @onclick="() => DeleteChatAsync(chat)"
@@ -213,10 +216,13 @@
                                                         <div class="nav-chat-preview">@chat.Preview</div>
                                                     }
                                                 </div>
-                                                @if (group.IsCurrent && !DeviceAccess.IsGuest)
+                                                @if (group.IsCurrent && CanManageChat(chat))
                                                 {
-                                                    <button type="button" class="nav-chat-rename" @onclick="() => ShowMoveSession(group, chat)"
-                                                            title="Move session" aria-label="Move session">&#8594;</button>
+                                                    @if (!DeviceAccess.IsGuest)
+                                                    {
+                                                        <button type="button" class="nav-chat-rename" @onclick="() => ShowMoveSession(group, chat)"
+                                                                title="Move session" aria-label="Move session">&#8594;</button>
+                                                    }
                                                     <button type="button" class="nav-chat-rename" @onclick="() => RenameChatAsync(chat)"
                                                             title="Rename work session" aria-label="Rename work session">&#9998;</button>
                                                     <button type="button" class="nav-chat-delete" @onclick="() => DeleteChatAsync(chat)"
@@ -808,13 +814,15 @@
                     // shared chats are also allowed, without opening the rest of the project.
                     bool projectShared = sharedProjects!.Contains(project.Id);
                     filtered = [.. filtered.Where(session =>
-                        projectShared || sharedChats!.Contains(session.Id))];
+                        projectShared || sharedChats!.Contains(session.Id) ||
+                        IsGuestCreator(session))];
 
                     if (!projectShared && filtered.Count == 0) continue;
                 }
                 else
                 {
-                    filtered = [.. filtered.Where(session => sharedChats!.Contains(session.Id))];
+                    filtered = [.. filtered.Where(session =>
+                        sharedChats!.Contains(session.Id) || IsGuestCreator(session))];
                     if (filtered.Count == 0) continue;
                 }
             }
@@ -836,6 +844,13 @@
             .OrderByDescending(group => group.IsCurrent)
             .ThenBy(group => group.Name, StringComparer.OrdinalIgnoreCase)];
     }
+
+    private bool IsGuestCreator(ChatSessionSummary chat) =>
+        DeviceAccess.IsGuest &&
+        string.Equals(chat.CreatedByGuestId, DeviceAccess.GuestAccountId, StringComparison.Ordinal);
+
+    private bool CanManageChat(ChatSessionSummary chat) =>
+        !DeviceAccess.IsGuest || IsGuestCreator(chat);
 
     private void OnSharesChanged() => _ = InvokeAsync(() =>
     {

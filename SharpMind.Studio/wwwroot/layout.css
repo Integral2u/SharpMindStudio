@@ -644,7 +644,7 @@ button.nav-chat-link {
     position: absolute;
     top: calc(100% + .45rem);
     left: 0;
-    z-index: 60;
+    z-index: 2000;
     min-width: 14rem;
     display: grid;
     gap: .1rem;
@@ -671,6 +671,7 @@ button.nav-chat-link {
     font: inherit;
     font-size: .78rem;
     text-align: left;
+    text-decoration: none;
     cursor: pointer;
 }
 .presence-menu-item:hover {
@@ -683,6 +684,7 @@ button.nav-chat-link {
     align-items: center;
     gap: .45rem;
     color: var(--faint);
+    cursor: pointer;
 }
 .guest-signout {
     color: var(--text);

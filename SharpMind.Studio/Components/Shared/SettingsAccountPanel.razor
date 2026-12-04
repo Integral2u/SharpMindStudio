@@ -74,10 +74,10 @@
             }
 
             <div class="row">
-                <button type="button" class="btn primary" disabled="@_busy" @onclick="SignInAsync">
+                <button type="button" class="button primary" disabled="@_busy" @onclick="SignInAsync">
                     @(_busy ? "Signing in..." : "Sign in")
                 </button>
-                <a class="small faint" href="@($"{Options.BaseUrl.TrimEnd('/')}/forgot")" target="_blank" rel="noopener">Forgot password?</a>
+                <a class="small faint" href="@($"{Options.BaseUrl.TrimEnd('/')}/forgot")" target="_blank" rel="noopener">Reset password</a>
             </div>
         }
         else
@@ -131,7 +131,7 @@
                                 {
                                     <span class="faint small">@Seen(instance)</span>
                                     <button type="button"
-                                            class="btn"
+                                            class="button"
                                             style="padding:.15rem .5rem; font-size:.72rem;"
                                             disabled="@_busy"
                                             title="Remove this instance and free its slot"
@@ -161,7 +161,7 @@
                             <option value="viewer">Viewer</option>
                             <option value="editor">Editor</option>
                         </select>
-                        <button type="button" class="btn"
+                        <button type="button" class="button compact"
                                 disabled="@_guestBusy"
                                 @onclick="InviteAsync">
                             @(_guestBusy ? "Working..." : "Invite")
@@ -216,8 +216,7 @@
                                         @if (guest.State == "active")
                                         {
                                             <button type="button"
-                                                    class="btn"
-                                                    style="padding:.15rem .5rem; font-size:.72rem;"
+                                                    class="button compact"
                                                     disabled="@_guestBusy"
                                                     @onclick="() => RevokeGuestAsync(guest)">
                                                 Revoke
@@ -226,8 +225,7 @@
                                         else
                                         {
                                             <button type="button"
-                                                    class="btn"
-                                                    style="padding:.15rem .5rem; font-size:.72rem;"
+                                                    class="button compact"
                                                     @onclick="() => PrefillInvite(guest)">
                                                 Re-invite
                                             </button>
@@ -338,7 +336,7 @@
                     @foreach (var context in Session.Contexts)
                     {
                         <button type="button"
-                                class="btn @(context.Id == Session.ActiveContext?.Id ? "primary" : "")"
+                                class="button @(context.Id == Session.ActiveContext?.Id ? "primary" : "")"
                                 @onclick="() => Session.SelectContext(context.Id)">
                             @context.Label
                         </button>
@@ -359,13 +357,13 @@
             <div class="row">
                 @if (Session.Plan?.Tier is "paid" or "internal")
                 {
-                    <button type="button" class="btn" disabled="@_busy" @onclick="ManageAsync">Manage subscription</button>
+                    <button type="button" class="button" disabled="@_busy" @onclick="ManageAsync">Manage subscription</button>
                 }
                 else
                 {
-                    <button type="button" class="btn primary" disabled="@_busy" @onclick="ManageAsync">Upgrade to Remote</button>
+                    <button type="button" class="button primary" disabled="@_busy" @onclick="ManageAsync">Upgrade to Remote</button>
                 }
-                <button type="button" class="btn" disabled="@_busy" @onclick="SignOutAsync">Sign out</button>
+                <button type="button" class="button" disabled="@_busy" @onclick="SignOutAsync">Sign out</button>
             </div>
         }
     </div>

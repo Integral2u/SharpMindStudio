@@ -1,13 +1,73 @@
+@using SharpMind.Studio.Registry
 @using SharpMind.Studio.Services
 @inject StudioDeviceAccess DeviceAccess
+@inject RegistryOptions Options
+@inject NavigationManager Navigation
 
-<span class="guest-chip" title="You are viewing this studio as a guest">
+<span class="presence-chip guest-chip"
+      tabindex="-1"
+      @ref="_chip"
+      @onclick="OpenMenu"
+      @oncontextmenu="OpenMenu"
+      @oncontextmenu:preventDefault="true"
+      @onfocusout="OnFocusOut"
+      @onkeydown="OnKeyDown">
     <span class="dot off"></span>
-    <span>@GuestHandle · guest of @GuestOwner</span>
-    <a class="guest-signout" href="/leave" data-enhance-nav="false">Sign out</a>
+    <span>@GuestHandle &middot; guest of @GuestOwner</span>
+    <span class="faint" aria-hidden="true">&#9662;</span>
+
+    @if (_menuOpen)
+    {
+        <span class="presence-menu">
+            <span class="presence-menu-head">
+                <span class="mono small">@GuestHandle</span>
+                <span class="faint small">guest of @GuestOwner</span>
+            </span>
+
+            <button type="button" class="presence-menu-item" @onmousedown="OpenAccount">
+                Account &amp; invitations
+            </button>
+            <button type="button" class="presence-menu-item" @onmousedown="SignOut">Sign out</button>
+        </span>
+    }
 </span>
 
 @code {
+    private ElementReference _chip;
+    private bool _menuOpen;
+
     private string GuestHandle => DeviceAccess.GuestHandle.Length > 0 ? DeviceAccess.GuestHandle : "guest";
     private string GuestOwner => DeviceAccess.GuestOwner.Length > 0 ? DeviceAccess.GuestOwner : "the owner";
+
+    private void OpenMenu()
+    {
+        _menuOpen = true;
+
+        _ = InvokeAsync(async () =>
+        {
+            await Task.Yield();
+            try { await _chip.FocusAsync(); } catch { }
+        });
+    }
+
+    private void OnFocusOut(FocusEventArgs args) => _menuOpen = false;
+
+    private void OpenAccount()
+    {
+        _menuOpen = false;
+        Navigation.NavigateTo(
+            $"{Options.BaseUrl.TrimEnd('/')}/account?web=1",
+            forceLoad: true);
+    }
+
+    private void SignOut()
+    {
+        _menuOpen = false;
+        Navigation.NavigateTo("/leave", forceLoad: true);
+    }
+
+    private void OnKeyDown(KeyboardEventArgs args)
+    {
+        if (args.Key == "Escape") _menuOpen = false;
+    }
 }

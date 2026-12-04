@@ -24,6 +24,9 @@ public sealed record ChatSessionDocument
     public string? TuneTarget { get; set; }
     public string Mode { get; init; } = "chat";
     public string? SystemPrompt { get; set; }
+
+    /// <summary>The guest credential that started this chat, when a guest created it.</summary>
+    public string? CreatedByGuestId { get; init; }
     public DateTimeOffset CreatedUtc { get; init; } = DateTimeOffset.UtcNow;
     public DateTimeOffset UpdatedUtc { get; set; } = DateTimeOffset.UtcNow;
     public List<ChatMessage> Messages { get; set; } = [];
@@ -65,6 +68,7 @@ public sealed record ChatSessionSummary
     public string Provider { get; init; } = "local";
     public string? RemoteModel { get; init; }
     public string Mode { get; init; } = "chat";
+    public string? CreatedByGuestId { get; init; }
     public string? TunePreset { get; init; }
     public DateTimeOffset UpdatedUtc { get; init; }
     public int MessageCount { get; init; }

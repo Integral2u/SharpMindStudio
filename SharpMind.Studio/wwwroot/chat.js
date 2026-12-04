@@ -67,6 +67,10 @@
         const element = document.getElementById(id);
         return element && typeof element.value === "string" ? element.value : "";
     },
+    setValue: function (id, value) {
+        const element = document.getElementById(id);
+        if (element && element.value !== value) element.value = value;
+    },
     clickSelected: function () {
         const item = document.querySelector('.command-palette-item.selected')
             || document.querySelector('.command-palette-item');

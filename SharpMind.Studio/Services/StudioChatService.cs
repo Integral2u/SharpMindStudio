@@ -810,7 +810,8 @@ public sealed class StudioChatService : IAsyncDisposable
             EndSession();
             _document = _store.Create(
                 model.Path, model.Family.Id, model.Family.DisplayName,
-                typeof(IChatSession).Assembly.GetName().Version?.ToString(), systemPrompt, mode, tunePreset, tuneTarget);
+                typeof(IChatSession).Assembly.GetName().Version?.ToString(), systemPrompt, mode, tunePreset, tuneTarget,
+                _device.IsGuest ? _device.GuestAccountId : null);
             _document.Overrides = overrides ?? new InferenceOverrides();
             _document.Messages = [];
             if (!string.IsNullOrWhiteSpace(systemPrompt))
@@ -847,7 +848,9 @@ public sealed class StudioChatService : IAsyncDisposable
         {
             RemoteProviderPreset preset = RemoteProviders.Find(providerId);
             EndSession();
-            _document = _store.CreateRemote(modelId.Trim(), systemPrompt, mode, preset.Id);
+            _document = _store.CreateRemote(
+                modelId.Trim(), systemPrompt, mode, preset.Id,
+                _device.IsGuest ? _device.GuestAccountId : null);
             _document.Overrides = overrides ?? new InferenceOverrides();
             _model = null;
             _resolved = null;
@@ -1128,7 +1131,8 @@ public sealed class StudioChatService : IAsyncDisposable
         {
             EndSession();
             _document = _store.CreateCompute(
-                provider.Id, provider.Name, model, systemPrompt, mode);
+                provider.Id, provider.Name, model, systemPrompt, mode,
+                _device.IsGuest ? _device.GuestAccountId : null);
             _document.Overrides = overrides ?? new InferenceOverrides();
             _model = null;
             _resolved = null;
@@ -1223,6 +1227,9 @@ public sealed class StudioChatService : IAsyncDisposable
         string guestId = _device.GuestAccountId;
         if (string.IsNullOrWhiteSpace(guestId)) return false;
 
+        if (string.Equals(document.CreatedByGuestId, guestId, StringComparison.Ordinal))
+            return true;
+
         IReadOnlyList<ShareEntry> grants = _shares.ForGuest(guestId);
 
         if (grants.Any(entry =>
@@ -1236,6 +1243,23 @@ public sealed class StudioChatService : IAsyncDisposable
             grants.Any(entry =>
                 string.Equals(entry.ResourceKind, ShareKinds.WorkProject, StringComparison.OrdinalIgnoreCase) &&
                 string.Equals(entry.ResourceId, _workspace.ProjectId, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private bool IsGuestCreator(string id)
+    {
+        if (!_device.IsGuest) return true;
+
+        try
+        {
+            return string.Equals(
+                _store.Open(id).CreatedByGuestId,
+                _device.GuestAccountId,
+                StringComparison.Ordinal);
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     public async Task SendAsync(string text, IReadOnlyList<ChatArtifact>? artifacts = null)
@@ -1927,7 +1951,8 @@ public sealed class StudioChatService : IAsyncDisposable
 
     public async Task DeleteAsync(string id)
     {
-        if (_device.IsMobile || _device.IsGuest) return;
+        if (_device.IsMobile) return;
+        if (_device.IsGuest && !IsGuestCreator(id)) return;
         await _gate.WaitAsync().ConfigureAwait(false);
         try
         {
@@ -1951,7 +1976,8 @@ public sealed class StudioChatService : IAsyncDisposable
 
     public async Task RenameAsync(string id, string name)
     {
-        if (_device.IsMobile || _device.IsGuest) return;
+        if (_device.IsMobile) return;
+        if (_device.IsGuest && !IsGuestCreator(id)) return;
         await _gate.WaitAsync().ConfigureAwait(false);
         try
         {
@@ -1969,8 +1995,7 @@ public sealed class StudioChatService : IAsyncDisposable
     public async Task ClearAllAsync()
     {
         if (_device.IsMobile || _device.IsGuest) return;
-        await _gate.WaitAsync().ConfigureAwait(false);
-        try
+        await _gate.WaitAsync().ConfigureAwait(false);        try
         {
             EndSession();
             _document = null;
