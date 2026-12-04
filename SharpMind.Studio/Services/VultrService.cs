@@ -90,6 +90,14 @@ public sealed class VultrService
 
         ComputeProviderSettings provider = _compute.Find(id)
             ?? throw new VultrException("The Compute host was not found.");
+        if (HasLiveInstance(provider))
+        {
+            throw new VultrException(
+                $"This host already tracks Vultr instance {provider.VultrInstanceId} "
+                + $"({provider.VultrInstanceStatus ?? "unknown"}). Destroy it first, or duplicate "
+                + "this host entry to run another instance.");
+        }
+
         string apiKey = Key(id);
         if (string.IsNullOrWhiteSpace(provider.SshKeyPath))
         {
@@ -400,6 +408,11 @@ public sealed class VultrService
             throw new VultrException("Add a Vultr API key first.");
         return key;
     }
+
+    private static bool HasLiveInstance(ComputeProviderSettings provider) =>
+        !string.IsNullOrWhiteSpace(provider.VultrInstanceId)
+        && !string.Equals(provider.VultrInstanceStatus, "destroyed", StringComparison.OrdinalIgnoreCase)
+        && !string.Equals(provider.VultrInstanceStatus, "deleted", StringComparison.OrdinalIgnoreCase);
 
     private static string ShortId(string providerId)
     {

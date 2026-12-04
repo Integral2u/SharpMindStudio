@@ -87,6 +87,14 @@ public sealed class AkamaiService
 
         ComputeProviderSettings provider = _compute.Find(id)
             ?? throw new AkamaiException("The Compute host was not found.");
+        if (HasLiveInstance(provider))
+        {
+            throw new AkamaiException(
+                $"This host already tracks Akamai instance {provider.AkamaiInstanceId} "
+                + $"({provider.AkamaiInstanceStatus ?? "unknown"}). Destroy it first, or duplicate "
+                + "this host entry to run another instance.");
+        }
+
         string apiKey = Key(id);
         if (string.IsNullOrWhiteSpace(provider.SshKeyPath))
         {
@@ -322,6 +330,10 @@ public sealed class AkamaiService
 
         _compute.SetAkamaiInstance(id, null, "destroyed", null, null, null);
     }
+
+    private static bool HasLiveInstance(ComputeProviderSettings provider) =>
+        !string.IsNullOrWhiteSpace(provider.AkamaiInstanceId)
+        && !string.Equals(provider.AkamaiInstanceStatus, "destroyed", StringComparison.OrdinalIgnoreCase);
 
     private static bool IsGpuType(string? typeId) =>
         !string.IsNullOrWhiteSpace(typeId)

@@ -128,7 +128,7 @@
 
     <div class="row">
         <button type="button" class="button primary" @onclick="DeployAsync"
-                disabled="@(_busy || !CanDeploy)">
+                disabled="@(_busy || !CanDeploy || HasLiveInstance)">
             Deploy instance
         </button>
         <button type="button" class="button" @onclick="RefreshAsync"
@@ -140,6 +140,14 @@
             Destroy instance
         </button>
     </div>
+
+    @if (HasLiveInstance)
+    {
+        <div class="small" style="color: var(--warn);">
+            This host already tracks instance <span class="mono">@Provider?.VultrInstanceId</span>
+            (@Provider?.VultrInstanceStatus). Destroy it first, or duplicate this host to run another.
+        </div>
+    }
 
     @if (_status is { Length: > 0 })
     {
@@ -183,6 +191,10 @@
     private ComputeProviderSettings? Provider => Compute.Find(ProviderId);
     private bool HasSavedKey => Vultr.HasApiKey(ProviderId);
     private bool HasInstance => !string.IsNullOrWhiteSpace(Provider?.VultrInstanceId);
+    private bool HasLiveInstance =>
+        HasInstance
+        && !string.Equals(Provider?.VultrInstanceStatus, "destroyed", StringComparison.OrdinalIgnoreCase)
+        && !string.Equals(Provider?.VultrInstanceStatus, "deleted", StringComparison.OrdinalIgnoreCase);
     private string StatusLabel => Provider?.VultrInstanceStatus ?? "no instance";
 
     private string _planSearch = "";

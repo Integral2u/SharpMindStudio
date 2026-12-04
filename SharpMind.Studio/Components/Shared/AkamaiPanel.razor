@@ -165,7 +165,7 @@
 
     <div class="row">
         <button type="button" class="button primary" @onclick="DeployAsync"
-                disabled="@(_busy || !CanDeploy)">
+                disabled="@(_busy || !CanDeploy || HasLiveInstance)">
             Deploy instance
         </button>
         <button type="button" class="button" @onclick="RefreshAsync"
@@ -177,6 +177,14 @@
             Destroy instance
         </button>
     </div>
+
+    @if (HasLiveInstance)
+    {
+        <div class="small" style="color: var(--warn);">
+            This host already tracks instance <span class="mono">@Provider?.AkamaiInstanceId</span>
+            (@Provider?.AkamaiInstanceStatus). Destroy it first, or duplicate this host to run another.
+        </div>
+    }
 
     @if (_status is { Length: > 0 })
     {
@@ -223,6 +231,9 @@
     private ComputeProviderSettings? Provider => Compute.Find(ProviderId);
     private bool HasSavedKey => Akamai.HasApiKey(ProviderId);
     private bool HasInstance => !string.IsNullOrWhiteSpace(Provider?.AkamaiInstanceId);
+    private bool HasLiveInstance =>
+        HasInstance
+        && !string.Equals(Provider?.AkamaiInstanceStatus, "destroyed", StringComparison.OrdinalIgnoreCase);
     private string StatusLabel => Provider?.AkamaiInstanceStatus ?? "no instance";
 
     private AkamaiRegion? SelectedRegion =>

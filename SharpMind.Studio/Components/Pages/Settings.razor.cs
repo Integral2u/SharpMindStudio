@@ -931,6 +931,10 @@ public partial class Settings
         _runpodStatus = $"Server image set to {image.Trim()}.";
     }
 
+    private static bool RunpodPodLive(ComputeProviderSettings provider) =>
+        !string.IsNullOrWhiteSpace(provider.RunpodPodId)
+        && !string.Equals(provider.RunpodPodStatus, "TERMINATED", StringComparison.OrdinalIgnoreCase);
+
     private async Task DeployRunpodAsync(string id)
     {
         _runpodBusy = true;

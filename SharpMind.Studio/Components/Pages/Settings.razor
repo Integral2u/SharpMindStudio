@@ -814,7 +814,7 @@ else if (_tab == "openrouter")
                                     <span class="small mono">@(provider.RunpodPodStatus ?? "no pod")</span>
                                     <button type="button" class="button primary"
                                             @onclick="() => DeployRunpodAsync(provider.Id)"
-                                            disabled="@_runpodBusy"
+                                            disabled="@(_runpodBusy || RunpodPodLive(provider))"
                                             title="Create a Runpod GPU pod from the server image and wire this host to it.">
                                         @(_runpodBusy ? "Deploying…" : "Deploy pod")
                                     </button>
@@ -828,6 +828,13 @@ else if (_tab == "openrouter")
                                             title="Terminate the Runpod pod and stop its billing.">Terminate</button>
                                 </div>
                             </div>
+                            @if (RunpodPodLive(provider))
+                            {
+                                <div class="small" style="color: var(--warn);">
+                                    This host already tracks pod <span class="mono">@provider.RunpodPodId</span>
+                                    (@provider.RunpodPodStatus). Terminate it first, or duplicate this host to run another.
+                                </div>
+                            }
                             @if (_runpodStatus is { Length: > 0 })
                             {
                                 <div class="status-line">@_runpodStatus</div>
