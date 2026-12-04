@@ -12,7 +12,10 @@ public sealed record AdminAccount(
     DateTimeOffset CreatedAt,
     string? StripeCustomerId,
     int MaxInstances,
-    int MaxGuests);
+    int MaxGuests,
+    string? SubscriptionStatus = null,
+    DateTimeOffset? CurrentPeriodEnd = null,
+    bool CancelAtPeriodEnd = false);
 
 /// <summary>Master admin account list.</summary>
 public sealed record AdminAccountsResponse(IReadOnlyList<AdminAccount> Accounts);

@@ -95,6 +95,13 @@
                 <span class="faint">Plan</span>
                 <span class="mono">@(Session.Plan?.Tier ?? "-")</span>
             </div>
+            @if (Session.Plan?.CancelAtPeriodEnd == true && Session.Plan.CurrentPeriodEnd is { } cancelAt)
+            {
+                <div class="kv">
+                    <span class="faint">Cancels</span>
+                    <span class="mono">@cancelAt.LocalDateTime.ToString("d")</span>
+                </div>
+            }
             <div class="kv">
                 <span class="faint">Instances</span>
                 <span class="mono">@InstanceUsage()</span>
@@ -757,6 +764,15 @@
 
         try
         {
+            if (_email.Contains('/'))
+            {
+                string guestUrl =
+                    $"{Options.BaseUrl.TrimEnd('/')}/account?web=1&as={Uri.EscapeDataString(_email.Trim())}";
+                await JS.InvokeVoidAsync("open", guestUrl, "_blank");
+                _error = "Guest credentials sign in on the web account page.";
+                return;
+            }
+
             await Session.SignInAsync(_email.Trim(), _password);
             _password = "";
         }

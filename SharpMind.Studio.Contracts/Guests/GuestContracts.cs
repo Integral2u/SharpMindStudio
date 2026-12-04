@@ -13,7 +13,8 @@ public sealed record GuestIdentity(
     string OwnerHandle,
     string Role,
     bool AllowWorkCreate,
-    bool AllowChatCreate);
+    bool AllowChatCreate,
+    string? AccountId = null);
 
 /// <summary>Issued guest bearer plus its identity.</summary>
 public sealed record GuestLoginResponse(

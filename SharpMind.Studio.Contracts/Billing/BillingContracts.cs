@@ -19,4 +19,7 @@ public sealed record PlanSummary(
     int MaxInstances,
     int MaxGuests,
     int GuestsUsed,
-    bool EmailVerified);
+    bool EmailVerified,
+    string? SubscriptionStatus = null,
+    DateTimeOffset? CurrentPeriodEnd = null,
+    bool CancelAtPeriodEnd = false);
