@@ -157,10 +157,11 @@
                         <input class="input" style="max-width:14rem;"
                                placeholder="email" type="email"
                                @bind="_inviteEmail" />
-                        <select class="input" style="max-width:9rem;" @bind="_inviteRole">
-                            <option value="viewer">Viewer</option>
-                            <option value="editor">Editor</option>
-                        </select>
+                        <label class="tool-toggle"
+                               title="Guests can always reply in chats you share. This also lets them start new Work chats.">
+                            <input type="checkbox" @bind="_inviteCanCreate" />
+                            <span>Allow new Work chats</span>
+                        </label>
                         <button type="button" class="button compact"
                                 disabled="@_guestBusy"
                                 @onclick="InviteAsync">
@@ -193,7 +194,7 @@
                                         <span class="dot @(guest.State == "active" ? "" : "off")"
                                               title="@(guest.State == "active" ? "Active" : "Revoked")"></span>
                                         <span class="instance-name mono small" title="@guest.Email">@guest.Handle</span>
-                                        <span class="faint small">@guest.Role</span>
+                                        <span class="faint small">@GuestRoleLabel(guest.Role)</span>
                                         <span class="faint small">
                                             @if (guest.State != "active")
                                             {
@@ -248,10 +249,10 @@
                                                            checked="@(guest.Role == "editor")"
                                                            disabled="@_guestBusy"
                                                            @onchange="e => SetGuestRoleAsync(guest, e.Value)" />
-                                                    <strong>Can create new Work chats</strong>
+                                                    <strong>Allow new Work chats</strong>
                                                 </label>
                                                 <span class="small faint">
-                                                    Guests can read and reply in shared chats. Editors can also start new Work chats.
+                                                    Guests can always reply in chats you share. This toggle also lets them start new Work chats.
                                                 </span>
 
                                                 <details class="guest-tools">
@@ -386,7 +387,7 @@
     private string? _guestError;
     private string _inviteHandle = "";
     private string _inviteEmail = "";
-    private string _inviteRole = "viewer";
+    private bool _inviteCanCreate;
     private string? _inviteLink;
 
     private sealed record GuestProjectShare(
@@ -513,7 +514,7 @@
             InvitationCreated? created = await Session.InviteGuestAsync(
                 _inviteHandle.Trim(),
                 _inviteEmail.Trim(),
-                _inviteRole);
+                _inviteCanCreate ? "editor" : "viewer");
 
             if (created is null)
             {
@@ -524,6 +525,7 @@
             _inviteLink = created.Link;
             _inviteHandle = "";
             _inviteEmail = "";
+            _inviteCanCreate = false;
             await LoadGuestsAsync();
         }
         catch (Exception ex)
@@ -568,7 +570,7 @@
     {
         _inviteHandle = guest.Handle;
         _inviteEmail = guest.Email;
-        _inviteRole = string.Equals(guest.Role, "editor", StringComparison.Ordinal) ? "editor" : "viewer";
+        _inviteCanCreate = string.Equals(guest.Role, "editor", StringComparison.Ordinal);
         _inviteLink = null;
         _guestError = null;
     }
@@ -622,6 +624,11 @@
     private ToolPermissionValue GuestToolEffective(string tool, string? group) =>
         ToolPermissionResolver.Resolve(tool, group, system: Inference.SystemTools)
             with { Source = "Owner system" };
+
+    private static string GuestRoleLabel(string role) =>
+        string.Equals(role, "editor", StringComparison.Ordinal)
+            ? "reply + new Work chats"
+            : "reply only";
 
     private void LoadGuestMatrix()
     {

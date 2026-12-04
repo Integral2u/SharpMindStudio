@@ -69,7 +69,9 @@ else
                         <input type="checkbox" checked="@_shared.Contains(guest.AccountId)"
                                @onchange="() => Toggle(guest)" />
                         <span class="share-guest-name">@guest.Handle</span>
-                        <span class="small faint">@guest.Role</span>
+                        <span class="small faint">
+                            @(guest.Role == "editor" ? "reply + Work chats" : "reply only")
+                        </span>
                         @if (guest.Online)
                         {
                             <span class="share-online" title="Active now"></span>
