@@ -62,7 +62,8 @@
         </div>
         <div class="field">
             <label class="field-label" for="akamai-type-@ProviderId">Linode type</label>
-            <select id="akamai-type-@ProviderId" class="input" @bind="_typeId">
+            <select id="akamai-type-@ProviderId" class="input"
+                    value="@_typeId" @onchange="OnTypeChanged">
                 @foreach (AkamaiType type in VisibleTypes)
                 {
                     <option value="@type.Id">@TypeLabel(type)</option>
@@ -72,6 +73,11 @@
             {
                 <span class="small faint">
                     @VisibleTypes.Count() of @_types.Count type(s) shown.
+                    @if (SelectedType is { } selected)
+                    {
+                        <text> Selected: </text><span class="mono">@selected.Id</span>
+                        <text> · $@selected.HourlyCost:0.000/hour</text>
+                    }
                 </span>
             }
             @if (SelectedType is { IsGpu: false } && Purpose == "training")
@@ -389,10 +395,24 @@
         }
     }
 
+    private void OnTypeChanged(ChangeEventArgs args)
+    {
+        _typeId = args.Value?.ToString() ?? "";
+        _error = null;
+    }
+
     private void OnRegionChanged()
     {
-        if (!VisibleTypes.Any(type => type.Id == _typeId))
-            _typeId = DefaultTypeId();
+        if (VisibleTypes.Any(type => type.Id == _typeId))
+            return;
+
+        // Do not silently turn a GPU selection into the cheapest CPU plan just
+        // because the region changed. Keep a GPU choice when the new region has
+        // GPU capacity; otherwise fall back and let the deploy guard explain.
+        bool wasGpu = _types.FirstOrDefault(type => type.Id == _typeId)?.IsGpu == true;
+        _typeId = wasGpu && RegionSupportsGpu
+            ? VisibleTypes.FirstOrDefault(type => type.IsGpu)?.Id ?? DefaultTypeId()
+            : DefaultTypeId();
     }
 
     private string DefaultTypeId()
