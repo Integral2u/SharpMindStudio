@@ -78,6 +78,7 @@
                     @(_busy ? "Signing in..." : "Sign in")
                 </button>
                 <a class="small faint" href="@($"{Options.BaseUrl.TrimEnd('/')}/forgot")" target="_blank" rel="noopener">Reset password</a>
+                <a class="small faint" href="@($"{Options.BaseUrl.TrimEnd('/')}/account?web=1&register=1")" target="_blank" rel="noopener">Create account</a>
             </div>
         }
         else
@@ -354,6 +355,13 @@
                target="_blank" rel="noopener">
                 Manage guests and instances on the web
             </a>
+            @if (string.Equals(Session.Account?.Handle, "integral2u", StringComparison.OrdinalIgnoreCase))
+            {
+                <a class="small faint" href="@($"{Options.BaseUrl.TrimEnd('/')}/admin")"
+                   target="_blank" rel="noopener">
+                    Members &amp; subscriptions
+                </a>
+            }
 
             <div class="row">
                 @if (Session.Plan?.Tier is "paid")

@@ -1,3 +1,5 @@
+using SharpMind.Studio.Contracts.Auth;
+
 namespace SharpMind.Studio.Contracts.Guests;
 
 /// <summary>Sign in with a guest credential: owner/guestname.</summary>
@@ -46,4 +48,5 @@ public sealed record PromoteGuestResponse(
     string AccountId,
     string Handle,
     string Email,
-    bool LinkedExisting);
+    bool LinkedExisting,
+    TokenResponse? Session = null);
