@@ -25,7 +25,7 @@ var studioUrls = builder.Configuration["Studio:Url"] ?? "http://127.0.0.1:5117";
 studioUrls += ";" + (builder.Configuration["Studio:LanUrl"] ?? "http://0.0.0.0:5118");
 builder.WebHost.UseUrls(studioUrls);
 builder.Services.Configure<StudioOptions>(builder.Configuration.GetSection("Studio"));
-builder.Services.AddSingleton<StudioWorkspaceService>();
+builder.Services.AddScoped<StudioWorkspaceService>();
 builder.Services.AddSingleton(new ShareStore(StudioPaths.Projects));
 builder.Services.AddSingleton(new GuestToolPolicyStore(StudioPaths.Projects));
 builder.Services.AddSingleton<StudioPluginService>();
@@ -103,7 +103,7 @@ builder.Services.AddHttpClient<HuggingFaceClient>(client =>
 builder.Services.AddSingleton<SharpMind.Studio.Core.Chat.StudioModelHost>();
 builder.Services.AddSingleton<MarkdownService>();
 builder.Services.AddSingleton<SystemWorkSkillsService>();
-builder.Services.AddSingleton<StudioAgentService>();
+builder.Services.AddScoped<StudioAgentService>();
 builder.Services.AddScoped<StudioAgentRunner>();
 builder.Services.AddSingleton<GatewayService>();
 builder.Services.AddSingleton<GatewayRateLimiter>();
@@ -158,7 +158,7 @@ builder.Services.AddScoped<ToolIoGate>();
 builder.Services.AddSingleton(_ =>
     new SharpMind.Studio.Core.Training.ModelToolPermissionStore(
         SharpMind.Studio.Core.Storage.StudioPaths.Projects));
-builder.Services.AddSingleton<TuneRunnerService>();
+builder.Services.AddScoped<TuneRunnerService>();
 builder.Services.AddScoped<ModelTuneService>();
 builder.Services.AddSingleton<StudioTrainingService>();
 builder.Services.AddSingleton<StudioConversionService>();

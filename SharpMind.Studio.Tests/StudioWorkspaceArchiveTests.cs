@@ -14,11 +14,13 @@ public sealed class StudioWorkspaceArchiveTests : IDisposable
 {
     private readonly TempDirectory _temp = new();
     private readonly StudioWorkspaceService _workspace;
+    private readonly IOptions<StudioOptions> _options;
+    private readonly IHostEnvironment _environment;
 
     public StudioWorkspaceArchiveTests()
     {
         StudioPaths.UseRoot(_temp.Path);
-        var options = Options.Create(new StudioOptions
+        _options = Options.Create(new StudioOptions
         {
             ProjectRoot = _temp.Combine("Project"),
             ModelsFolder = _temp.Combine("Models"),
@@ -26,11 +28,25 @@ public sealed class StudioWorkspaceArchiveTests : IDisposable
             TrainingFolder = _temp.Combine("Training"),
             PluginsFolder = _temp.Combine("Plugins"),
         });
-        _workspace = new StudioWorkspaceService(
-            options, new TestHostEnvironment { ContentRootPath = _temp.Path });
+        _environment = new TestHostEnvironment { ContentRootPath = _temp.Path };
+        _workspace = new StudioWorkspaceService(_options, _environment);
     }
 
     public void Dispose() => _temp.Dispose();
+
+    [Fact]
+    public void Two_workspaces_keep_independent_current_projects()
+    {
+        StudioProject isolated = _workspace.CreateProject("Isolated");
+        var other = new StudioWorkspaceService(_options, _environment);
+        string otherStart = other.Project.Root;
+
+        _workspace.SwitchProject(isolated.Root);
+
+        Assert.Equal(isolated.Root, _workspace.Project.Root);
+        Assert.Equal(otherStart, other.Project.Root);
+        Assert.NotEqual(_workspace.Project.Root, other.Project.Root);
+    }
 
     [Fact]
     public void ArchiveRestoreAndDelete_KeepTheProjectFilesRecoverable()

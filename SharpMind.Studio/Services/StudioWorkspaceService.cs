@@ -316,7 +316,7 @@ public sealed class StudioWorkspaceService
 
     private void NotifyProjectsChanged() => ProjectChanged?.Invoke();
 
-    public void SwitchProject(string path)
+    public void SwitchProject(string path, bool persist = true)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         string full = Path.GetFullPath(path);
@@ -328,7 +328,7 @@ public sealed class StudioWorkspaceService
         lock (_gate)
         {
             if (SamePath(full, Project.Root)) return;
-            SetProject(StudioProject.Open(full), save: true);
+            SetProject(StudioProject.Open(full), save: persist);
         }
     }
 

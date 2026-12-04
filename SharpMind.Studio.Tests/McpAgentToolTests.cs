@@ -45,7 +45,7 @@ public sealed class McpAgentToolTests : IDisposable
         var environment = new TestHostEnvironment { ContentRootPath = _temp.Path };
         var workspace = new StudioWorkspaceService(options, environment);
         _agents = new StudioAgentService(workspace);
-        _tools = new WorkToolService(workspace);
+        _tools = new WorkToolService(options);
         _secrets = new TestSecretResolver(("TOKEN", "s3cret-value"));
         _mcp = new McpServerHost(_secrets);
         _work = new StudioWorkService(

@@ -492,7 +492,7 @@
         try
         {
             await ChatService.CloseAsync();
-            Workspace.SwitchProject(path);
+            Workspace.SwitchProject(path, persist: !DeviceAccess.IsGuest);
             await ChatService.UseProjectAsync();
             Work.Reload();
             LoadFields();

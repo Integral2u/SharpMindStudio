@@ -69,7 +69,10 @@ public sealed record GatewayGuest(
         !Under(path, "/training") &&
         !Under(path, "/lab") &&
         !Under(path, "/test") &&
-        !Under(path, "/compute");
+        !Under(path, "/compute") &&
+        !Under(path, "/welcome") &&
+        !Under(path, "/runs") &&
+        !Under(path, "/run");
 
     private static bool Under(string path, string prefix) =>
         path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) &&

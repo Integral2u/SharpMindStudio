@@ -880,7 +880,7 @@
         {
             try
             {
-                Workspace.SwitchProject(group.Root);
+                Workspace.SwitchProject(group.Root, persist: !DeviceAccess.IsGuest);
                 await ChatService.UseProjectAsync();
             }
             catch (Exception ex)
@@ -928,7 +928,7 @@
         {
             if (!string.Equals(group.Root, Workspace.Project.Root, StringComparison.OrdinalIgnoreCase))
             {
-                Workspace.SwitchProject(group.Root);
+                Workspace.SwitchProject(group.Root, persist: !DeviceAccess.IsGuest);
                 await ChatService.UseProjectAsync();
             }
             Nav.NavigateTo("/work");

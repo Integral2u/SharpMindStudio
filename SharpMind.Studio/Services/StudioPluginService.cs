@@ -1,4 +1,5 @@
 using System.Reflection;
+using Microsoft.Extensions.Options;
 using SharpMind.Core;
 using SharpMind.Core.Plugins;
 using SharpMind.Inference;
@@ -22,7 +23,7 @@ public sealed record StudioPluginComponent(
 /// </summary>
 public sealed class StudioPluginService
 {
-    private readonly StudioWorkspaceService _workspace;
+    private readonly string _folder;
     private readonly Lock _gate = new();
     private readonly List<IContextCompactor> _compactors = [];
     private readonly List<IPromptPreProcessor> _preProcessors = [];
@@ -32,15 +33,15 @@ public sealed class StudioPluginService
     private IPromptPreProcessor? _preProcessor;
     private IPromptPostProcessor _postProcessor = new StudioArtifactPostProcessor();
 
-    public StudioPluginService(StudioWorkspaceService workspace)
+    public StudioPluginService(IOptions<StudioOptions> options)
     {
-        _workspace = workspace;
+        _folder = options.Value.ResolvedPluginsFolder;
         Reload();
     }
 
     public event Action? Changed;
 
-    public string Folder => _workspace.PluginsFolder;
+    public string Folder => _folder;
     public IReadOnlyList<IContextCompactor> Compactors { get { lock (_gate) return [.. _compactors]; } }
     public IReadOnlyList<IPromptPreProcessor> PreProcessors { get { lock (_gate) return [.. _preProcessors]; } }
     public IReadOnlyList<IPromptPostProcessor> PostProcessors { get { lock (_gate) return [.. _postProcessors]; } }
@@ -77,7 +78,7 @@ public sealed class StudioPluginService
         var preNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var postNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        string folder = _workspace.PluginsFolder;
+        string folder = _folder;
         if (Directory.Exists(folder))
         {
             PluginAssemblyResolver.RegisterDirectory(folder);

@@ -47,7 +47,7 @@ public sealed class StudioAgentToolTests : IDisposable
         _work = new StudioWorkService(
             workspace,
             new SystemWorkSkillsService(),
-            new WorkToolService(workspace),
+            new WorkToolService(options),
             new StudioDeviceAccess(),
             _agents,
             new InferenceSettingsService(),
