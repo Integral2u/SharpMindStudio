@@ -209,6 +209,10 @@ public sealed class AkamaiService
             containerName: options.ContainerName,
             useGpu: options.UseGpu);
 
+        // A freshly created Linode can reuse an IP from a destroyed instance.
+        // Its SSH host key is new, so drop the old pin before setup connects.
+        _ssh.ForgetHostKey(new SshTarget(publicIp, 22, "root"));
+
         SshCredentials credentials = _compute.SshCredentials(id)
             ?? throw new AkamaiException(
                 "The SSH credentials for the new Linode are not available.");
