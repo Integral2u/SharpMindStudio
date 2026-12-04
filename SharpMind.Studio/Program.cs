@@ -27,6 +27,7 @@ builder.WebHost.UseUrls(studioUrls);
 builder.Services.Configure<StudioOptions>(builder.Configuration.GetSection("Studio"));
 builder.Services.AddSingleton<StudioWorkspaceService>();
 builder.Services.AddSingleton(new ShareStore(StudioPaths.Projects));
+builder.Services.AddSingleton(new GuestToolPolicyStore(StudioPaths.Projects));
 builder.Services.AddSingleton<StudioPluginService>();
 builder.Services.AddSingleton<ThemeService>();
 builder.Services.AddSingleton<StudioActivityService>();

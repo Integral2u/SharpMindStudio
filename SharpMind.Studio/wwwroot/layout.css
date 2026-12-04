@@ -774,6 +774,21 @@ button.nav-chat-link {
     opacity: .65;
 }
 
+.guest-tools {
+    margin-top: .15rem;
+    padding-top: .45rem;
+    border-top: 1px solid var(--line);
+}
+
+.guest-tools > summary {
+    cursor: pointer;
+    color: var(--muted);
+}
+
+.guest-tools > p {
+    margin: .4rem 0 .55rem;
+}
+
 .nav-badge {
     margin-left: auto;
     min-width: 1.35rem;

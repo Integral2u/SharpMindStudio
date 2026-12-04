@@ -40,6 +40,7 @@ public sealed class StudioChatService : IAsyncDisposable
     private readonly StudioWorkService _work;
     private readonly StudioDeviceAccess _device;
     private readonly ShareStore _shares;
+    private readonly GuestToolPolicyStore _guestTools;
     private readonly StudioPluginService _plugins;
     private readonly ThemeService _theme;
     private readonly StudioA2uiService _a2ui;
@@ -98,6 +99,7 @@ public sealed class StudioChatService : IAsyncDisposable
         StudioAgentRunner agentRunner,
         StudioDeviceAccess device,
         ShareStore shares,
+        GuestToolPolicyStore guestTools,
         StudioPluginService plugins,
         ThemeService theme,
         StudioA2uiService a2ui,
@@ -120,6 +122,7 @@ public sealed class StudioChatService : IAsyncDisposable
         _work = work;
         _device = device;
         _shares = shares;
+        _guestTools = guestTools;
         _plugins = plugins;
         _theme = theme;
         _a2ui = a2ui;
@@ -2233,10 +2236,19 @@ public sealed class StudioChatService : IAsyncDisposable
     /// are added by <see cref="StudioWorkService"/>, which owns the project's
     /// tool list.
     /// </summary>
-    private ToolPermissionProfile ToolProfile() => _inference.ToolProfile(
-        _document?.FamilyId,
-        _document?.ModelPath,
-        _document?.ToolPermissions);
+    private ToolPermissionProfile ToolProfile()
+    {
+        ToolPermissionProfile profile = _inference.ToolProfile(
+            _document?.FamilyId,
+            _document?.ModelPath,
+            _document?.ToolPermissions);
+
+        // A guest policy is a ceiling: the resolver takes the stricter of the owner's
+        // resolved value and the guest's entry. An empty set inherits everything.
+        return _device.IsGuest
+            ? profile with { Guest = _guestTools.For(_device.GuestAccountId) }
+            : profile;
+    }
 
     /// <summary>
     /// The safety gate for this turn. Only the system prompt and the user's own

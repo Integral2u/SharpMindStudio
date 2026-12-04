@@ -2,12 +2,14 @@
 @using SharpMind.Studio.Contracts.Instances
 @using SharpMind.Studio.Contracts.Invitations
 @using SharpMind.Studio.Core.Sharing
+@using SharpMind.Studio.Core.Work
 @using SharpMind.Studio.Services
 @implements IDisposable
 @inject RegistrySession Session
 @inject RegistryOptions Options
 @inject InstancePresenceService Presence
 @inject StudioWorkspaceService Workspace
+@inject InferenceSettingsService Inference
 @inject ShareService Shares
 @inject IJSRuntime JS
 
@@ -254,6 +256,19 @@
                                                     Guests can read and reply in shared chats. Editors can also start new Work chats.
                                                 </span>
 
+                                                <details class="guest-tools">
+                                                    <summary class="small faint">Tool policy &middot; default inherit</summary>
+                                                    <p class="small faint">
+                                                        Overrides are a ceiling, never a grant. A guest cannot get more than
+                                                        your own effective permission for the same tool in the same chat.
+                                                        Leave a tool on Inherit to follow your setting.
+                                                    </p>
+                                                    <ToolPermissionEditor Value="_guestTools"
+                                                                          ValueChanged="SaveGuestTools"
+                                                                          AllowInherit="true"
+                                                                          Effective="GuestToolEffective" />
+                                                </details>
+
                                                 @foreach (GuestProjectShare project in _guestMatrix)
                                                 {
                                                     <div class="guest-matrix-group">
@@ -382,6 +397,7 @@
 
     private IReadOnlyList<GuestProjectShare> _guestMatrix = [];
     private string? _expandedGuest;
+    private ToolPermissionSet _guestTools = new();
 
     protected override void OnInitialized()
     {
@@ -568,6 +584,7 @@
         }
 
         _expandedGuest = accountId;
+        _guestTools = Shares.GuestTools(accountId);
         LoadGuestMatrix();
     }
 
@@ -583,7 +600,11 @@
                 _guestError = $"Could not update {guest.Handle}.";
 
             await LoadGuestsAsync();
-            if (_expandedGuest == guest.AccountId) LoadGuestMatrix();
+            if (_expandedGuest == guest.AccountId)
+            {
+                _guestTools = Shares.GuestTools(guest.AccountId);
+                LoadGuestMatrix();
+            }
         }
         finally
         {
@@ -591,6 +612,18 @@
             StateHasChanged();
         }
     }
+
+    private void SaveGuestTools(ToolPermissionSet permissions)
+    {
+        if (string.IsNullOrWhiteSpace(_expandedGuest)) return;
+        Shares.SetGuestTools(_expandedGuest, permissions);
+        _guestTools = permissions;
+        StateHasChanged();
+    }
+
+    private ToolPermissionValue GuestToolEffective(string tool, string? group) =>
+        ToolPermissionResolver.Resolve(tool, group, system: Inference.SystemTools)
+            with { Source = "Owner system" };
 
     private void LoadGuestMatrix()
     {

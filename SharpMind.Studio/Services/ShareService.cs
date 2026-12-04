@@ -1,5 +1,6 @@
 using SharpMind.Studio.Contracts.Invitations;
 using SharpMind.Studio.Core.Sharing;
+using SharpMind.Studio.Core.Work;
 using SharpMind.Studio.Registry;
 
 namespace SharpMind.Studio.Services;
@@ -8,7 +9,10 @@ namespace SharpMind.Studio.Services;
 /// Owner-facing share operations plus the guest view of them. The instance owns the table;
 /// the registry only supplies the list of guests and their identity.
 /// </summary>
-public sealed class ShareService(ShareStore store, RegistrySession session)
+public sealed class ShareService(
+    ShareStore store,
+    GuestToolPolicyStore guestToolPolicies,
+    RegistrySession session)
 {
     /// <summary>Raised whenever a share is added, removed, or pruned.</summary>
     public event Action? Changed
@@ -43,9 +47,19 @@ public sealed class ShareService(ShareStore store, RegistrySession session)
         List<GuestSummary> active = [.. guests.Where(guest =>
             string.Equals(guest.State, "active", StringComparison.Ordinal))];
 
-        store.Prune(active.Select(guest => guest.AccountId).ToHashSet(StringComparer.Ordinal));
+        HashSet<string> activeIds = active.Select(guest => guest.AccountId).ToHashSet(StringComparer.Ordinal);
+        store.Prune(activeIds);
+        guestToolPolicies.Prune(activeIds);
         return active;
     }
+
+    /// <summary>A guest's tool ceiling; empty means inherit the owner's permissions.</summary>
+    public ToolPermissionSet GuestTools(string guestAccountId) =>
+        guestToolPolicies.For(guestAccountId);
+
+    /// <summary>Replace a guest's tool ceiling.</summary>
+    public void SetGuestTools(string guestAccountId, ToolPermissionSet permissions) =>
+        guestToolPolicies.Save(guestAccountId, permissions);
 
     /// <summary>Grant one guest access to one resource.</summary>
     public void Share(string kind, string id, GuestSummary guest) =>

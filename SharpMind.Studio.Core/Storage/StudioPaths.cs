@@ -38,6 +38,7 @@ public static class StudioPaths
     public static string WorkSkillsFile => Path.Combine(Projects, "work-skills.json");
     public static string WorkToolsFile => Path.Combine(Projects, "work-tools.json");
     public static string SharesFile => Path.Combine(Projects, "shares.json");
+    public static string GuestToolsFile => Path.Combine(Projects, "guest-tools.json");
     public static string OpenRouterFile => Path.Combine(Projects, "openrouter.json");
     public static string OpenRouterKeyFile => Path.Combine(Projects, "openrouter.key");
     public static string HuggingFaceFile => Path.Combine(Projects, "huggingface.json");
