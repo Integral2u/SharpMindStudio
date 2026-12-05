@@ -61,13 +61,13 @@ public sealed class InstancePresenceService : BackgroundService
         {
             try
             {
-                if (!_session.IsSignedIn)
+                if (!_session.IsSignedIn || _session.Account?.Id is not { Length: > 0 } accountId)
                 {
                     await Task.Delay(TimeSpan.FromSeconds(2), stoppingToken).ConfigureAwait(false);
                     continue;
                 }
 
-                await RunConnectedAsync(stoppingToken).ConfigureAwait(false);
+                await RunConnectedAsync(accountId, stoppingToken).ConfigureAwait(false);
                 backoff = TimeSpan.FromSeconds(3);
             }
             catch (OperationCanceledException)
@@ -96,9 +96,9 @@ public sealed class InstancePresenceService : BackgroundService
         }
     }
 
-    private async Task RunConnectedAsync(CancellationToken cancellationToken)
+    private async Task RunConnectedAsync(string accountId, CancellationToken cancellationToken)
     {
-        (string instanceId, byte[] privateKey) = await EnsureRegisteredAsync(cancellationToken).ConfigureAwait(false);
+        (string instanceId, byte[] privateKey) = await EnsureRegisteredAsync(accountId, cancellationToken).ConfigureAwait(false);
 
         using ECDsa key = ECDsa.Create();
         key.ImportPkcs8PrivateKey(privateKey, out _);
@@ -136,7 +136,7 @@ public sealed class InstancePresenceService : BackgroundService
         // timeout" would drop the connection every keep-alive interval.
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         Task keepAlive = KeepAliveAsync(socket, lifetime.Token);
-        Task signOutWatch = WatchSignOutAsync(socket, lifetime);
+        Task signOutWatch = WatchSignOutAsync(socket, accountId, lifetime);
 
         try
         {
@@ -160,7 +160,7 @@ public sealed class InstancePresenceService : BackgroundService
         }
     }
 
-    private async Task WatchSignOutAsync(WebSocket socket, CancellationTokenSource lifetime)
+    private async Task WatchSignOutAsync(WebSocket socket, string accountId, CancellationTokenSource lifetime)
     {
         try
         {
@@ -168,7 +168,7 @@ public sealed class InstancePresenceService : BackgroundService
             {
                 await Task.Delay(TimeSpan.FromSeconds(2), lifetime.Token).ConfigureAwait(false);
 
-                if (_session.IsSignedIn)
+                if (string.Equals(_session.Account?.Id, accountId, StringComparison.Ordinal))
                     continue;
 
                 if (socket.State == WebSocketState.Open)
@@ -177,7 +177,7 @@ public sealed class InstancePresenceService : BackgroundService
                     {
                         await socket.CloseOutputAsync(
                             WebSocketCloseStatus.NormalClosure,
-                            "signed out",
+                            "signed out or account changed",
                             CancellationToken.None).ConfigureAwait(false);
                     }
                     catch (Exception)
@@ -232,12 +232,24 @@ public sealed class InstancePresenceService : BackgroundService
         }
     }
 
-    private async Task<(string InstanceId, byte[] PrivateKey)> EnsureRegisteredAsync(CancellationToken cancellationToken)
+    private async Task<(string InstanceId, byte[] PrivateKey)> EnsureRegisteredAsync(
+        string accountId,
+        CancellationToken cancellationToken)
     {
-        if (_keys.Load() is { } saved)
+        if (_keys.Load(accountId) is { } saved)
         {
             InstanceId = saved.InstanceId;
             return saved;
+        }
+
+        // The pre-multi-account key belongs to one account. Adopt it only for the account
+        // whose instance list contains it, so signing in as someone else never steals it.
+        if (_keys.LoadLegacy() is { } legacy &&
+            await OwnsInstanceAsync(legacy.InstanceId, cancellationToken).ConfigureAwait(false))
+        {
+            _keys.Save(accountId, legacy.InstanceId, legacy.PrivateKey);
+            InstanceId = legacy.InstanceId;
+            return legacy;
         }
 
         using ECDsa key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
@@ -251,10 +263,23 @@ public sealed class InstancePresenceService : BackgroundService
         if (registered is null)
             throw new InvalidOperationException("Instance registration failed. Check the account plan and sign in again.");
 
-        _keys.Save(registered.Id, privateKey);
+        _keys.Save(accountId, registered.Id, privateKey);
         InstanceId = registered.Id;
 
         return (registered.Id, privateKey);
+    }
+
+    private async Task<bool> OwnsInstanceAsync(string instanceId, CancellationToken cancellationToken)
+    {
+        InstancesResponse? response = await _client
+            .GetInstancesAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        if (response is null)
+            throw new InvalidOperationException("Could not check which account owns the existing instance key.");
+
+        return response.Instances.Any(instance =>
+            string.Equals(instance.Id, instanceId, StringComparison.Ordinal));
     }
 
     private Uri PresenceUri()

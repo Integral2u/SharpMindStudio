@@ -68,7 +68,12 @@ public sealed class InstanceTunnelService : BackgroundService
 
         while (!stoppingToken.IsCancellationRequested)
         {
-            if (!_session.IsSignedIn || !_gateway.LanAllowed || _keys.Load() is not { } identity)
+            string? accountId = _session.Account?.Id;
+
+            if (!_session.IsSignedIn ||
+                !_gateway.LanAllowed ||
+                accountId is not { Length: > 0 } ||
+                _keys.Load(accountId) is not { } identity)
             {
                 await DelayAsync(TimeSpan.FromSeconds(2), stoppingToken).ConfigureAwait(false);
                 continue;
@@ -76,7 +81,7 @@ public sealed class InstanceTunnelService : BackgroundService
 
             try
             {
-                await RunAsync(identity, stoppingToken).ConfigureAwait(false);
+                await RunAsync(accountId, identity, stoppingToken).ConfigureAwait(false);
                 backoff = TimeSpan.FromSeconds(2);
             }
             catch (OperationCanceledException)
@@ -98,7 +103,10 @@ public sealed class InstanceTunnelService : BackgroundService
         }
     }
 
-    private async Task RunAsync((string InstanceId, byte[] PrivateKey) identity, CancellationToken cancellationToken)
+    private async Task RunAsync(
+        string accountId,
+        (string InstanceId, byte[] PrivateKey) identity,
+        CancellationToken cancellationToken)
     {
         using var socket = new ClientWebSocket();
         socket.Options.KeepAliveInterval = TimeSpan.FromSeconds(20);
@@ -138,7 +146,7 @@ public sealed class InstanceTunnelService : BackgroundService
         _logger.LogInformation("Instance tunnel open for {InstanceId}", identity.InstanceId);
 
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        Task watchdog = WatchAccessAsync(socket, lifetime);
+        Task watchdog = WatchAccessAsync(socket, accountId, lifetime);
 
         try
         {
@@ -178,7 +186,7 @@ public sealed class InstanceTunnelService : BackgroundService
     /// Access is a live decision: signing out or turning phone access off closes the route
     /// instead of leaving the vanity host reachable on a socket that never noticed.
     /// </summary>
-    private async Task WatchAccessAsync(WebSocket socket, CancellationTokenSource lifetime)
+    private async Task WatchAccessAsync(WebSocket socket, string accountId, CancellationTokenSource lifetime)
     {
         try
         {
@@ -186,8 +194,11 @@ public sealed class InstanceTunnelService : BackgroundService
             {
                 await Task.Delay(TimeSpan.FromSeconds(2), lifetime.Token).ConfigureAwait(false);
 
-                if (_session.IsSignedIn && _gateway.LanAllowed)
+                if (_gateway.LanAllowed &&
+                    string.Equals(_session.Account?.Id, accountId, StringComparison.Ordinal))
+                {
                     continue;
+                }
 
                 if (socket.State == WebSocketState.Open)
                 {
@@ -195,7 +206,7 @@ public sealed class InstanceTunnelService : BackgroundService
                     {
                         await socket.CloseOutputAsync(
                             WebSocketCloseStatus.NormalClosure,
-                            "access disabled",
+                            "access disabled or account changed",
                             CancellationToken.None).ConfigureAwait(false);
                     }
                     catch (Exception)
