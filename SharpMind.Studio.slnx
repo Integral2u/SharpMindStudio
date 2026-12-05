@@ -1,9 +1,13 @@
 <Solution>
-  <!-- main builds the published SharpMind packages, so this solution is
-       self-contained and a clean clone needs no engine checkout. To develop
-       against a local engine tree, pass -p:SharpMindSource=project with a
-       sibling SharpMind clone; the release/1.1.3 branch includes the engine
-       projects in the solution for that. -->
+  <!-- The release/1.1.4 branch builds the sibling SharpMind tree, so the
+       engine projects are included here for IDE visibility and solution
+       builds. main builds the published SharpMind packages instead. -->
+  <Project Path="../SharpMind/SharpMind.Core/SharpMind.Core.csproj" />
+  <Project Path="../SharpMind/SharpMind.Data/SharpMind.Data.csproj" />
+  <Project Path="../SharpMind/SharpMind.Inference/SharpMind.Inference.csproj" />
+  <Project Path="../SharpMind/SharpMind.Model/SharpMind.Model.csproj" />
+  <Project Path="../SharpMind/SharpMind.Tokenization/SharpMind.Tokenization.csproj" />
+  <Project Path="../SharpMind/SharpMind.Training/SharpMind.Training.csproj" />
   <Project Path="SharpMind.Studio.Cli/SharpMind.Studio.Cli.csproj" />
   <Project Path="SharpMind.Studio.ComputeHost/SharpMind.Studio.ComputeHost.csproj" />
   <Project Path="SharpMind.Studio.Contracts/SharpMind.Studio.Contracts.csproj" />

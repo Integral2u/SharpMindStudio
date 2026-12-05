@@ -45,22 +45,20 @@ dotnet test  SharpMind.Studio.slnx -c Debug
 dotnet run --project SharpMind.Studio
 ```
 
-In Visual Studio, open **`SharpMind.Studio.slnx`**. `main` builds against the
-published SharpMind 1.1.3 packages, so a clean clone needs no engine checkout.
+In Visual Studio, open **`SharpMind.Studio.slnx`**. This is the `release/1.1.4`
+branch, so it builds the sibling SharpMind projects: check that repository out
+on its `release/1.1.4` branch first.
 
 ```powershell
 dotnet build SharpMind.Studio.slnx -c Debug
 ```
 
-To develop against a local engine tree instead, check it out beside this
-repository and pass the switch:
+`SharpMindSource` defaults to `project` here. To check this branch against the
+published packages instead:
 
 ```powershell
-dotnet build SharpMind.Studio.slnx -c Debug -p:SharpMindSource=project
+dotnet build SharpMind.Studio.slnx -c Debug -p:SharpMindSource=package
 ```
-
-The `release/x.y.z` branches default to the local engine tree and bump the
-version, because engine changes and Studio changes are exercised together there.
 
 Open <http://127.0.0.1:5117>. Add a `.smm` or GGUF model in **Training → Models**,
 or connect a remote provider or a SharpMind Compute host.

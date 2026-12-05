@@ -30,7 +30,7 @@ Studio sits on the SharpMind libraries, so during a cycle the two move together:
 | Branch | Purpose |
 | --- | --- |
 | `main` | Released line. Release merges and urgent fixes only. |
-| `release/x.y.z` | Integration branch for the current cycle (for example `release/1.1.3`). |
+| `release/x.y.z` | Integration branch for the current cycle (for example `release/1.1.4`). |
 | `feat/<topic>` | Feature work, branched from the current `release/x.y.z`. |
 | `fix/<topic>` | Bug fix for the current cycle, branched from `release/x.y.z`. |
 | `docs/<topic>` | Documentation-only work, branched from the current `release/x.y.z`. |
