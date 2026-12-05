@@ -266,6 +266,19 @@ public sealed class StudioWorkService : IDisposable
         Notify();
     }
 
+    /// <summary>
+    /// A fresh date and time for this turn. Prompt text is cheaper and more
+    /// reliable than a tool call, while <c>GetCurrentDateTime</c> remains for an
+    /// exact time later in a long conversation.
+    /// </summary>
+    private static string CurrentDateTimePrompt()
+    {
+        DateTimeOffset now = DateTimeOffset.Now;
+        return $"Current local date and time: {now:yyyy-MM-dd HH:mm zzz} "
+            + $"({TimeZoneInfo.Local.Id}); UTC {now.UtcDateTime:yyyy-MM-dd HH:mm}Z. "
+            + "Call GetCurrentDateTime if you need the exact time later in the conversation.";
+    }
+
     private SshAgentTools? CreateSshTools() =>
         _ssh is null ? null : new SshAgentTools(SshProfiles, ResolveSshProfile, _ssh);
 
@@ -408,6 +421,9 @@ public sealed class StudioWorkService : IDisposable
                     IsCommandAllowedThisSession)));
             }
         }
+        // Both Chat and Work get the clock; the turn prompt already carries the
+        // date, so the tool is only for an exact time later in the conversation.
+        builder.WithTools(new SystemClockTools());
         if (work)
         {
             builder.WithCustomRule(
@@ -456,6 +472,7 @@ public sealed class StudioWorkService : IDisposable
 
         // The delegation rules belong in the prompt, not only in the tool schema:
         // the model needs to know when to hand off and what the specialist sees.
+        builder.WithAdditionalSystemPrompt(CurrentDateTimePrompt());
         builder.WithAdditionalSystemPrompt(AgentPromptText.Parent(agents));
 
         if (_a2ui?.Enabled == true)
@@ -905,6 +922,7 @@ public sealed class StudioWorkService : IDisposable
         var toolObjects = new List<object>(wrapperTools)
         {
             new WorkFileTools(_workspace.Project.Root, AllowedRoots(), Permission),
+            new SystemClockTools(),
             new WorkWebTools(Permission),
             new WorkProcessTools(
                 _workspace.Project.Root,
@@ -942,6 +960,7 @@ public sealed class StudioWorkService : IDisposable
             ? $"You are {agent.Name}. {agent.Description}".Trim()
             : agent.Rules.Trim();
         builder.WithCustomRule(rules);
+        builder.WithAdditionalSystemPrompt(CurrentDateTimePrompt());
         if (commandPolicy is { IsEmpty: false })
         {
             string wrapperHint = availableWrappers.Count > 0

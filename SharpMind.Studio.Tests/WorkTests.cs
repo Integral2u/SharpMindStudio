@@ -63,12 +63,23 @@ public sealed class WorkFileToolsTests
     public void UiTools_RegisterChoiceAndUtilityToolsAndRespectDisabledTools()
     {
         var tools = new WorkUiTools((_, _, _) => Task.FromResult("ok"));
-        var builder = new AgentBuilder("Work") { DisabledTools = ["Echo"] }.WithTools(tools);
+        var builder = new AgentBuilder("Work") { DisabledTools = ["Echo"] }
+            .WithTools(tools)
+            .WithTools(new SystemClockTools());
 
         Assert.Contains("UIShowOptionSelection", builder.RegisteredToolNames);
         Assert.Contains("UIGetFreeMemory", builder.RegisteredToolNames);
         Assert.Contains("GetCurrentDateTime", builder.RegisteredToolNames);
         Assert.DoesNotContain("Echo", builder.RegisteredToolNames);
+    }
+
+    [Fact]
+    public void ClockTool_ReturnsLocalAndUtc()
+    {
+        string value = SystemClockTools.GetCurrentDateTime();
+
+        Assert.Contains("Local:", value);
+        Assert.Contains("UTC:", value);
     }
     [Fact]
     public async Task UiChoiceTool_DispatchesThroughTheAgent()

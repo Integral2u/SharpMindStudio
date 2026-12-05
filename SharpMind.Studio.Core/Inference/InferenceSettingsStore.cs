@@ -142,22 +142,38 @@ public sealed class InferenceSettingsStore
             lock (_gate)
             {
                 ToolPermissionSet set = _document.SystemTools ?? new ToolPermissionSet();
+                var tools = new Dictionary<string, WorkToolPermission>(
+                    set.Tools, StringComparer.OrdinalIgnoreCase);
+                var groups = new Dictionary<string, WorkToolPermission>(
+                    set.Groups, StringComparer.OrdinalIgnoreCase);
+                bool changed = false;
 
                 // The SSH tools are opt-in. Seed the group as Off until the user
                 // chooses Ask or Always in Settings > System > Tools. An explicit
                 // tool or group value is left untouched.
-                bool mentioned = set.TryGroup(SshAgentTools.Group, out _)
+                bool sshMentioned = set.TryGroup(SshAgentTools.Group, out _)
                     || set.TryTool("ssh_run", out _)
                     || set.TryTool("ssh_probe", out _)
                     || set.TryTool("ssh_profiles", out _);
-                if (mentioned) return set;
-
-                var groups = new Dictionary<string, WorkToolPermission>(
-                    set.Groups, StringComparer.OrdinalIgnoreCase)
+                if (!sshMentioned)
                 {
-                    [SshAgentTools.Group] = WorkToolPermission.Off,
-                };
-                return set with { Groups = groups };
+                    groups[SshAgentTools.Group] = WorkToolPermission.Off;
+                    changed = true;
+                }
+
+                // The clock is read-only and the turn prompt carries the date;
+                // allow the fallback tool without a permission prompt.
+                bool clockMentioned = set.TryTool("GetCurrentDateTime", out _)
+                    || set.TryGroup("System", out _);
+                if (!clockMentioned)
+                {
+                    tools["GetCurrentDateTime"] = WorkToolPermission.Always;
+                    changed = true;
+                }
+
+                return changed
+                    ? set with { Tools = tools, Groups = groups }
+                    : set;
             }
         }
     }

@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+_Planned for 1.1.4._
+
+### Added
+
+- **The assistant knows the date and time.** Every Chat and Work turn now carries
+  the current local date, time and time zone, plus UTC, in the system prompt.
+  `GetCurrentDateTime` is available in Chat as well as Work for an exact time
+  later in a long conversation, and is allowed by default because it is
+  read-only.
+
 ## [1.1.3.0] - 2026-12-05
 
 ### Added

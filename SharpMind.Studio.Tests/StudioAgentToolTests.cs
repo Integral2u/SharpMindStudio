@@ -98,6 +98,15 @@ public sealed class StudioAgentToolTests : IDisposable
         Assert.Contains("agent answer", spawned.ToJsonString());
     }
 
+    [Fact]
+    public void ChatAgentGetsTheClockTool()
+    {
+        IAgentBuilder? agent = _work.CreateAgent("chat");
+
+        Assert.NotNull(agent);
+        Assert.Contains("GetCurrentDateTime", agent.RegisteredToolNames);
+    }
+
     public void Dispose()
     {
         _agents.Dispose();

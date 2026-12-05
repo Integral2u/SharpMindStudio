@@ -208,6 +208,9 @@ public sealed class ToolPermissionTests
             Assert.Equal(
                 WorkToolPermission.Off,
                 store.SystemToolPermissions.Groups[SshAgentTools.Group]);
+            Assert.Equal(
+                WorkToolPermission.Always,
+                store.SystemToolPermissions.Tools["GetCurrentDateTime"]);
 
             store.SetSystemTools(new ToolPermissionSet
             {
