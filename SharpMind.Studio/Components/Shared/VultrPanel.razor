@@ -25,13 +25,17 @@
             <label class="field-label" for="vultr-key-@ProviderId">API key</label>
             <input id="vultr-key-@ProviderId" class="input" type="password"
                    @bind="_apiKey" @bind:event="oninput" autocomplete="off"
+                   disabled="@(!string.IsNullOrWhiteSpace(_apiKeySecret))"
                    placeholder="@(HasSavedKey ? "saved; leave blank to keep" : "Vultr personal access token")" />
+            <SecretSelect Value="@_apiKeySecret" ValueChanged="OnApiKeySecretChanged"
+                          EmptyLabel="Type a key"
+                          Title="Use a named Vultr key from Settings > Vault." />
             <span class="small faint">Stored encrypted. Only account-level Vultr keys can create instances.</span>
         </div>
         <div class="field">
             <label class="field-label" for="vultr-region-@ProviderId">Region</label>
             <select id="vultr-region-@ProviderId" class="input"
-                    @bind="_region" @bind:after="OnRegionChanged">
+                    value="@_region" @onchange="OnRegionChanged">
                 @foreach (VultrRegion region in _regions)
                 {
                     <option value="@region.Id">@region.Display</option>
@@ -53,12 +57,14 @@
         </div>
         <div class="field">
             <label class="field-label" for="vultr-plan-search-@ProviderId">Find a plan</label>
-            <input id="vultr-plan-search-@ProviderId" class="input" @bind="_planSearch"
-                   @bind:event="oninput" placeholder="vcg, a40, 48" />
+            <input id="vultr-plan-search-@ProviderId" class="input"
+                   value="@_planSearch" @oninput="OnPlanSearchChanged"
+                   placeholder="vcg, a40, 48" />
         </div>
         <div class="field">
             <label class="field-label" for="vultr-plan-@ProviderId">Plan</label>
-            <select id="vultr-plan-@ProviderId" class="input" @bind="_planId">
+            <select id="vultr-plan-@ProviderId" class="input"
+                    value="@_planId" @onchange="OnPlanChanged">
                 @foreach (VultrPlan plan in VisiblePlans)
                 {
                     <option value="@plan.Id">@PlanLabel(plan)</option>
@@ -77,7 +83,8 @@
         </div>
         <div class="field">
             <label class="field-label" for="vultr-os-@ProviderId">Operating system</label>
-            <select id="vultr-os-@ProviderId" class="input" @bind="_osId">
+            <select id="vultr-os-@ProviderId" class="input"
+                    value="@_osId" @onchange="OnOsChanged">
                 @foreach (VultrOs system in _systems)
                 {
                     <option value="@system.Id">@system.Name (@system.Arch)</option>
@@ -86,7 +93,8 @@
         </div>
         <div class="field">
             <label class="field-label" for="vultr-ssh-@ProviderId">Vultr SSH key</label>
-            <select id="vultr-ssh-@ProviderId" class="input" @bind="_sshKeyId">
+            <select id="vultr-ssh-@ProviderId" class="input"
+                    value="@_sshKeyId" @onchange="OnSshKeyChanged">
                 @foreach (VultrSshKey key in _keys)
                 {
                     <option value="@key.Id">@key.Name</option>
@@ -120,7 +128,7 @@
 
     <div class="row">
         <button type="button" class="button primary" @onclick="DeployAsync"
-                disabled="@(_busy || !CanDeploy)">
+                disabled="@(_busy || !CanDeploy || HasLiveInstance)">
             Deploy instance
         </button>
         <button type="button" class="button" @onclick="RefreshAsync"
@@ -132,6 +140,14 @@
             Destroy instance
         </button>
     </div>
+
+    @if (HasLiveInstance)
+    {
+        <div class="small" style="color: var(--warn);">
+            This host already tracks instance <span class="mono">@Provider?.VultrInstanceId</span>
+            (@Provider?.VultrInstanceStatus). Destroy it first, or duplicate this host to run another.
+        </div>
+    }
 
     @if (_status is { Length: > 0 })
     {
@@ -155,6 +171,7 @@
     [Parameter] public string? Purpose { get; set; }
 
     private string _apiKey = "";
+    private string? _apiKeySecret;
     private string _region = "";
     private string _planId = "";
     private int _idleMinutes = ComputeIdleTracker.DefaultTimeoutMinutes;
@@ -174,6 +191,10 @@
     private ComputeProviderSettings? Provider => Compute.Find(ProviderId);
     private bool HasSavedKey => Vultr.HasApiKey(ProviderId);
     private bool HasInstance => !string.IsNullOrWhiteSpace(Provider?.VultrInstanceId);
+    private bool HasLiveInstance =>
+        HasInstance
+        && !string.Equals(Provider?.VultrInstanceStatus, "destroyed", StringComparison.OrdinalIgnoreCase)
+        && !string.Equals(Provider?.VultrInstanceStatus, "deleted", StringComparison.OrdinalIgnoreCase);
     private string StatusLabel => Provider?.VultrInstanceStatus ?? "no instance";
 
     private string _planSearch = "";
@@ -187,14 +208,9 @@
     {
         get
         {
-            string query = _planSearch.Trim();
             return _plans.Where(plan =>
                 InRegion(plan)
-                && (plan.Id == _planId
-                    || query.Length == 0
-                    || plan.Id.Contains(query, StringComparison.OrdinalIgnoreCase)
-                    || plan.Type.Contains(query, StringComparison.OrdinalIgnoreCase)
-                    || (plan.GpuType ?? "").Contains(query, StringComparison.OrdinalIgnoreCase)));
+                && (plan.Id == _planId || MatchesQuery(plan)));
         }
     }
 
@@ -219,7 +235,7 @@
             VultrPlan? plan = SelectedPlan;
             return plan is null
                 ? "No plan selected."
-                : $"${plan.HourlyCost:0.000}/hour · ${plan.MonthlyCost:0.00}/month · "
+                : $"Selected {plan.Id} · ${plan.HourlyCost:0.000}/hour · ${plan.MonthlyCost:0.00}/month · "
                   + $"{plan.VcpuCount} vCPU, {plan.RamMb / 1024.0:0.#} GB RAM"
                   + (plan.GpuVramGb > 0 ? $", {plan.GpuVramGb} GB VRAM" : "");
         }
@@ -233,9 +249,30 @@
         _loaded = true;
         _region = provider.VultrRegion ?? "";
         _planId = provider.VultrPlanId ?? "";
+        _apiKeySecret = provider.VultrApiKeySecret;
         _idleMinutes = provider.IdleTeardownMinutes;
         _osId = provider.VultrOsId ?? 0;
         _sshKeyId = provider.VultrSshKeyId ?? "";
+    }
+
+    private void OnApiKeySecretChanged(string? name)
+    {
+        _apiKeySecret = name;
+        if (!string.IsNullOrWhiteSpace(name))
+        {
+            Compute.SetVultrApiKeySecret(ProviderId, name);
+            _apiKey = "";
+            _error = null;
+            _status = $"Using Vault secret {name}. Press Load plans.";
+            return;
+        }
+
+        if (Provider?.VultrApiKeySecret is not null)
+        {
+            Compute.SetVultrApiKeySecret(ProviderId, null);
+            _status = "Vault reference removed. Type a key or choose a secret.";
+            _error = null;
+        }
     }
 
     private void OnIdleChanged(ChangeEventArgs args)
@@ -319,10 +356,68 @@
         }
     }
 
-    private void OnRegionChanged()
+    private bool MatchesQuery(VultrPlan plan)
     {
-        if (!VisiblePlans.Any(plan => plan.Id == _planId))
-            _planId = DefaultPlanId();
+        string query = _planSearch.Trim();
+        return query.Length == 0
+            || plan.Id.Contains(query, StringComparison.OrdinalIgnoreCase)
+            || plan.Type.Contains(query, StringComparison.OrdinalIgnoreCase)
+            || (plan.GpuType ?? "").Contains(query, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private void OnPlanSearchChanged(ChangeEventArgs args)
+    {
+        _planSearch = args.Value?.ToString() ?? "";
+        if (_planSearch.Trim().Length == 0)
+            return;
+
+        VultrPlan? current = _plans.FirstOrDefault(plan => plan.Id == _planId);
+        if (current is not null && MatchesQuery(current))
+            return;
+
+        VultrPlan? first = _plans
+            .Where(plan => InRegion(plan) && MatchesQuery(plan))
+            .OrderByDescending(plan => plan.IsGpu)
+            .ThenBy(plan => plan.HourlyCost)
+            .FirstOrDefault();
+        if (first is not null)
+        {
+            _planId = first.Id;
+            _error = null;
+        }
+    }
+
+    private void OnPlanChanged(ChangeEventArgs args)
+    {
+        _planId = args.Value?.ToString() ?? "";
+        _error = null;
+    }
+
+    private void OnOsChanged(ChangeEventArgs args)
+    {
+        if (int.TryParse(args.Value?.ToString(), out int id))
+            _osId = id;
+    }
+
+    private void OnSshKeyChanged(ChangeEventArgs args)
+    {
+        _sshKeyId = args.Value?.ToString() ?? "";
+    }
+
+    private void OnRegionChanged(ChangeEventArgs args)
+    {
+        _region = args.Value?.ToString() ?? "";
+        if (VisiblePlans.Any(plan => plan.Id == _planId))
+            return;
+
+        // Preserve a GPU choice when the new region offers a GPU plan instead of
+        // silently reverting to the cheapest CPU plan.
+        bool wasGpu = _plans.FirstOrDefault(plan => plan.Id == _planId)?.IsGpu == true;
+        _planId = wasGpu && VisiblePlans.Any(plan => plan.IsGpu)
+            ? VisiblePlans.Where(plan => plan.IsGpu)
+                .OrderBy(plan => plan.HourlyCost)
+                .FirstOrDefault()?.Id ?? DefaultPlanId()
+            : DefaultPlanId();
     }
 
     private string DefaultPlanId()
@@ -362,6 +457,7 @@
         _error = null;
         _status = "Creating the Vultr instance...";
         _lines.Clear();
+        _lines.Add($"Requesting plan {plan.Id} in {_region} (GPU={plan.IsGpu})...");
         Activity.BeginOperation(ProviderId);
         try
         {
@@ -373,7 +469,7 @@
                 plan.HourlyCost,
                 Compute.SshImage(ProviderId),
                 provider.SshContainerName ?? "sharpmind",
-                provider.UseGpu);
+                plan.IsGpu);
 
             var progress = new Progress<SshProgress>(update =>
             {

@@ -30,18 +30,25 @@ public static class StudioPaths
     public static string ChatSessions => Path.Combine(Root, "Chat Sessions");
     public static string Projects => Path.Combine(Root, "Studio");
     public static string Workspaces => Path.Combine(Root, "Workspaces");
+    public static string WorkspaceArchives => Path.Combine(Root, "Workspace Archives");
     public static string Skills => Path.Combine(Root, "Skills");
     public static string WorkspaceFile => Path.Combine(Projects, "workspace.json");
     public static string SettingsFile => Path.Combine(Projects, "settings.json");
     public static string InferenceFile => Path.Combine(Projects, "inference.json");
     public static string WorkSkillsFile => Path.Combine(Projects, "work-skills.json");
     public static string WorkToolsFile => Path.Combine(Projects, "work-tools.json");
+    public static string SharesFile => Path.Combine(Projects, "shares.json");
+    public static string GuestToolsFile => Path.Combine(Projects, "guest-tools.json");
     public static string OpenRouterFile => Path.Combine(Projects, "openrouter.json");
     public static string OpenRouterKeyFile => Path.Combine(Projects, "openrouter.key");
     public static string HuggingFaceFile => Path.Combine(Projects, "huggingface.json");
     public static string HuggingFaceKeyFile => Path.Combine(Projects, "huggingface.key");
     public static string ComputeFile => Path.Combine(Projects, "compute.json");
     public static string ComputeKeyFile => Path.Combine(Projects, "compute.key");
+    public static string VaultFile => Path.Combine(Projects, "vault.json");
+    public static string VaultKeyFile => Path.Combine(Projects, "vault.key");
+    public static string McpOAuthFile => Path.Combine(Projects, "mcp-oauth.json");
+    public static string McpOAuthKeyFile => Path.Combine(Projects, "mcp-oauth.key");
     public static string Compute => Path.Combine(Root, "Compute");
     public static string Gateway => Path.Combine(Projects, "Gateway");
 
@@ -56,6 +63,7 @@ public static class StudioPaths
         Directory.CreateDirectory(Gateway);
         Directory.CreateDirectory(DataFactory);
         Directory.CreateDirectory(Workspaces);
+        Directory.CreateDirectory(WorkspaceArchives);
         Directory.CreateDirectory(Skills);
         Directory.CreateDirectory(Compute);
     }

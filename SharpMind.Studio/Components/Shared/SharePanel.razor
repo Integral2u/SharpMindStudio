@@ -1,0 +1,130 @@
+@using SharpMind.Studio.Core.Sharing
+@using SharpMind.Studio.Contracts.Invitations
+@using SharpMind.Studio.Registry
+@using SharpMind.Studio.Services
+@inject ShareService Shares
+@inject RegistrySession Session
+@inject StudioDeviceAccess DeviceAccess
+
+@if (DeviceAccess.IsGuest)
+{
+    <div class="share-backdrop" @onclick="Close"></div>
+
+    <aside class="share-drawer" role="dialog" aria-label="Sharing">
+        <div class="share-head">
+            <div>
+                <div class="eyebrow">Share</div>
+                <h2>Not available</h2>
+            </div>
+            <button type="button" class="button" @onclick="Close">Done</button>
+        </div>
+        <p class="small faint">Sharing is managed by the owner of this instance.</p>
+    </aside>
+}
+else
+{
+    <div class="share-backdrop" @onclick="Close"></div>
+
+    <aside class="share-drawer" role="dialog" aria-label="Share this item">
+        <div class="share-head">
+            <div>
+                <div class="eyebrow">Share</div>
+                <h2>@Title</h2>
+            </div>
+            <button type="button" class="button" @onclick="Close">Done</button>
+        </div>
+
+        @if (Kind == ShareKinds.WorkProject)
+        {
+            <div class="share-warning">
+                Sharing this project includes <strong>every chat in it</strong>, including chats
+                created later. Guests will see them as they appear.
+            </div>
+        }
+
+        @if (!Session.IsSignedIn)
+        {
+            <p class="small faint">Sign in in Settings → Account to invite guests.</p>
+        }
+        else if (_guests is null)
+        {
+            <p class="small faint">Loading guests…</p>
+        }
+        else if (_guests.Count == 0)
+        {
+            <p class="small faint">
+                No guests yet. Invite one in Settings → Account → Guests.
+            </p>
+        }
+        else
+        {
+            <p class="small faint">
+                Guests always see only what is ticked here. Unticking removes access immediately.
+            </p>
+
+            <div class="stack" style="gap:.2rem;">
+                @foreach (GuestSummary guest in _guests)
+                {
+                    <label class="share-guest">
+                        <input type="checkbox" checked="@_shared.Contains(guest.AccountId)"
+                               @onchange="() => Toggle(guest)" />
+                        <span class="share-guest-name">@guest.Handle</span>
+                        <span class="small faint">
+                            @(guest.Role == "editor" ? "reply + Work chats" : "reply only")
+                        </span>
+                        @if (guest.Online)
+                        {
+                            <span class="share-online" title="Active now"></span>
+                        }
+                    </label>
+                }
+            </div>
+        }
+    </aside>
+}
+
+@code {
+    [Parameter] public string Kind { get; set; } = ShareKinds.Chat;
+    [Parameter] public string ResourceId { get; set; } = "";
+    [Parameter] public string Title { get; set; } = "";
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private List<GuestSummary>? _guests;
+    private readonly HashSet<string> _shared = new(StringComparer.Ordinal);
+    private string _loadedKey = "";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        string key = $"{Kind}|{ResourceId}";
+        if (string.Equals(key, _loadedKey, StringComparison.Ordinal)) return;
+        _loadedKey = key;
+
+        _shared.Clear();
+        foreach (ShareEntry entry in Shares.ForResource(Kind, ResourceId))
+            _shared.Add(entry.GuestAccountId);
+
+        if (DeviceAccess.IsGuest) return;
+
+        try
+        {
+            _guests = await Shares.GetOwnerGuestsAsync();
+        }
+        catch
+        {
+            _guests = [];
+        }
+    }
+
+    private void Toggle(GuestSummary guest)
+    {
+        if (_shared.Remove(guest.AccountId))
+            Shares.Unshare(Kind, ResourceId, guest.AccountId);
+        else
+        {
+            _shared.Add(guest.AccountId);
+            Shares.Share(Kind, ResourceId, guest);
+        }
+    }
+
+    private Task Close() => OnClose.InvokeAsync();
+}

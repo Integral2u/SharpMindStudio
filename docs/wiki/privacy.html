@@ -9,6 +9,8 @@
 </head>
 <body>
 <div class="top-links">
+    <a class="account" href="https://app.integral2u.com/account">Sign in</a>
+    <a class="account" href="https://app.integral2u.com/register">Sign up</a>
     <a href="https://github.com/Integral2u/SharpMind" target="_blank" rel="noopener">Powered by SharpMind</a>
     <a class="sponsor" href="https://github.com/sponsors/Integral2u" target="_blank" rel="noopener">&#9829; Sponsor</a>
 </div>
@@ -20,11 +22,13 @@
     <nav class="nav">
         <a href="../index.html"><span class="nav-index">01</span> Home</a>
         <a class="active" href="index.html"><span class="nav-index">02</span> Wiki</a>
+        <a href="pricing.html">Pricing</a>
         <span class="nav-group">Set up</span>
         <a href="providers.html">Providers</a>
         <a href="local-docker.html">Local Docker</a>
         <a href="runpod.html">Runpod</a>
         <a href="vultr.html">Vultr + SSH</a>
+        <a href="akamai.html">Akamai Cloud</a>
         <span class="nav-group">Use</span>
         <a href="training.html">Training</a>
         <a href="inference.html">Models &amp; chat</a>
@@ -38,7 +42,7 @@
         <a href="privacy.html">Privacy</a>
     </nav>
     <div class="sidebar-foot">
-        <span class="pill"><span class="dot"></span> 1.1.2</span>
+        <span class="pill"><span class="dot"></span> 1.1.3</span>
         <span>Local-first.<br />GPU when you need it.</span>
         <a class="github-link" href="https://github.com/Integral2u/SharpMindStudio">github.com/Integral2u/SharpMindStudio</a>
     </div>
@@ -52,6 +56,8 @@
             <a href="#local">What stays on your machine</a>
             <a href="#leaves">What leaves your machine</a>
             <a href="#keys">Keys and secrets</a>
+            <a href="#accounts">Accounts, relay and guests</a>
+            <a href="#deletion">Deleting your account</a>
             <a href="#pairing">Pairing and your network</a>
             <a href="#tools">Tools, plugins and MCP</a>
             <a href="#store">Microsoft Store version</a>
@@ -64,14 +70,13 @@
             <span class="eyebrow">Legal · Privacy</span>
             <h1>Privacy policy</h1>
             <p class="lead">
-                SharpMind Studio is a desktop application. It runs on your machine, keeps your
-                models and work on your machine, and contacts a service only when you use a
-                feature that needs one. There is no SharpMind account, no telemetry and no
-                analytics.
+                SharpMind Studio is local-first. It runs on your machine and keeps your models and
+                work on your machine. A SharpMind account is optional: it is needed only for remote
+                access, guests and paid instances. There is no telemetry and no analytics.
             </p>
             <div class="badge-row">
                 <span class="badge">no telemetry</span>
-                <span class="badge blue">no account</span>
+                <span class="badge blue">account optional</span>
                 <span class="badge">local by default</span>
                 <span class="badge gpu">you choose the remote calls</span>
             </div>
@@ -81,6 +86,7 @@
                 <li>Chats, projects, models, datasets, training output and settings are stored locally, under your Windows profile.</li>
                 <li>Prompts and attachments leave the machine only when you send them to a remote model provider that you configured.</li>
                 <li>API keys are stored encrypted and are sent only to the provider they belong to.</li>
+                <li>If you create an account, the account service stores your email, handle, password hash, plan, Stripe identifiers and guest invitations.</li>
                 <li>Studio does not phone home, report crashes, or measure usage.</li>
                 <li>Uninstalling does not delete your data; removing the data folder is your decision.</li>
             </ul>
@@ -132,6 +138,21 @@
                         <td>Your API token and the instance settings in your compute profile.</td>
                     </tr>
                     <tr>
+                        <td>app.integral2u.com account service</td>
+                        <td>You sign in, invite a guest, enroll an instance or use remote access</td>
+                        <td>Email, handle, password hash, plan, session and guest metadata, enrolled instance identity/presence.</td>
+                    </tr>
+                    <tr>
+                        <td>Stripe</td>
+                        <td>You upgrade, manage or cancel a paid plan</td>
+                        <td>Email, customer/subscription identifiers and payment status. Card details go directly to Stripe.</td>
+                    </tr>
+                    <tr>
+                        <td>Resend</td>
+                        <td>You request a verification, reset or invitation email</td>
+                        <td>The recipient address and the message contents.</td>
+                    </tr>
+                    <tr>
                         <td>Your own compute hosts</td>
                         <td>You deploy or run a job</td>
                         <td>SSH traffic, the container image pull, and the setup scripts run on that instance.</td>
@@ -168,12 +189,54 @@
                 <li>Pairing tokens are stored hashed, and PINs are salted and deliberately slow to guess.</li>
             </ul>
 
+            <h2 id="accounts">Accounts, relay and guests</h2>
+            <p>
+                Creating an account is optional. If you do, the account service at
+                <span class="mono">app.integral2u.com</span> stores:
+            </p>
+            <ul>
+                <li>your email, handle and password hash;</li>
+                <li>your plan, account status and Stripe customer/subscription identifiers and status;</li>
+                <li>the instances enrolled against the account and their presence/last-seen metadata;</li>
+                <li>guest credentials and invitations you create, including the guest's email, label, role, state and last-seen time;</li>
+                <li>short-lived sessions, email verification/reset tokens and billing webhook event records.</li>
+            </ul>
+            <p>
+                Payment card details are handled by Stripe; SharpMind does not receive or store them.
+                Email is delivered by Resend. The relay carries the browser traffic needed to reach
+                your running instance; it does not read prompts or files.
+            </p>
+            <p>
+                Guests you invite can see only what you explicitly share. Their activity and last-seen
+                time are visible to you. A guest can block further invitations or leave from the guest
+                menu or the web account page. Leaving removes their access to your studio; signing out
+                only ends that browser session.
+            </p>
+
+            <h2 id="deletion">Deleting your account</h2>
+            <p>
+                The web account page has <strong>Delete account</strong>. It requires your password.
+                Paid accounts must cancel the Stripe subscription first. The master
+                <span class="mono">integral2u</span> account cannot be deleted.
+            </p>
+            <p>
+                Deletion closes the account, revokes sessions, instance devices and guest grants,
+                anonymizes the account email and handle, deletes email tokens, redacts billing event
+                payloads, anonymizes invitations, and deletes legacy membership rows. The closed
+                account row is kept without personal identifiers so existing records remain
+                referentially valid.
+            </p>
+            <p>
+                To remove local data that never went to the account service, delete
+                <span class="mono">%USERPROFILE%\SharpMind</span> after closing Studio.
+            </p>
+
             <h2 id="pairing">Pairing and your network</h2>
             <ul class="checklist">
                 <li>Studio listens on <span class="mono">127.0.0.1:5117</span>; loopback peers are treated as you.</li>
                 <li>The LAN listener on <span class="mono">5118</span> refuses non-loopback browsers until you enable pairing and approve a device.</li>
                 <li>Paired devices get a narrower mobile scope, and can be revoked at any time.</li>
-                <li>In 1.1.2 pairing is LAN only. There is no relay and no SharpMind-operated server in the path.</li>
+                <li>Remote access uses the SharpMind relay and the owner's subdomain. The relay carries browser traffic for the enrolled instance; it does not inspect prompts or files.</li>
             </ul>
 
             <h2 id="tools">Tools, plugins and MCP</h2>
@@ -199,6 +262,7 @@
             <h2 id="choices">Your choices</h2>
             <ul>
                 <li><strong>Delete everything:</strong> close Studio and remove <span class="mono">%USERPROFILE%\SharpMind</span>. Models, chats, training runs and keys go with it.</li>
+                <li><strong>Delete your account:</strong> use the web account page. Paid plans must cancel Stripe first; guests can leave from the guest menu or web page.</li>
                 <li><strong>Remove one provider:</strong> delete its key in Settings → Providers. Its configuration entry can go too.</li>
                 <li><strong>Stop remote traffic:</strong> use a local model. Nothing leaves the machine.</li>
                 <li><strong>Revoke access:</strong> remove paired devices, or turn LAN pairing off.</li>
@@ -209,7 +273,7 @@
             <p>
                 Questions about this policy, or a data-handling concern, go to
                 <a href="https://github.com/Integral2u/SharpMindStudio/issues" target="_blank" rel="noopener">github.com/Integral2u/SharpMindStudio/issues</a>.
-                This page describes SharpMind Studio 1.1.2; if a later version changes what leaves
+                This page describes SharpMind Studio 1.1.3; if a later version changes what leaves
                 the machine, this page changes with it.
             </p>
 
@@ -223,7 +287,7 @@
 
     <footer>
         <div class="wrap">
-            <span>SharpMind Studio · 1.1.2</span>
+            <span>SharpMind Studio · 1.1.3</span>
             <span><a href="index.html">Wiki</a> · <a href="providers.html">Providers</a> · <a href="privacy.html">Privacy</a> · <a href="../index.html">Home</a></span>
         </div>
     </footer>

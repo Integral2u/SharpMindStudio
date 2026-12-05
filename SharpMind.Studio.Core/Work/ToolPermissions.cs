@@ -86,18 +86,19 @@ public sealed record ToolPermissionProfile
     public ToolPermissionSet? Family { get; init; }
     public ToolPermissionSet? Project { get; init; }
     public ToolPermissionSet? System { get; init; }
+    public ToolPermissionSet? Guest { get; init; }
 
     /// <summary>Used when no layer mentions a tool; new plugin tools should pass <see cref="WorkToolPermission.Off"/>.</summary>
     public WorkToolPermission Fallback { get; init; } = WorkToolPermission.Ask;
 
     public ToolPermissionValue For(string tool, string? group = null) =>
         ToolPermissionResolver.Resolve(
-            tool, group, System, Family, Project, Model, Session, Agent, Fallback);
+            tool, group, System, Family, Project, Model, Session, Agent, Fallback, Guest);
 
     /// <summary>The chain without the agent layer, for showing what an agent is escalating over.</summary>
     public WorkToolPermission InheritedFor(string tool, string? group = null) =>
         ToolPermissionResolver.ResolveWithoutAgent(
-            tool, group, System, Family, Project, Model, Session, Fallback);
+            tool, group, System, Family, Project, Model, Session, Fallback, Guest);
 }
 
 /// <summary>
@@ -132,32 +133,45 @@ public static class ToolPermissionResolver
         ToolPermissionSet? model = null,
         ToolPermissionSet? session = null,
         ToolPermissionSet? agent = null,
-        WorkToolPermission fallback = WorkToolPermission.Ask)
+        WorkToolPermission fallback = WorkToolPermission.Ask,
+        ToolPermissionSet? guest = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(tool);
+
+        ToolPermissionValue resolved;
 
         if (TryLayer(agent, tool, group, out WorkToolPermission agentValue))
         {
             WorkToolPermission baseline = ResolveWithoutAgent(
-                tool, group, system, family, project, model, session, fallback);
-            return new ToolPermissionValue(
+                tool, group, system, family, project, model, session, fallback, guest);
+            resolved = new ToolPermissionValue(
                 agentValue,
                 "Agent",
                 Escalates: Rank(agentValue) > Rank(baseline));
         }
+        else if (TryLayer(session, tool, group, out WorkToolPermission sessionValue))
+            resolved = new ToolPermissionValue(sessionValue, "Session");
+        else if (TryLayer(model, tool, group, out WorkToolPermission modelValue))
+            resolved = new ToolPermissionValue(modelValue, "Model");
+        else if (TryLayer(family, tool, group, out WorkToolPermission familyValue))
+            resolved = new ToolPermissionValue(familyValue, "Family");
+        else if (TryLayer(project, tool, group, out WorkToolPermission projectValue))
+            resolved = new ToolPermissionValue(projectValue, "Project");
+        else if (TryLayer(system, tool, group, out WorkToolPermission systemValue))
+            resolved = new ToolPermissionValue(systemValue, "System");
+        else
+            resolved = new ToolPermissionValue(fallback, DefaultSource);
 
-        if (TryLayer(session, tool, group, out WorkToolPermission sessionValue))
-            return new ToolPermissionValue(sessionValue, "Session");
-        if (TryLayer(model, tool, group, out WorkToolPermission modelValue))
-            return new ToolPermissionValue(modelValue, "Model");
-        if (TryLayer(family, tool, group, out WorkToolPermission familyValue))
-            return new ToolPermissionValue(familyValue, "Family");
-        if (TryLayer(project, tool, group, out WorkToolPermission projectValue))
-            return new ToolPermissionValue(projectValue, "Project");
-        if (TryLayer(system, tool, group, out WorkToolPermission systemValue))
-            return new ToolPermissionValue(systemValue, "System");
+        if (!TryLayer(guest, tool, group, out WorkToolPermission guestValue))
+            return resolved;
 
-        return new ToolPermissionValue(fallback, DefaultSource);
+        WorkToolPermission capped = MostRestrictive(resolved.Permission, guestValue);
+        bool changed = capped != resolved.Permission;
+
+        return new ToolPermissionValue(
+            capped,
+            changed ? "Guest" : resolved.Source,
+            Escalates: resolved.Escalates && !changed);
     }
 
     /// <summary>
@@ -173,21 +187,29 @@ public static class ToolPermissionResolver
         ToolPermissionSet? project = null,
         ToolPermissionSet? model = null,
         ToolPermissionSet? session = null,
-        WorkToolPermission fallback = WorkToolPermission.Ask)
+        WorkToolPermission fallback = WorkToolPermission.Ask,
+        ToolPermissionSet? guest = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(tool);
 
+        WorkToolPermission resolved;
+
         if (TryLayer(session, tool, group, out WorkToolPermission sessionValue))
-            return sessionValue;
-        if (TryLayer(model, tool, group, out WorkToolPermission modelValue))
-            return modelValue;
-        if (TryLayer(family, tool, group, out WorkToolPermission familyValue))
-            return familyValue;
-        if (TryLayer(project, tool, group, out WorkToolPermission projectValue))
-            return projectValue;
-        if (TryLayer(system, tool, group, out WorkToolPermission systemValue))
-            return systemValue;
-        return fallback;
+            resolved = sessionValue;
+        else if (TryLayer(model, tool, group, out WorkToolPermission modelValue))
+            resolved = modelValue;
+        else if (TryLayer(family, tool, group, out WorkToolPermission familyValue))
+            resolved = familyValue;
+        else if (TryLayer(project, tool, group, out WorkToolPermission projectValue))
+            resolved = projectValue;
+        else if (TryLayer(system, tool, group, out WorkToolPermission systemValue))
+            resolved = systemValue;
+        else
+            resolved = fallback;
+
+        return TryLayer(guest, tool, group, out WorkToolPermission guestValue)
+            ? MostRestrictive(resolved, guestValue)
+            : resolved;
     }
 
     /// <summary>

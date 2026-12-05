@@ -1,9 +1,58 @@
-﻿window.studioChat = {
-    enterSend: function (event, buttonId) {
+﻿window.studioChat = {    enterSend: function (event, buttonId) {
         if (event.key !== "Enter" || event.shiftKey) return;
         event.preventDefault();
         const button = document.getElementById(buttonId);
         if (button && !button.disabled) button.click();
+    },
+    copyText: function (text) {
+        const fallback = function () {
+            const area = document.createElement("textarea");
+            area.value = text;
+            area.setAttribute("readonly", "");
+            area.style.position = "fixed";
+            area.style.opacity = "0";
+            document.body.appendChild(area);
+            area.select();
+            document.execCommand("copy");
+            document.body.removeChild(area);
+            return true;
+        };
+
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).catch(fallback);
+            return true;
+        }
+
+        return fallback();
+    },
+    copyFrom: function (button) {
+        const text = button.dataset.copy || "";
+        const done = function () {
+            button.classList.add("copied");
+            button.title = "Copied";
+            setTimeout(function () {
+                button.classList.remove("copied");
+                button.title = "Copy message";
+            }, 1200);
+        };
+        const fallback = function () {
+            const area = document.createElement("textarea");
+            area.value = text;
+            area.setAttribute("readonly", "");
+            area.style.position = "fixed";
+            area.style.opacity = "0";
+            document.body.appendChild(area);
+            area.select();
+            document.execCommand("copy");
+            document.body.removeChild(area);
+        };
+
+        done();
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).catch(fallback);
+        } else {
+            fallback();
+        }
     },
     scrollToBottom: function (id) {
         const element = document.getElementById(id);
@@ -12,6 +61,21 @@
     focus: function (id) {
         const element = document.getElementById(id);
         if (element) element.focus();
+    },
+    value: function (id) {
+        const element = document.getElementById(id);
+        return element && typeof element.value === "string" ? element.value : "";
+    },
+    setValue: function (id, value) {
+        const element = document.getElementById(id);
+        if (element && element.value !== value) element.value = value;
+    },
+    clickSelected: function () {
+        const item = document.querySelector('.command-palette-item.selected')
+            || document.querySelector('.command-palette-item');
+        if (!item) return false;
+        item.click();
+        return true;
     },
     focusAndScroll: function (id) {
         const element = document.getElementById(id);
@@ -112,4 +176,11 @@ window.studioAudio = (() => {
         }
     };
 })();
+
+window.studioField = {
+    setValue: function (id, value) {
+        const element = document.getElementById(id);
+        if (element && element.value !== value) element.value = value;
+    }
+};
 

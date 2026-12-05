@@ -6,8 +6,12 @@
        projects in the solution for that. -->
   <Project Path="SharpMind.Studio.Cli/SharpMind.Studio.Cli.csproj" />
   <Project Path="SharpMind.Studio.ComputeHost/SharpMind.Studio.ComputeHost.csproj" />
+  <Project Path="SharpMind.Studio.Contracts/SharpMind.Studio.Contracts.csproj" />
   <Project Path="SharpMind.Studio.Core/SharpMind.Studio.Core.csproj" />
   <Project Path="SharpMind.Studio.Tests/SharpMind.Studio.Tests.csproj" />
+  <Project Path="SharpMind.Studio.Registry/SharpMind.Studio.Registry.csproj" />
+  <Project Path="SharpMind.Studio.Tests.FakeMcp/SharpMind.Studio.Tests.FakeMcp.csproj" />
+  <Project Path="SharpMind.Studio.Tests.ShellHelper/SharpMind.Studio.Tests.ShellHelper.csproj" />
   <Project Path="SharpMind.Studio.UI/SharpMind.Studio.UI.csproj" />
   <Project Path="SharpMind.Studio/SharpMind.Studio.csproj" />
 </Solution>

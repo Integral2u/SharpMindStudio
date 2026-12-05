@@ -1,5 +1,6 @@
 ﻿using System.Text.RegularExpressions;
 using Microsoft.Extensions.Options;
+using SharpMind.Studio.Core.Chat;
 using SharpMind.Studio.Core.Inference;
 using SharpMind.Studio.Core.Projects;
 using SharpMind.Studio.Core.Runs;
@@ -8,7 +9,7 @@ using SharpMind.Studio.Core.Storage;
 
 namespace SharpMind.Studio.Services;
 
-public sealed record StudioProjectInfo(string Name, string Path, bool IsDefault);
+public sealed record StudioProjectInfo(string Id, string Name, string Path, bool IsDefault);
 
 public sealed record WorkspaceStateDocument
 {
@@ -56,6 +57,16 @@ public sealed class StudioWorkspaceService
     public event Action? ProjectChanged;
 
     public StudioProject Project { get; private set; } = null!;
+
+    /// <summary>True when the Chat project (not a Work project) is open.</summary>
+    public bool IsDefaultProject => SamePath(Project.Root, _defaultProjectRoot);
+
+    /// <summary>
+    /// Stable key for sharing. Legacy project files without an Id fall back to the
+    /// folder path so one empty Id can never collide with another project.
+    /// </summary>
+    public string ProjectId => ResolveProjectId(Project);
+
     public RunStore Runs { get; private set; } = null!;
     public ModelListStore ModelLists { get; private set; } = null!;
     public string ModelsFolder { get; }
@@ -151,7 +162,161 @@ public sealed class StudioWorkspaceService
         return StudioProject.Create(root, name.Trim());
     }
 
-    public void SwitchProject(string path)
+    public IReadOnlyList<StudioProjectInfo> ArchivedProjects
+    {
+        get
+        {
+            if (!Directory.Exists(StudioPaths.WorkspaceArchives)) return [];
+            return [.. Directory.EnumerateDirectories(StudioPaths.WorkspaceArchives)
+                .Select(path => Describe(path, isDefault: false))
+                .Where(project => project is not null)
+                .Cast<StudioProjectInfo>()
+                .OrderBy(project => project.Name, StringComparer.OrdinalIgnoreCase)];
+        }
+    }
+
+    public StudioProjectInfo? FindArchivedProject(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return null;
+        return ArchivedProjects.FirstOrDefault(project =>
+            project.Name.Equals(name.Trim(), StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>Move a Work project out of the active list; its files stay recoverable.</summary>
+    public void ArchiveProject(string path)
+    {
+        string full = ValidateWorkProject(path);
+        if (SamePath(full, Project.Root)) SwitchProject(_defaultProjectRoot);
+
+        Directory.CreateDirectory(StudioPaths.WorkspaceArchives);
+        string baseName = Path.GetFileName(full.TrimEnd(
+            Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+        string stamp = DateTimeOffset.UtcNow.ToString("yyyyMMdd-HHmmss");
+        string destination = Path.Combine(
+            StudioPaths.WorkspaceArchives, $"{baseName}-{stamp}");
+        for (int suffix = 2; Directory.Exists(destination) || File.Exists(destination); suffix++)
+            destination = Path.Combine(
+                StudioPaths.WorkspaceArchives, $"{baseName}-{stamp}-{suffix}");
+
+        Directory.Move(full, destination);
+        NotifyProjectsChanged();
+    }
+
+    /// <summary>Permanently delete a Work project and every file under its root.</summary>
+    public void DeleteProject(string path)
+    {
+        string full = ValidateWorkProject(path);
+        if (SamePath(full, Project.Root)) SwitchProject(_defaultProjectRoot);
+        Directory.Delete(full, recursive: true);
+        NotifyProjectsChanged();
+    }
+
+    /// <summary>Move an archived project back under Workspaces and return it.</summary>
+    public StudioProject RestoreArchivedProject(string archivePath)
+    {
+        string full = ValidateArchive(archivePath);
+        StudioProject archived = StudioProject.Open(full);
+        string slug = Slug(archived.Document.Name);
+        string destination = Path.Combine(StudioPaths.Workspaces, slug);
+        for (int suffix = 2; Directory.Exists(destination) || File.Exists(destination); suffix++)
+            destination = Path.Combine(StudioPaths.Workspaces, $"{slug}-{suffix}");
+
+        Directory.CreateDirectory(StudioPaths.Workspaces);
+        Directory.Move(full, destination);
+        StudioProject restored = StudioProject.Open(destination);
+        NotifyProjectsChanged();
+        return restored;
+    }
+
+    public void DeleteArchivedProject(string archivePath)
+    {
+        string full = ValidateArchive(archivePath);
+        Directory.Delete(full, recursive: true);
+        NotifyProjectsChanged();
+    }
+
+    /// <summary>
+    /// Move saved sessions from one project to another. A session file that
+    /// already exists in the target is skipped; the caller reports the counts.
+    /// </summary>
+    /// <summary>
+    /// Move one saved session to another Work project. A Chat session moved out
+    /// of the default project is promoted to a Work session. Existing session
+    /// folders in the target are refused rather than overwritten.
+    /// </summary>
+    public void MoveSession(string sourcePath, string targetPath, string sessionId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
+        string source = ValidateProjectPath(sourcePath);
+        string target = ValidateProjectPath(targetPath);
+        if (SamePath(source, target))
+            throw new InvalidOperationException("Choose a different target project.");
+        if (SamePath(target, _defaultProjectRoot))
+            throw new InvalidOperationException(
+                "Work sessions move between Work projects; Chat has no target project.");
+
+        string sourceChats = Path.Combine(source, "chats");
+        string sourceSession = Path.GetFullPath(Path.Combine(sourceChats, sessionId));
+        if (!IsUnder(sourceSession, sourceChats) || !Directory.Exists(sourceSession))
+            throw new DirectoryNotFoundException($"Session '{sessionId}' was not found.");
+
+        string targetChats = Path.Combine(target, "chats");
+        Directory.CreateDirectory(targetChats);
+        string destination = Path.GetFullPath(Path.Combine(targetChats, sessionId));
+        if (!IsUnder(destination, targetChats))
+            throw new InvalidOperationException("Session id leaves the target chats folder.");
+        if (Directory.Exists(destination) || File.Exists(destination))
+            throw new InvalidOperationException(
+                $"A session with id '{sessionId}' already exists in {target}.");
+
+        Directory.Move(sourceSession, destination);
+
+        if (SamePath(source, _defaultProjectRoot))
+        {
+            string chatFile = Path.Combine(destination, ChatSessionStore.ChatFileName);
+            if (File.Exists(chatFile))
+            {
+                ChatSessionDocument document = JsonFile.Read<ChatSessionDocument>(chatFile);
+                document = document with { Mode = "work" };
+                JsonFile.Write(chatFile, document);
+            }
+        }
+
+        NotifyProjectsChanged();
+    }
+
+    private string ValidateProjectPath(string path)
+    {
+        string full = Path.GetFullPath(path);
+        bool isDefault = SamePath(full, _defaultProjectRoot);
+        if (!isDefault && !IsUnder(full, StudioPaths.Workspaces))
+            throw new InvalidOperationException("Only the default project or a Work project can be used.");
+        if (!StudioProject.IsProject(full))
+            throw new InvalidOperationException("No Studio project was found at that path.");
+        return full;
+    }
+
+    private string ValidateWorkProject(string path)
+    {
+        string full = Path.GetFullPath(path);
+        if (!IsUnder(full, StudioPaths.Workspaces) || !StudioProject.IsProject(full))
+            throw new InvalidOperationException("Only a Work project can be archived or deleted.");
+        if (SamePath(full, _defaultProjectRoot))
+            throw new InvalidOperationException("The default project cannot be archived or deleted.");
+        return full;
+    }
+
+    private static string ValidateArchive(string path)
+    {
+        string full = Path.GetFullPath(path);
+        if (!IsUnder(full, StudioPaths.WorkspaceArchives) || !StudioProject.IsProject(full))
+            throw new InvalidOperationException("Only an archived project can be restored or deleted.");
+        return full;
+    }
+
+    private void NotifyProjectsChanged() => ProjectChanged?.Invoke();
+
+    public void SwitchProject(string path, bool persist = true)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         string full = Path.GetFullPath(path);
@@ -163,7 +328,7 @@ public sealed class StudioWorkspaceService
         lock (_gate)
         {
             if (SamePath(full, Project.Root)) return;
-            SetProject(StudioProject.Open(full), save: true);
+            SetProject(StudioProject.Open(full), save: persist);
         }
     }
 
@@ -227,13 +392,16 @@ public sealed class StudioWorkspaceService
         {
             if (!StudioProject.IsProject(root)) return null;
             StudioProject project = StudioProject.Open(root);
-            return new StudioProjectInfo(project.Document.Name, project.Root, isDefault);
+            return new StudioProjectInfo(ResolveProjectId(project), project.Document.Name, project.Root, isDefault);
         }
         catch
         {
             return null;
         }
     }
+
+    private static string ResolveProjectId(StudioProject project) =>
+        string.IsNullOrWhiteSpace(project.Document.Id) ? project.Root : project.Document.Id;
 
     private static string? ReadCurrentProject()
     {

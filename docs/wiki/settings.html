@@ -9,6 +9,8 @@
 </head>
 <body>
 <div class="top-links">
+    <a class="account" href="https://app.integral2u.com/account">Sign in</a>
+    <a class="account" href="https://app.integral2u.com/register">Sign up</a>
     <a href="https://github.com/Integral2u/SharpMind" target="_blank" rel="noopener">Powered by SharpMind</a>
     <a class="sponsor" href="https://github.com/sponsors/Integral2u" target="_blank" rel="noopener">&#9829; Sponsor</a>
 </div>
@@ -20,11 +22,13 @@
     <nav class="nav">
         <a href="../index.html"><span class="nav-index">01</span> Home</a>
         <a class="active" href="index.html"><span class="nav-index">02</span> Wiki</a>
+        <a href="pricing.html">Pricing</a>
         <span class="nav-group">Set up</span>
         <a href="providers.html">Providers</a>
         <a href="local-docker.html">Local Docker</a>
         <a href="runpod.html">Runpod</a>
         <a href="vultr.html">Vultr + SSH</a>
+        <a href="akamai.html">Akamai Cloud</a>
         <span class="nav-group">Use</span>
         <a href="training.html">Training</a>
         <a href="inference.html">Models &amp; chat</a>
@@ -38,7 +42,7 @@
         <a href="privacy.html">Privacy</a>
     </nav>
     <div class="sidebar-foot">
-        <span class="pill"><span class="dot"></span> 1.1.2</span>
+        <span class="pill"><span class="dot"></span> 1.1.3</span>
         <span>Local-first.<br />GPU when you need it.</span>
         <a class="github-link" href="https://github.com/Integral2u/SharpMindStudio">github.com/Integral2u/SharpMindStudio</a>
     </div>
@@ -48,7 +52,7 @@
     <div class="wrap wiki-layout">
         <aside class="toc">
             <strong>On this page</strong>
-            <a href="#appearance">Appearance</a>
+            <a href="#appearance">UI &amp; Appearance</a>
             <a href="#system">System</a>
             <a href="#tools">System tools</a>
             <a href="#plugin-components">Plugin components</a>
@@ -67,10 +71,14 @@
                 and Labs runs. Each layer can override the one above it; an empty override inherits.
             </p>
 
-            <h2 id="appearance">Appearance</h2>
+            <h2 id="appearance">UI &amp; Appearance</h2>
             <p>
                 Themes and display density apply immediately. A custom theme is stored locally with
                 the project, so it does not change another machine or another browser profile.
+                <strong>Window behaviour</strong> also lives here: choose whether the desktop close
+                button minimises to the tray or exits Studio. The browser UI is unaffected.
+                <strong>Agent interfaces</strong> turns A2UI forms and cards on or off for Chat
+                and Work; they are on by default.
             </p>
 
             <h2 id="system">System</h2>
@@ -85,14 +93,22 @@
 
             <h2 id="tools">System tools</h2>
             <p>
-                System tools is the shared Work tool registry. The defaults here apply to new Work
-                projects; an existing project can then enable or disable individual tools in its
-                own project settings. Tools are grouped by what they touch:
+                System tools is the shared Work tool registry. The defaults here apply to every
+                model and to new Work projects; an existing project can then override individual
+                tools in its own project settings. Each tool and group has four states:
+                <strong>Off</strong> hides it, <strong>Never</strong> refuses every call,
+                <strong>Ask</strong> prompts, and <strong>Always</strong> permits. Unset tools use
+                <strong>Ask</strong>. Tools are grouped by what they touch:
             </p>
             <ul>
                 <li><strong>Files · read</strong> — list, read and search inside a context location.</li>
                 <li><strong>Files · write</strong> — write, append and create files.</li>
                 <li><strong>Files · delete</strong> — remove files through the delete permission.</li>
+                <li><strong>Execution</strong> — <span class="mono">RunProcess</span> and the softshell <span class="mono">RunShell</span>.</li>
+                <li><strong>CLI · git</strong> — <span class="mono">git_status</span>, <span class="mono">git_diff</span> and <span class="mono">git_log</span>.</li>
+                <li><strong>CLI · .NET</strong> — <span class="mono">dotnet_build</span> and <span class="mono">dotnet_test</span>.</li>
+                <li><strong>CLI · search</strong> — <span class="mono">rg_search</span>. The native <span class="mono">SearchFiles</span> tool is under Files · read.</li>
+                <li><strong>Remote · SSH</strong> — <span class="mono">ssh_profiles</span>, <span class="mono">ssh_run</span> and <span class="mono">ssh_probe</span> for saved Compute hosts. This group starts <strong>Off</strong>.</li>
                 <li><strong>Web</strong> — fetch a URL when web access is allowed.</li>
                 <li><strong>Interface</strong> — ask the person a structured question.</li>
                 <li><strong>System</strong> — clocks and machine specifications.</li>
@@ -103,6 +119,79 @@
                 The Labs &gt; Agents toolbox shows the same registry with the current project's
                 enabled state. It is not a second list: changing a default here changes what a new
                 project starts with, and changing a project tool changes only that project.
+            </p>
+            <p>
+                <strong>Command line</strong> is a separate layered panel: System → Project →
+                Family → Model → Session. System chooses Restricted or Unrestricted; lower layers
+                inherit or override. Commands inherit down, a lower layer can add local commands or
+                disable inherited ones, and the nearest definition wins. See
+                <a href="work.html#command-line">Work → Command line</a>.
+            </p>
+            <p>
+                <strong>Archived projects</strong> sits below System tools. Archiving a Work project
+                moves its entire folder out of Workspaces; Recover returns it to the sidebar and
+                Delete removes the archived folder permanently.
+            </p>
+            <h3 id="mcp">MCP servers</h3>
+            <p>
+                <strong>MCP servers</strong> sits below the Studio server connection. An MCP
+                server publishes tools; Studio adds them to the same tool list as the built-in and
+                plugin tools, so they appear in the project's <strong>Tool permissions</strong> as
+                <span class="mono">mcp__&lt;server&gt;__&lt;tool&gt;</span>. There are two server
+                types:
+            </p>
+            <ul>
+                <li><strong>Local process (stdio)</strong> starts a command and speaks JSON-RPC
+                    over its stdin and stdout.</li>
+                <li><strong>HTTP server</strong> posts to a Streamable HTTP endpoint, with optional
+                    request headers for authentication. No local runtime is needed.</li>
+            </ul>
+            <ol>
+                <li>Choose a preset or fill in the fields. Presets are starting points:
+                    <strong>Filesystem</strong> uses <span class="mono">npx</span> and needs Node.js;
+                    <strong>Git</strong> uses <span class="mono">uvx</span> and needs uv;
+                    <strong>Remote HTTP</strong> needs only a URL. Studio does not install a
+                    runtime, fetch a package or connect on its own. <strong>Check runtime</strong>
+                    resolves the command in PATH and reads a known runtime's version.</li>
+                <li>For a local server, enter the command and one argument per line, and add any
+                    environment variables as <span class="mono">KEY=value</span>. For HTTP, enter
+                    the URL and any headers as <span class="mono">Name: value</span>.</li>
+                <li>Use a Vault reference for a credential, for example
+                    <span class="mono">GITHUB_TOKEN=%vault:GITHUB_TOKEN%</span> in the environment
+                    or <span class="mono">Authorization: Bearer %vault:MCP_TOKEN%</span> in a
+                    header. Studio expands it only when the process or request starts.</li>
+                <li>An HTTP server can use <strong>OAuth</strong>. Save it first, then
+                    <strong>Sign in</strong>. Studio discovers the resource and authorization
+                    servers, registers a client when the server allows it, opens the system
+                    browser, and exchanges the authorization code with PKCE. Access and refresh
+                    tokens are stored encrypted, refreshed automatically and removed by
+                    <strong>Sign out</strong>. A pre-registered client must allow the redirect URI
+                    shown in the form, <span class="mono">http://127.0.0.1:33418/callback</span>.</li>
+                <li><strong>Connect</strong> starts the process or opens the HTTP session. Studio
+                    asks for the project's <strong>Run</strong> permission first, because the
+                    server is being invoked. For a local server that is a real process; for HTTP it
+                    is permission to call the remote endpoint.</li>
+                <li>Each tool the server advertises appears under it with
+                    <strong>Off</strong>, <strong>Never</strong>, <strong>Ask</strong> and
+                    <strong>Always</strong>. Tools start <strong>Off</strong>, so the model never
+                    sees one until you allow it. <strong>Allow all (Ask)</strong> sets every tool
+                    from that server to ask on each call.</li>
+                <li><strong>Stop when idle</strong> stops the process or closes the session after
+                    5, 15, 30 or 60 minutes without a call. <strong>Never</strong> keeps it until
+                    Studio exits. Stopping also removes its tools from the active list.</li>
+            </ol>
+            <p>
+                Studio gates the call, not what the server does with it: a local server can still
+                act on its own code, files and network, and a remote server sees every header and
+                tool argument you send. Only add servers you trust, and prefer
+                <strong>Ask</strong> over <strong>Always</strong> for anything that writes. The
+                launcher's own output must go to stderr; anything written to stdout before the
+                server starts would corrupt the JSON-RPC stream.
+            </p>
+            <p>
+                HTTP support is Streamable HTTP over POST, with JSON or server-sent-event replies.
+                OAuth uses the authorization-code flow with PKCE and refresh tokens. A separate
+                server-to-client GET stream is not opened yet.
             </p>
             <h3 id="plugin-components">Plugin components</h3>
             <p>
@@ -128,6 +217,38 @@
                 always wins over inherited values.
             </p>
 
+            <h3>Kernel and load tuning</h3>
+            <p>
+                These options shape the local CPU layout. They do not affect remote or Compute
+                chats. Changing any of the per-load values makes the next open build a new cached
+                layout instead of reusing the old one.
+            </p>
+            <ul>
+                <li><strong>Prebuild wide repacks</strong> is on by default. A full load builds
+                    every block and head repack before the first token, moving the cost into the
+                    load phase and lowering time to first token. The load dialog shows
+                    <span class="mono">Repacking weights x%</span>. Streaming skips it, and the MTP
+                    draft head is still built lazily.</li>
+                <li><strong>Evict raw after repack</strong> is off by default. On a full load it
+                    drops block raw bytes once a complete repack exists, lowering resident memory.
+                    It is irreversible for that weights instance, so it needs one transformer per
+                    load and must not be used with a GPU engine, exporter or calibration path that
+                    reads block raw bytes. The LM head and tied embedding stay raw.</li>
+                <li><strong>Byte Q4_K kernel</strong> is off by default and process-wide. It routes
+                    Q4_K/Q4_K_S/Q4_K_M through the generic byte kernel. The repack is larger, so
+                    the shared budget can refuse it and the layer falls back to packed. Measure on
+                    this machine; Qwen3.5-2B improves, some 0.5B/3B models are neutral.</li>
+                <li><strong>Repack budget</strong> is process-wide, 4 GiB by default, and shared
+                    by every cached model's wide repacks. A large Gemma-4 Q4_0 byte repack can want
+                    about 10 GB; raise the budget only when RAM can hold the repack plus KV cache.
+                    Disposing idle models releases their share.</li>
+            </ul>
+            <p>
+                The wide kernels still require <strong>Parallel kernels</strong> and an FMA-class
+                CPU tier. The budget check is a fallback, not a failure: a refused layer keeps the
+                packed kernel instead of running out of memory.
+            </p>
+
             <h2 id="providers">Providers</h2>
             <p>
                 Providers holds local weights, OpenRouter, EuroRouter (beta), OpenCode Go,
@@ -142,6 +263,37 @@
                 panel stores its API key encrypted, checks it with <strong>Load plans</strong> and
                 only saves it after Vultr accepts it; its SSH key list comes from the account, so
                 add the key in the Vultr console first.
+                OpenRouter, HuggingFace, Compute, Runpod, Vultr and the Gateway upstream token can
+                also use a named secret from <strong>Vault</strong> instead of an inline value.
+            </p>
+
+            <h2 id="vault">Vault</h2>
+            <p>
+                Vault holds named secrets: provider keys, host tokens, SSH passwords and
+                passphrases, and Docker Hub publish tokens. A name is used in a command or field as
+                <span class="mono">%vault:NAME%</span>. Studio reads the value only when the
+                process or request starts, so the model, the chat history and the settings files
+                see the reference rather than the secret.
+            </p>
+            <ul>
+                <li>Names are case-insensitive, use letters, digits and underscores, and cannot be
+                    renamed. Use <strong>Replace</strong> to rotate the value.</li>
+                <li>Values are write-only. After saving, Studio cannot show or copy one; replace
+                    or delete it instead.</li>
+                <li>The value is encrypted on this PC for your Windows account. Copying the
+                    settings without the matching key file makes the entry read as unreadable, not
+                    as an empty secret.</li>
+                <li><strong>Used by</strong> shows every MCP server, provider and host reference
+                    before a delete. A running MCP server keeps the value it connected with until
+                    it is disconnected.</li>
+            </ul>
+            <p>
+                In an MCP server, the helper inserts <span class="mono">%vault:NAME%</span> into
+                the command or arguments, or <span class="mono">KEY=%vault:NAME%</span> into the
+                environment. The same reference works in a Work <span class="mono">RunProcess</span>
+                command and in MCP tool arguments. Prefer the environment over an argument for a
+                server: Windows exposes process command lines to other processes running as the
+                same user.
             </p>
 
             <h2 id="pair">Pairing</h2>
@@ -169,7 +321,7 @@
     <footer class="footer">
         <div class="wrap">
             <span><a href="index.html">Wiki</a> · <a href="providers.html">Providers</a> · <a href="privacy.html">Privacy</a> · <a href="../index.html">Home</a></span>
-            <span>SharpMind Studio 1.1.2</span>
+            <span>SharpMind Studio 1.1.3</span>
         </div>
     </footer>
 </main>

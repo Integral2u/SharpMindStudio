@@ -12,6 +12,20 @@ public sealed record InferenceOverrides
     public string? HardwareTier { get; init; }
     public int? MaxParallelLoadDegree { get; init; }
     public bool? UseParallelKernels { get; init; }
+
+    /// <summary>Build every wide repack before the first token on full loads.</summary>
+    public bool? PrebuildWideRepacks { get; init; }
+
+    /// <summary>Drop block raw bytes after a complete repack on full loads.
+    /// Irreversible for the weights instance; keep the default off.</summary>
+    public bool? EvictRawAfterRepack { get; init; }
+
+    /// <summary>Process-wide opt-in: route Q4_K through the generic byte kernel.</summary>
+    public bool? UseByteQ4K { get; init; }
+
+    /// <summary>Process-wide repack budget in bytes; default 4 GiB.</summary>
+    public long? MaxRepackBytes { get; init; }
+
     public string? InferenceAccelerator { get; init; }
     public float? Temperature { get; init; }
     public int? TopK { get; init; }
@@ -26,11 +40,39 @@ public sealed record InferenceOverrides
     public bool? ShowThinking { get; init; }
     public bool? EnableThinking { get; init; }
 
+    /// <summary>
+    /// Remote reasoning effort (<c>minimal</c>, <c>low</c>, <c>medium</c>,
+    /// <c>high</c>, <c>max</c>); null uses the provider's default.
+    /// </summary>
+    public string? ReasoningEffort { get; init; }
+
     /// <summary>Use the model's multi-token prediction head when it has one.</summary>
     public bool? MtpDraft { get; init; }
 
     /// <summary>Draft chain length; null uses the engine default.</summary>
     public int? MtpDraftTokens { get; init; }
+
+    /// <summary>Draft heads requested when the Medusa generator is selected.</summary>
+    public int? MedusaNumHeads { get; init; }
+
+    /// <summary>Greedy samples used to calibrate Medusa heads; 0 skips calibration.</summary>
+    public int? MedusaCalibrationSamples { get; init; }
+
+    /// <summary>SGD epochs over the calibration samples.</summary>
+    public int? MedusaCalibrationSteps { get; init; }
+
+    /// <summary>Learning rate for Medusa head calibration.</summary>
+    public float? MedusaCalibrationLearningRate { get; init; }
+
+    /// <summary>Optional seed text for calibration; null uses the chat prompt.</summary>
+    public string? MedusaCalibrationPrompt { get; init; }
+
+    /// <summary>Sidecar file for calibrated heads; null uses the Studio default location.</summary>
+    public string? MedusaHeadsPath { get; init; }
+
+    /// <summary>Optional model identity checked when loading a head file.</summary>
+    public string? MedusaFingerprint { get; init; }
+
     public string? Compactor { get; init; }
 
     /// <summary>LFM3-Audio TTS voice phrase: "female" or "male".</summary>
@@ -67,6 +109,10 @@ public sealed record InferenceOverrides
         HardwareTier = "Auto",
         MaxParallelLoadDegree = 0,
         UseParallelKernels = true,
+        PrebuildWideRepacks = true,
+        EvictRawAfterRepack = false,
+        UseByteQ4K = false,
+        MaxRepackBytes = 4L << 30,
         Temperature = 0.6f,
         TopK = 0,
         TopP = 0.9f,
@@ -78,6 +124,8 @@ public sealed record InferenceOverrides
         ShowThinking = true,
         EnableThinking = false,
         MtpDraft = true,
+        MedusaNumHeads = 3,
+        MedusaCalibrationSamples = 0,
         Compactor = "Summarize",
     };
 }
@@ -92,6 +140,10 @@ public sealed record ResolvedInference
     public required string HardwareTier { get; init; }
     public required int MaxParallelLoadDegree { get; init; }
     public required bool UseParallelKernels { get; init; }
+    public required bool PrebuildWideRepacks { get; init; }
+    public required bool EvictRawAfterRepack { get; init; }
+    public required bool UseByteQ4K { get; init; }
+    public required long MaxRepackBytes { get; init; }
     public string? InferenceAccelerator { get; init; }
     public required float Temperature { get; init; }
     public required int TopK { get; init; }
@@ -107,6 +159,13 @@ public sealed record ResolvedInference
     public required bool EnableThinking { get; init; }
     public required bool MtpDraft { get; init; }
     public int? MtpDraftTokens { get; init; }
+    public required int MedusaNumHeads { get; init; }
+    public required int MedusaCalibrationSamples { get; init; }
+    public required int MedusaCalibrationSteps { get; init; }
+    public required float MedusaCalibrationLearningRate { get; init; }
+    public string? MedusaCalibrationPrompt { get; init; }
+    public string? MedusaHeadsPath { get; init; }
+    public string? MedusaFingerprint { get; init; }
     public required string Compactor { get; init; }
     public required IReadOnlyDictionary<string, string> Sources { get; init; }
 }
@@ -129,6 +188,15 @@ public static class InferenceResolver
             if (!string.IsNullOrWhiteSpace(sys)) { sources[key] = "System"; return sys; }
             sources[key] = "Default";
             return fallback;
+        }
+
+        string? NullableString(string key, string? s, string? m, string? f, string? sys)
+        {
+            if (!string.IsNullOrWhiteSpace(s)) { sources[key] = "Session"; return s; }
+            if (!string.IsNullOrWhiteSpace(m)) { sources[key] = "Model"; return m; }
+            if (!string.IsNullOrWhiteSpace(f)) { sources[key] = "Family"; return f; }
+            if (!string.IsNullOrWhiteSpace(sys)) { sources[key] = "System"; return sys; }
+            return null;
         }
 
         T Value<T>(string key, T? s, T? m, T? f, T? sys, T fallback) where T : struct
@@ -173,6 +241,10 @@ public static class InferenceResolver
             HardwareTier = String("HardwareTier", session?.HardwareTier, model?.HardwareTier, family?.HardwareTier, system.HardwareTier, "Auto"),
             MaxParallelLoadDegree = Value("MaxParallelLoadDegree", session?.MaxParallelLoadDegree, model?.MaxParallelLoadDegree, family?.MaxParallelLoadDegree, system.MaxParallelLoadDegree, 0),
             UseParallelKernels = Value("UseParallelKernels", session?.UseParallelKernels, model?.UseParallelKernels, family?.UseParallelKernels, system.UseParallelKernels, true),
+            PrebuildWideRepacks = Value("PrebuildWideRepacks", session?.PrebuildWideRepacks, model?.PrebuildWideRepacks, family?.PrebuildWideRepacks, system.PrebuildWideRepacks, true),
+            EvictRawAfterRepack = Value("EvictRawAfterRepack", session?.EvictRawAfterRepack, model?.EvictRawAfterRepack, family?.EvictRawAfterRepack, system.EvictRawAfterRepack, false),
+            UseByteQ4K = Value("UseByteQ4K", session?.UseByteQ4K, model?.UseByteQ4K, family?.UseByteQ4K, system.UseByteQ4K, false),
+            MaxRepackBytes = Value("MaxRepackBytes", session?.MaxRepackBytes, model?.MaxRepackBytes, family?.MaxRepackBytes, system.MaxRepackBytes, 4L << 30),
             InferenceAccelerator = String("InferenceAccelerator", session?.InferenceAccelerator, model?.InferenceAccelerator, family?.InferenceAccelerator, system.InferenceAccelerator, ""),
             Temperature = Value("Temperature", session?.Temperature, model?.Temperature, family?.Temperature, system.Temperature, 0.6f),
             TopK = Value("TopK", session?.TopK, model?.TopK, family?.TopK, system.TopK, 0),
@@ -188,6 +260,13 @@ public static class InferenceResolver
             EnableThinking = Value("EnableThinking", session?.EnableThinking, model?.EnableThinking, family?.EnableThinking, system.EnableThinking, false),
             MtpDraft = Value("MtpDraft", session?.MtpDraft, model?.MtpDraft, family?.MtpDraft, system.MtpDraft, true),
             MtpDraftTokens = Nullable("MtpDraftTokens", session?.MtpDraftTokens, model?.MtpDraftTokens, family?.MtpDraftTokens, system.MtpDraftTokens),
+            MedusaNumHeads = Value("MedusaNumHeads", session?.MedusaNumHeads, model?.MedusaNumHeads, family?.MedusaNumHeads, system.MedusaNumHeads, 3),
+            MedusaCalibrationSamples = Value("MedusaCalibrationSamples", session?.MedusaCalibrationSamples, model?.MedusaCalibrationSamples, family?.MedusaCalibrationSamples, system.MedusaCalibrationSamples, 0),
+            MedusaCalibrationSteps = Value("MedusaCalibrationSteps", session?.MedusaCalibrationSteps, model?.MedusaCalibrationSteps, family?.MedusaCalibrationSteps, system.MedusaCalibrationSteps, 20),
+            MedusaCalibrationLearningRate = Value("MedusaCalibrationLearningRate", session?.MedusaCalibrationLearningRate, model?.MedusaCalibrationLearningRate, family?.MedusaCalibrationLearningRate, system.MedusaCalibrationLearningRate, 0.01f),
+            MedusaCalibrationPrompt = NullableString("MedusaCalibrationPrompt", session?.MedusaCalibrationPrompt, model?.MedusaCalibrationPrompt, family?.MedusaCalibrationPrompt, system.MedusaCalibrationPrompt),
+            MedusaHeadsPath = NullableString("MedusaHeadsPath", session?.MedusaHeadsPath, model?.MedusaHeadsPath, family?.MedusaHeadsPath, system.MedusaHeadsPath),
+            MedusaFingerprint = NullableString("MedusaFingerprint", session?.MedusaFingerprint, model?.MedusaFingerprint, family?.MedusaFingerprint, system.MedusaFingerprint),
             Compactor = String("Compactor", session?.Compactor, model?.Compactor, family?.Compactor, system.Compactor, "Summarize"),
             Sources = sources,
         };

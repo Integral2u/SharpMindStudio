@@ -1,9 +1,13 @@
-﻿using SharpMind.Studio;
+﻿using Microsoft.AspNetCore.HttpOverrides;
+using SharpMind.Studio;
 using SharpMind.Studio.Components;
+using SharpMind.Studio.Registry;
 using SharpMind.Studio.Services;
 using SharpMind.Studio.Services.Chat;
 using SharpMind.Studio.Core.Storage;
+using SharpMind.Studio.Core.Sharing;
 using SharpMind.Studio.Core.Compute;
+using SharpMind.Studio.Core.A2ui;
 using SharpMind.Studio.Core.Gateway;
 using SharpMind.Studio.Core.HuggingFace;
 using SharpMind.Studio.Core.OpenRouter;
@@ -21,7 +25,9 @@ var studioUrls = builder.Configuration["Studio:Url"] ?? "http://127.0.0.1:5117";
 studioUrls += ";" + (builder.Configuration["Studio:LanUrl"] ?? "http://0.0.0.0:5118");
 builder.WebHost.UseUrls(studioUrls);
 builder.Services.Configure<StudioOptions>(builder.Configuration.GetSection("Studio"));
-builder.Services.AddSingleton<StudioWorkspaceService>();
+builder.Services.AddScoped<StudioWorkspaceService>();
+builder.Services.AddSingleton(new ShareStore(StudioPaths.Projects));
+builder.Services.AddSingleton(new GuestToolPolicyStore(StudioPaths.Projects));
 builder.Services.AddSingleton<StudioPluginService>();
 builder.Services.AddSingleton<ThemeService>();
 builder.Services.AddSingleton<StudioActivityService>();
@@ -36,12 +42,40 @@ builder.Services.AddSingleton<ComputeChatBackend>();
 builder.Services.AddSingleton<DockerHostService>();
 builder.Services.AddSingleton<RunpodService>();
 builder.Services.AddSingleton<VultrService>();
+builder.Services.AddSingleton<AkamaiService>();
 builder.Services.AddSingleton<ComputeDashboardService>();
 builder.Services.AddSingleton<ComputeActivityService>();
 builder.Services.AddSingleton<ComputeIdleService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<ComputeIdleService>());
 builder.Services.AddSingleton(SshKnownHosts.Default);
 builder.Services.AddSingleton<SshHostService>();
+
+// Account service. Tokens are in memory for now; the OS keystore comes with the pairing work.
+builder.Services.AddSingleton(new RegistryOptions
+{
+    BaseUrl = builder.Configuration["Studio:RegistryUrl"] ?? "https://app.integral2u.com",
+});
+builder.Services.AddSingleton<ITokenStore, DpapiTokenStore>();
+builder.Services.AddSingleton(sp => new RegistryClient(
+    new HttpClient(),
+    sp.GetRequiredService<RegistryOptions>(),
+    sp.GetRequiredService<ITokenStore>()));
+builder.Services.AddSingleton<RegistrySession>();
+builder.Services.AddSingleton<InstanceKeyStore>();
+builder.Services.AddSingleton<InstancePresenceService>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<InstancePresenceService>());
+builder.Services.AddSingleton<InstanceTunnelService>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<InstanceTunnelService>());
+
+// Tunnel requests arrive from loopback; forwarded headers restore the phone's address, host and
+// scheme. Only loopback counts as a trusted proxy, so a LAN client cannot spoof them.
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders =
+        ForwardedHeaders.XForwardedFor |
+        ForwardedHeaders.XForwardedHost |
+        ForwardedHeaders.XForwardedProto;
+});
 builder.Services.AddHttpClient<OpenRouterClient>(client =>
 {
     client.Timeout = Timeout.InfiniteTimeSpan;
@@ -58,6 +92,10 @@ builder.Services.AddHttpClient<VultrClient>(client =>
 {
     client.Timeout = Timeout.InfiniteTimeSpan;
 });
+builder.Services.AddHttpClient<AkamaiClient>(client =>
+{
+    client.Timeout = Timeout.InfiniteTimeSpan;
+});
 builder.Services.AddHttpClient<HuggingFaceClient>(client =>
 {
     client.Timeout = Timeout.InfiniteTimeSpan;
@@ -65,7 +103,7 @@ builder.Services.AddHttpClient<HuggingFaceClient>(client =>
 builder.Services.AddSingleton<SharpMind.Studio.Core.Chat.StudioModelHost>();
 builder.Services.AddSingleton<MarkdownService>();
 builder.Services.AddSingleton<SystemWorkSkillsService>();
-builder.Services.AddSingleton<StudioAgentService>();
+builder.Services.AddScoped<StudioAgentService>();
 builder.Services.AddScoped<StudioAgentRunner>();
 builder.Services.AddSingleton<GatewayService>();
 builder.Services.AddSingleton<GatewayRateLimiter>();
@@ -80,7 +118,39 @@ builder.Services.AddSingleton(new HttpMessageInvoker(new SocketsHttpHandler
 }));
 builder.Services.AddSingleton<WorkToolService>();
 builder.Services.AddSingleton<EmbeddedPluginHost>();
-builder.Services.AddSingleton<SharpMind.Studio.Core.Mcp.McpServerHost>();
+builder.Services.AddSingleton(_ =>
+    new SharpMind.Studio.Core.Vault.VaultStore(
+        SharpMind.Studio.Core.Storage.StudioPaths.VaultFile,
+        SharpMind.Studio.Core.Storage.StudioPaths.VaultKeyFile));
+builder.Services.AddSingleton<SharpMind.Studio.Core.Vault.ISecretResolver>(services =>
+    services.GetRequiredService<SharpMind.Studio.Core.Vault.VaultStore>());
+builder.Services.AddScoped<VaultUsageService>();
+builder.Services.AddSingleton<McpRuntimeCheckService>();
+builder.Services.AddSingleton(_ =>
+    new SharpMind.Studio.Core.Mcp.McpOAuthStore(
+        SharpMind.Studio.Core.Storage.StudioPaths.McpOAuthFile,
+        SharpMind.Studio.Core.Storage.StudioPaths.McpOAuthKeyFile));
+builder.Services.AddSingleton(_ =>
+    new SharpMind.Studio.Core.Mcp.McpOAuthClient(
+        new HttpClient(new HttpClientHandler
+        {
+            AllowAutoRedirect = true,
+            UseCookies = false,
+        })
+        {
+            Timeout = TimeSpan.FromSeconds(30),
+        }));
+builder.Services.AddSingleton<IMcpOAuthBrowser, SystemOAuthBrowser>();
+builder.Services.AddSingleton<IMcpOAuthLoopback, LoopbackOAuthListener>();
+builder.Services.AddSingleton<McpOAuthService>();
+builder.Services.AddSingleton<SharpMind.Studio.Core.Mcp.IMcpAccessTokenProvider>(services =>
+    services.GetRequiredService<McpOAuthService>());
+builder.Services.AddSingleton(services =>
+    new SharpMind.Studio.Core.Mcp.McpServerHost(
+        services.GetRequiredService<SharpMind.Studio.Core.Vault.ISecretResolver>(),
+        services.GetRequiredService<SharpMind.Studio.Core.Mcp.IMcpAccessTokenProvider>(),
+        TimeProvider.System));
+builder.Services.AddHostedService<McpIdleService>();
 builder.Services.AddSingleton(_ =>
     new SharpMind.Studio.Core.Mcp.McpSettingsStore(
         SharpMind.Studio.Core.Storage.StudioPaths.Projects));
@@ -88,7 +158,7 @@ builder.Services.AddScoped<ToolIoGate>();
 builder.Services.AddSingleton(_ =>
     new SharpMind.Studio.Core.Training.ModelToolPermissionStore(
         SharpMind.Studio.Core.Storage.StudioPaths.Projects));
-builder.Services.AddSingleton<TuneRunnerService>();
+builder.Services.AddScoped<TuneRunnerService>();
 builder.Services.AddScoped<ModelTuneService>();
 builder.Services.AddSingleton<StudioTrainingService>();
 builder.Services.AddSingleton<StudioConversionService>();
@@ -101,11 +171,15 @@ builder.Services.AddSingleton<StudioVisualizerService>();
 builder.Services.AddSingleton<StudioLatentService>();
 #endif
 builder.Services.AddScoped<StudioDeviceAccess>();
+builder.Services.AddScoped<ShareService>();
+builder.Services.AddScoped<GuestSettingsService>();
 builder.Services.AddScoped<PathPickerService>();
 builder.Services.AddScoped<StudioWorkService>();
+builder.Services.AddScoped<StudioA2uiService>();
 builder.Services.AddScoped<StudioChatService>();
 builder.Services.AddScoped<DataFactoryService>();
 builder.Services.AddScoped<HuggingFaceService>();
+builder.Services.AddScoped<HuggingFacePublishService>();
 
 // Add services to the container.
 builder.Services.AddRazorComponents()
@@ -113,7 +187,18 @@ builder.Services.AddRazorComponents()
 
 var app = builder.Build();
 
+// Reconnect a saved session before the first render. Skipped entirely when signed out, so a
+// cold start with no account makes no network call.
+if (app.Services.GetRequiredService<ITokenStore>().RefreshToken is { Length: > 0 })
+    await app.Services.GetRequiredService<RegistrySession>().TryRestoreAsync();
+
+var mcpHost = app.Services.GetRequiredService<SharpMind.Studio.Core.Mcp.McpServerHost>();
+mcpHost.ClientCapabilities = A2uiMcp.Capabilities();
+mcpHost.CallMeta = A2uiMcp.CallMeta();
+
 // Configure the HTTP request pipeline.
+app.UseForwardedHeaders();
+
 if (!app.Environment.IsDevelopment())
 {
     app.UseExceptionHandler("/Error", createScopeForErrors: true);

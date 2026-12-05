@@ -215,4 +215,94 @@ public sealed class ComputeSettingsStoreTests
         Assert.False(store.Find(id)!.Healthy);
         Assert.Equal("Offline.", store.Find(id)!.LastStatus);
     }
+
+    [Fact]
+    public void EveryComputeCredential_CanComeFromTheVault()
+    {
+        using var temp = new TempDirectory();
+        string settings = temp.Combine("compute.json");
+        string key = temp.Combine("compute.key");
+        var secrets = new TestSecretResolver(
+            ("HOST_TOKEN", "host-secret"),
+            ("RUNPOD_KEY", "runpod-secret"),
+            ("VULTR_KEY", "vultr-secret"),
+            ("SSH_PASSWORD", "ssh-password"),
+            ("SSH_PASSPHRASE", "ssh-passphrase"));
+        var store = new ComputeSettingsStore(settings, key, secrets);
+
+        ComputeProviderSettings provider = store.Add(
+            "Host", ComputeProviderKinds.Remote, "https://host", "inline-token");
+
+        store.SetTokenSecret(provider.Id, "HOST_TOKEN");
+        store.SetRunpodApiKeySecret(provider.Id, "RUNPOD_KEY");
+        store.SetVultrApiKeySecret(provider.Id, "VULTR_KEY");
+        store.SetSshPasswordSecret(provider.Id, "SSH_PASSWORD");
+        store.SetSshKeyPassphraseSecret(provider.Id, "SSH_PASSPHRASE");
+
+        Assert.Equal("host-secret", store.Token(provider.Id));
+        Assert.Equal("runpod-secret", store.RunpodApiKey(provider.Id));
+        Assert.Equal("vultr-secret", store.VultrApiKey(provider.Id));
+        Assert.Equal("ssh-password", store.SshPassword(provider.Id));
+        Assert.Equal("ssh-passphrase", store.SshKeyPassphrase(provider.Id));
+
+        string json = File.ReadAllText(settings);
+        Assert.DoesNotContain("host-secret", json);
+        Assert.DoesNotContain("runpod-secret", json);
+        Assert.DoesNotContain("vultr-secret", json);
+        Assert.DoesNotContain("ssh-password", json);
+        Assert.DoesNotContain("ssh-passphrase", json);
+
+        store.SetToken(provider.Id, "inline-again");
+        Assert.Equal("inline-again", store.Token(provider.Id));
+        Assert.Null(store.Find(provider.Id)!.TokenSecret);
+    }
+
+    [Fact]
+    public void AkamaiKeyAndDeployment_RoundTripEncrypted()
+    {
+        using var temp = new TempDirectory();
+        string settings = temp.Combine("compute.json");
+        string key = temp.Combine("compute.key");
+        var store = new ComputeSettingsStore(settings, key);
+        ComputeProviderSettings provider = store.Add(
+            "Akamai", ComputeProviderKinds.Remote, "http://127.0.0.1:8080",
+            null, ComputeProviderPrefabs.Akamai);
+
+        store.SetAkamai(
+            provider.Id, "linode-secret", "g1-gpu-rtx6000-1", "us-east",
+            "linode/ubuntu24.04", "42", "laptop", 1.5);
+        store.SetAkamaiInstance(
+            provider.Id, "123", "running", "sharpmind-abc",
+            DateTimeOffset.UtcNow, "9000");
+
+        string json = File.ReadAllText(settings);
+        Assert.DoesNotContain("linode-secret", json);
+
+        var reopened = new ComputeSettingsStore(settings, key);
+        Assert.Equal("linode-secret", reopened.AkamaiApiKey(provider.Id));
+        ComputeProviderSettings saved = reopened.Find(provider.Id)!;
+        Assert.Equal(ComputeProviderPrefabs.Akamai, saved.Prefab);
+        Assert.Equal("g1-gpu-rtx6000-1", saved.AkamaiTypeId);
+        Assert.Equal("us-east", saved.AkamaiRegion);
+        Assert.Equal("123", saved.AkamaiInstanceId);
+        Assert.Equal("9000", saved.AkamaiFirewallId);
+        Assert.Equal(1.5, saved.AkamaiHourlyCost);
+    }
+
+    [Fact]
+    public void MissingVaultSecret_ReadsAsNoCredential()
+    {
+        using var temp = new TempDirectory();
+        var store = new ComputeSettingsStore(
+            temp.Combine("compute.json"),
+            temp.Combine("compute.key"),
+            new TestSecretResolver());
+        ComputeProviderSettings provider = store.Add(
+            "Host", ComputeProviderKinds.Remote, "https://host", null);
+
+        store.SetTokenSecret(provider.Id, "MISSING");
+
+        Assert.Null(store.Token(provider.Id));
+        Assert.Equal("MISSING", store.Find(provider.Id)!.TokenSecret);
+    }
 }

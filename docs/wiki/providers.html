@@ -9,6 +9,8 @@
 </head>
 <body>
 <div class="top-links">
+    <a class="account" href="https://app.integral2u.com/account">Sign in</a>
+    <a class="account" href="https://app.integral2u.com/register">Sign up</a>
     <a href="https://github.com/Integral2u/SharpMind" target="_blank" rel="noopener">Powered by SharpMind</a>
     <a class="sponsor" href="https://github.com/sponsors/Integral2u" target="_blank" rel="noopener">&#9829; Sponsor</a>
 </div>
@@ -20,11 +22,13 @@
     <nav class="nav">
         <a href="../index.html"><span class="nav-index">01</span> Home</a>
         <a class="active" href="index.html"><span class="nav-index">02</span> Wiki</a>
+        <a href="pricing.html">Pricing</a>
         <span class="nav-group">Set up</span>
         <a class="active" href="providers.html">Providers</a>
         <a href="local-docker.html">Local Docker</a>
         <a href="runpod.html">Runpod</a>
         <a href="vultr.html">Vultr + SSH</a>
+        <a href="akamai.html">Akamai Cloud</a>
         <span class="nav-group">Use</span>
         <a href="training.html">Training</a>
         <a href="inference.html">Models &amp; chat</a>
@@ -38,7 +42,7 @@
         <a href="privacy.html">Privacy</a>
     </nav>
     <div class="sidebar-foot">
-        <span class="pill"><span class="dot"></span> 1.1.2</span>
+        <span class="pill"><span class="dot"></span> 1.1.3</span>
         <span>Local-first.<br />GPU when you need it.</span>
         <a class="github-link" href="https://github.com/Integral2u/SharpMindStudio">github.com/Integral2u/SharpMindStudio</a>
     </div>
@@ -94,6 +98,13 @@
                             <td>Yes, A16 class</td>
                             <td>Hourly; <strong>also while stopped</strong></td>
                             <td>A host you keep for a day of experiments</td>
+                        </tr>
+                        <tr>
+                            <td><a href="akamai.html">Akamai Cloud (Linode)</a></td>
+                            <td>Studio creates the Linode and firewall via API, then sets up over SSH</td>
+                            <td>Region-dependent GPU types</td>
+                            <td>Hourly; <strong>also while stopped</strong></td>
+                            <td>A long-running GPU host with an existing Linode account</td>
                         </tr>
                         <tr>
                             <td>Vast.ai</td>
@@ -271,6 +282,9 @@
             <h2 id="tokens">Tokens and security</h2>
             <ul>
                 <li>The host token is generated in Studio and stored encrypted with the local key box.</li>
+                <li>Any token, SSH password or passphrase can come from a named
+                    <a href="settings.html#vault">Vault</a> secret instead of an inline value, so
+                    rotating it does not mean editing every host.</li>
                 <li>SSH passwords and key passphrases use the same encryption; private keys stay on this PC.</li>
                 <li>The SSH host key is trusted on first use. If that matters for your environment, pin it manually.</li>
                 <li>Rotate the token before opening a host to the internet; a literal value such as <span class="mono">PASTE_YOUR_TOKEN</span> is not a secret.</li>
@@ -287,7 +301,7 @@
 
     <footer>
         <div class="wrap">
-            <span>SharpMind Studio · 1.1.2</span>
+            <span>SharpMind Studio · 1.1.3</span>
             <span><a href="index.html">Wiki</a> · <a href="../index.html">Home</a> · <a href="troubleshooting.html">Troubleshooting</a>
         <a href="privacy.html">Privacy</a></span>
         </div>

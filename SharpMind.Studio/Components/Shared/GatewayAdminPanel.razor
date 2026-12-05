@@ -1,16 +1,21 @@
 @using SharpMind.Studio.Core.Gateway
 @using SharpMind.Studio.Services
+@using SharpMind.Studio.Registry
 @implements IDisposable
 @inject GatewayService Gateway
 @inject StudioDeviceAccess DeviceAccess
 @inject IJSRuntime JS
+@inject RegistrySession AccountSession
+@inject RegistryOptions Registry
+@inject InstancePresenceService Presence
+@inject InstanceTunnelService Tunnel
 
 @if (!DeviceAccess.IsDevice)
 {
     <div class="gateway-admin">
         @if (!Gateway.LanAllowed)
         {
-            <div class="error-line">LAN device pairing is off. Turn it on above; phones can connect right away.</div>
+            <div class="error-line">Phone access is off. Turn it on above; phones can connect right away.</div>
         }
         else
         {
@@ -52,18 +57,15 @@
                     <img class="gateway-qr" src="@_qrDataUrl" alt="Pairing QR" />
                     <div class="gateway-pair-copy">
                         <div class="address-toggle">
-                            <button type="button" class="button @(_useGlobal ? "" : "primary")"
-                                    @onclick="() => SetAddressChoice(false)">Local @LanHost</button>
-                            <button type="button" class="button @(_useGlobal ? "primary" : "")"
+                            <button type="button" class="button @(_pairingMode == "local" ? "primary" : "")"
+                                    @onclick='() => SetPairingMode("local")'>Local @LanHost</button>
+                            <button type="button" class="button @(_pairingMode == "remote" ? "primary" : "")"
+                                    @onclick='() => SetPairingMode("remote")'
+                                    disabled="@(!CanRemote)">Remote</button>
+                            <button type="button" class="button @(_pairingMode == "global" ? "primary" : "")"
                                     @onclick="UseGlobalAsync" disabled="@_detectingIp">Global</button>
                         </div>
-                        <div class="small faint">
-                            @(_globalPairingUrl.Length == 0
-                                ? "Global needs a public address. Choose Global and Studio will find one."
-                                : _useGlobal
-                                    ? "Outside your network. Needs router port forwarding."
-                                    : "Same Wi-Fi only.")
-                        </div>
+                        <div class="small faint">@PairingHint</div>
                         <div class="gateway-url">
                             <span class="mono">@ActivePairingUrl</span>
                             <button type="button" class="button" @onclick="() => CopyUrlAsync(ActivePairingUrl)">Copy</button>
@@ -118,14 +120,16 @@
                                 <img class="gateway-qr device" src="@_deviceQrDataUrl" alt="Login QR for @device.Name" />
                                 <div class="gateway-pair-copy">
                                     <div class="address-toggle">
-                                        <button type="button" class="button @(_deviceQrGlobal ? "" : "primary")"
-                                                @onclick="() => SetDeviceQrAddress(false)">Local @LanHost</button>
-                                        <button type="button" class="button @(_deviceQrGlobal ? "primary" : "")"
-                                                @onclick="() => SetDeviceQrAddress(true)"
+                                        <button type="button" class="button @(_deviceQrMode == "local" ? "primary" : "")"
+                                                @onclick='() => SetDeviceQrAddress("local")'>Local @LanHost</button>
+                                        <button type="button" class="button @(_deviceQrMode == "remote" ? "primary" : "")"
+                                                @onclick='() => SetDeviceQrAddress("remote")'
+                                                disabled="@(!CanRemote)">Remote</button>
+                                        <button type="button" class="button @(_deviceQrMode == "global" ? "primary" : "")"
+                                                @onclick='() => SetDeviceQrAddress("global")'
                                                 disabled="@(ExternalBaseUrl.Length == 0)">Global</button>
                                     </div>
-                                    <div class="small faint">
-                                        @(_deviceQrGlobal ? "Outside your network." : "Same Wi-Fi only.")</div>
+                                    <div class="small faint">@DeviceQrHint</div>
                                     <div class="small faint">
                                         Scan to sign in as this device. The code works once and expires at
                                         @(_deviceQrExpires?.ToLocalTime().ToString("HH:mm")).
@@ -242,7 +246,14 @@
                         <label class="field-label" for="gateway-upstream-token">Upstream token</label>
                         <input id="gateway-upstream-token" type="password" class="input" autocomplete="off"
                                placeholder="@(_hasUpstreamAuthorization ? "stored - type to replace" : "optional")"
+                               disabled="@(!string.IsNullOrWhiteSpace(_upstreamSecret))"
                                @bind="_upstreamAuthorization" @bind:after="SaveGatewaySettingsAsync" />
+                    </div>
+                    <div class="field" style="flex: 2 1 16rem;">
+                        <label class="field-label">Use a Vault secret</label>
+                        <SecretSelect Value="@_upstreamSecret" ValueChanged="OnUpstreamSecretChanged"
+                                      EmptyLabel="Type a token"
+                                      Title="Use a named upstream token from Settings > Vault." />
                     </div>
                     <button type="button" class="button" @onclick="ClearUpstreamAuthorizationAsync"
                             disabled="@(!_hasUpstreamAuthorization)">
@@ -250,6 +261,13 @@
                     </button>
                     <span class="status @HealthClass">@HealthLabel</span>
                 </div>
+                @if (!string.IsNullOrWhiteSpace(_upstreamSecret) &&
+                     string.IsNullOrWhiteSpace(Gateway.UpstreamAuthorization))
+                {
+                    <div class="small faint">
+                        Vault secret <span class="mono">@_upstreamSecret</span> is missing or unreadable.
+                    </div>
+                }
                 <div class="small faint">@(_health?.Detail ?? "Checking the upstream Studio...")</div>
             }
 
@@ -318,7 +336,7 @@
     private string _lanPairingUrl = "";
     private string _globalPairingUrl = "";
     private string _externalUrl = "";
-    private bool _useGlobal;
+    private string _pairingMode = "local";
     private bool _detectingIp;
     private string? _publicIp;
     private bool? _firewallAllowed;
@@ -330,7 +348,7 @@
     private string _deviceLoginToken = "";
     private string _deviceQrUrl = "";
     private string _deviceQrDataUrl = "";
-    private bool _deviceQrGlobal;
+    private string _deviceQrMode = "local";
     private DateTimeOffset? _deviceQrExpires;
     private static readonly TimeSpan DeviceLoginLifetime = TimeSpan.FromMinutes(5);
 
@@ -350,8 +368,44 @@
 
     private string LanHost => _addresses.FirstOrDefault()?.Address ?? "this PC's LAN address";
 
-    private string ActivePairingUrl =>
-        _useGlobal && _globalPairingUrl.Length > 0 ? _globalPairingUrl : _lanPairingUrl;
+    private bool CanRemote =>
+        AccountSession.IsSignedIn && Presence.InstanceId is { Length: > 0 };
+
+    private string RemoteBaseUrl =>
+        CanRemote ? Registry.VanityUrl(AccountSession.Account!.Handle) : "";
+
+    private string RemotePairingUrl =>
+        _offer is not null && CanRemote
+            ? $"{RemoteBaseUrl}/pair?t={Uri.EscapeDataString(_offer.Token)}&i={Uri.EscapeDataString(Presence.InstanceId!)}"
+            : "";
+
+    private string RemoteDeviceUrl =>
+        _deviceLoginToken.Length > 0 && CanRemote
+            ? $"{RemoteBaseUrl}/pair/device?t={Uri.EscapeDataString(_deviceLoginToken)}&i={Uri.EscapeDataString(Presence.InstanceId!)}"
+            : "";
+
+    private string ActivePairingUrl => _pairingMode switch
+    {
+        "remote" when RemotePairingUrl.Length > 0 => RemotePairingUrl,
+        "global" when _globalPairingUrl.Length > 0 => _globalPairingUrl,
+        _ => _lanPairingUrl,
+    };
+
+    private string PairingHint =>
+        _pairingMode == "remote"
+            ? (Tunnel.IsConnected
+                ? $"Through {AccountSession.Account?.Handle}.integral2u.com. Works on any network while this computer runs Studio."
+                : $"Through {AccountSession.Account?.Handle}.integral2u.com. The tunnel is still connecting; the page says so until it is up.")
+        : _pairingMode == "global"
+            ? (_globalPairingUrl.Length == 0
+                ? "Global needs a public address. Choose Global and Studio will find one."
+                : "Outside your network. Needs router port forwarding.")
+        : "Same Wi-Fi only.";
+
+    private string DeviceQrHint =>
+        _deviceQrMode == "remote" ? "Works on any network while Studio is running."
+        : _deviceQrMode == "global" ? "Outside your network."
+        : "Same Wi-Fi only.";
 
     private string LanBaseUrl =>
         string.IsNullOrWhiteSpace(_selectedAddress)
@@ -368,6 +422,7 @@
     private string _mode = GatewayConfigModes.Local;
     private string _upstreamUrl = "";
     private string _upstreamAuthorization = "";
+    private string? _upstreamSecret;
     private string _gatewaySecret = "";
     private bool _hasUpstreamAuthorization;
     private UpstreamHealth? _health;
@@ -425,7 +480,10 @@
             ? GatewayConfigModes.Proxy
             : GatewayConfigModes.Local;
         _upstreamUrl = config.UpstreamUrl ?? "";
-        _hasUpstreamAuthorization = !string.IsNullOrWhiteSpace(config.UpstreamAuthorizationProtected);
+        _upstreamSecret = config.UpstreamAuthorizationSecret;
+        _hasUpstreamAuthorization =
+            !string.IsNullOrWhiteSpace(config.UpstreamAuthorizationProtected) ||
+            !string.IsNullOrWhiteSpace(config.UpstreamAuthorizationSecret);
         _gatewaySecret = Gateway.GatewaySecret ?? "";
         _externalUrl = Gateway.ExternalUrl ?? "";
     }
@@ -437,6 +495,8 @@
         try
         {
             Gateway.SaveProxySettings(_mode, _upstreamUrl, _upstreamAuthorization, _gatewaySecret);
+            if (!string.IsNullOrWhiteSpace(_upstreamSecret))
+                Gateway.UseUpstreamAuthorizationSecret(_upstreamSecret);
             _upstreamAuthorization = "";
             LoadSettings();
             _error = null;
@@ -499,10 +559,33 @@
         return Task.CompletedTask;
     }
 
+    private async Task OnUpstreamSecretChanged(string? name)
+    {
+        _upstreamSecret = name;
+        if (!string.IsNullOrWhiteSpace(name))
+        {
+            Gateway.UseUpstreamAuthorizationSecret(name);
+            _upstreamAuthorization = "";
+            _status = $"Upstream token uses Vault secret {name}.";
+            _error = null;
+            await RefreshHealthAsync();
+            return;
+        }
+
+        if (Gateway.Config.UpstreamAuthorizationSecret is not null)
+        {
+            Gateway.UseUpstreamAuthorizationSecret(null);
+            _status = "Vault reference removed. Type a token or choose a secret.";
+            _error = null;
+            await RefreshHealthAsync();
+        }
+    }
+
     private async Task ClearUpstreamAuthorizationAsync()
     {
         Gateway.SaveProxySettings(_mode, _upstreamUrl, clearAuthorization: true);
         _upstreamAuthorization = "";
+        _upstreamSecret = null;
         LoadSettings();
         _status = "Upstream token cleared.";
         await RefreshHealthAsync();
@@ -513,14 +596,21 @@
         _globalPairingUrl = _offer is not null && !string.IsNullOrWhiteSpace(_externalUrl)
             ? $"{_externalUrl.Trim().TrimEnd('/')}/pair?t={Uri.EscapeDataString(_offer.Token)}"
             : "";
-        if (_globalPairingUrl.Length == 0) _useGlobal = false;
+        if (_globalPairingUrl.Length == 0) _pairingMode = "local";
+        if (_pairingMode == "remote" && !CanRemote) _pairingMode = "local";
         _qrDataUrl = _offer is null ? "" : GatewayService.QrDataUrl(ActivePairingUrl);
         RefreshDeviceQr();
     }
 
-    private void SetAddressChoice(bool global)
+    private void SetPairingMode(string mode)
     {
-        _useGlobal = global && _globalPairingUrl.Length > 0;
+        if (mode == "remote" && !CanRemote)
+            return;
+
+        if (mode == "global" && _globalPairingUrl.Length == 0)
+            return;
+
+        _pairingMode = mode;
         _qrDataUrl = _offer is null ? "" : GatewayService.QrDataUrl(ActivePairingUrl);
     }
 
@@ -542,25 +632,37 @@
 
         _deviceQrId = device.Id;
         _deviceLoginToken = token;
-        _deviceQrGlobal = _useGlobal && ExternalBaseUrl.Length > 0;
+        _deviceQrMode = CanRemote ? _pairingMode : (_pairingMode == "global" && ExternalBaseUrl.Length > 0 ? "global" : "local");
         _deviceQrExpires = DateTimeOffset.UtcNow.Add(DeviceLoginLifetime);
         RefreshDeviceQr();
         _status = $"Login code ready for {device.Name}. Scan it within 5 minutes; it works once.";
     }
 
-    private void SetDeviceQrAddress(bool global)
+    private void SetDeviceQrAddress(string mode)
     {
-        _deviceQrGlobal = global && ExternalBaseUrl.Length > 0;
+        if (mode == "remote" && !CanRemote)
+            return;
+
+        if (mode == "global" && ExternalBaseUrl.Length == 0)
+            return;
+
+        _deviceQrMode = mode;
         RefreshDeviceQr();
     }
 
     private void RefreshDeviceQr()
     {
         if (_deviceQrId is null || _deviceLoginToken.Length == 0) return;
-        if (_deviceQrGlobal && ExternalBaseUrl.Length == 0) _deviceQrGlobal = false;
+        if (_deviceQrMode == "global" && ExternalBaseUrl.Length == 0) _deviceQrMode = "local";
+        if (_deviceQrMode == "remote" && !CanRemote) _deviceQrMode = "local";
 
-        string baseUrl = _deviceQrGlobal ? ExternalBaseUrl : LanBaseUrl;
-        _deviceQrUrl = $"{baseUrl}/pair/device?t={Uri.EscapeDataString(_deviceLoginToken)}";
+        _deviceQrUrl = _deviceQrMode switch
+        {
+            "remote" => RemoteDeviceUrl,
+            "global" => $"{ExternalBaseUrl}/pair/device?t={Uri.EscapeDataString(_deviceLoginToken)}",
+            _ => $"{LanBaseUrl}/pair/device?t={Uri.EscapeDataString(_deviceLoginToken)}",
+        };
+
         _deviceQrDataUrl = GatewayService.QrDataUrl(_deviceQrUrl);
     }
 
@@ -570,7 +672,7 @@
         _deviceLoginToken = "";
         _deviceQrUrl = "";
         _deviceQrDataUrl = "";
-        _deviceQrGlobal = false;
+        _deviceQrMode = "local";
         _deviceQrExpires = null;
     }
 
@@ -588,7 +690,7 @@
             return;
         }
 
-        SetAddressChoice(true);
+        SetPairingMode("global");
         _status = "Global address selected. Works from mobile data or another network; same Wi-Fi may still use Local.";
     }
 

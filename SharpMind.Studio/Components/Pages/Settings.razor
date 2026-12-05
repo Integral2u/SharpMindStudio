@@ -39,12 +39,14 @@
 </div>
 
 <div class="settings-tabs">
-    <a class="settings-tab @(_tab == "appearance" ? "selected" : "")" href="/settings?tab=appearance" data-enhance-nav="false">Appearance</a>
+    <a class="settings-tab @(_tab == "appearance" ? "selected" : "")" href="/settings?tab=appearance" data-enhance-nav="false">UI &amp; Appearance</a>
     <a class="settings-tab @(_tab == "system" ? "selected" : "")" href="/settings?tab=system" data-enhance-nav="false">System</a>
     <a class="settings-tab @(_tab == "families" ? "selected" : "")" href="/settings?tab=families" data-enhance-nav="false">Families</a>
     <a class="settings-tab @(_tab == "models" ? "selected" : "")" href="/settings?tab=models" data-enhance-nav="false">Models</a>
     <a class="settings-tab @(_tab == "openrouter" ? "selected" : "")" href="/settings?tab=openrouter" data-enhance-nav="false">Providers</a>
+    <a class="settings-tab @(_tab == "vault" ? "selected" : "")" href="/settings?tab=vault" data-enhance-nav="false">Vault</a>
     <a class="settings-tab @(_tab == "pair" ? "selected" : "")" href="/settings?tab=pair" data-enhance-nav="false">Pair</a>
+    <a class="settings-tab @(_tab == "account" ? "selected" : "")" href="/settings?tab=account" data-enhance-nav="false">Account</a>
     <span style="margin-left:auto">
         <WikiGuideLink Page="settings" Label="Settings guide" Class="settings-tab" />
     </span>
@@ -92,6 +94,8 @@
         </div>
     </details>
 
+    <SettingsMcpPanel />
+
     <details class="panel settings-collapsible">
         <summary class="panel-head">
             <div>
@@ -121,17 +125,6 @@
             <InferenceProfileEditor Value="_system" ValueChanged="SaveSystemFromEditor"
                                     Generators="Workspace.Builders.Generators"
                                     Caches="Workspace.Builders.Caches" />
-
-            <details class="settings-subgroup" open>
-                <summary class="settings-subgroup-head">
-                    <div>
-                        <div class="eyebrow">Tools</div>
-                        <h3>Tool permissions</h3>
-                    </div>
-                    <span class="faint small mono">defaults for every model</span>
-                </summary>
-                <ToolPermissionEditor Value="Inference.SystemTools" ValueChanged="SaveSystemTools" />
-            </details>
 
             <details class="settings-subgroup">
                 <summary class="settings-subgroup-head">
@@ -174,8 +167,6 @@
                 </div>
             </details>
 
-            <SettingsMcpPanel />
-
             <div class="status-line">@_status</div>
         </div>
     </details>
@@ -183,6 +174,8 @@
     <SystemSkillsEditor />
 
     <SystemToolsEditor />
+
+    <ArchivedProjectsEditor />
 
     <PluginComponentsEditor />
 
@@ -209,29 +202,16 @@
         </div>
     </details>
 
-    <details class="panel settings-collapsible">
-        <summary class="panel-head">
-            <div>
-                <div class="eyebrow">Desktop</div>
-                <h2>Window behaviour</h2>
-            </div>
-            <span class="faint small mono">desktop app only</span>
-        </summary>
-        <div class="panel-body stack">
-            <div class="field">
-                <label class="field-label" for="close-to-tray">When I close the window</label>
-                <select id="close-to-tray" class="input" @onchange="SetCloseToTray">
-                    <option value="true" selected="@_closeToTray">Minimize to tray (default)</option>
-                    <option value="false" selected="@(!_closeToTray)">Exit Studio</option>
-                </select>
-            </div>
-            <div class="small faint">
-                The desktop shell reads this when the close button is pressed. The browser UI is unaffected.
-            </div>
-            <div class="status-line">@_closeToTrayStatus</div>
-        </div>
-    </details>
+}
 
+else if (_tab == "account")
+{
+    <SettingsAccountPanel />
+}
+
+else if (_tab == "vault")
+{
+    <SettingsVaultPanel />
 }
 
 else if (_tab == "openrouter")
@@ -261,9 +241,10 @@ else if (_tab == "openrouter")
                 <div class="settings-subgroup-body stack">
             <p class="small faint">
                 A Compute host is the SharpMind server image: one model, chat completions and
-                training jobs. Use <strong>Local Docker</strong> for a container on this PC and
-                <strong>Remote host</strong> for Runpod or any other machine. The token is encrypted
-                with the same local key box as the other provider secrets.
+                training jobs. Use <strong>Local Docker</strong> for a container on this PC,
+                <strong>Vultr</strong> or <strong>Akamai Cloud (Linode)</strong> for a cloud
+                instance, or <strong>Remote host</strong> for any other machine. The token is
+                encrypted with the same local key box as the other provider secrets.
             </p>
 
             <div class="row">
@@ -279,7 +260,16 @@ else if (_tab == "openrouter")
             }
             @if (_computeError is not null && _computeErrorHostId is null)
             {
-                <div class="error-line">@_computeError</div>
+                <div class="error-line remote-host-error">
+                    <span>@_computeError</span>
+                    <button type="button" class="button compact" @onclick="RetryComputeErrorAsync"
+                            disabled="@(_computeBusy || Compute.DefaultProviderId is null)">
+                        Retry
+                    </button>
+                    <button type="button" class="button compact" @onclick="DismissComputeError">
+                        Dismiss
+                    </button>
+                </div>
             }
 
             @if (_computeEditing)
@@ -334,13 +324,19 @@ else if (_tab == "openrouter")
                                 <input id="compute-token" class="input"
                                        type="@(_computeShowToken ? "text" : "password")" @bind="_computeToken"
                                        placeholder="@(_editingComputeId is null ? "Leave blank to generate" : "leave blank to keep")"
-                                       autocomplete="off" />
+                                       autocomplete="off"
+                                       disabled="@(!string.IsNullOrWhiteSpace(_computeTokenSecret))" />
                                 <button type="button" class="button" @onclick="GenerateComputeToken"
+                                        disabled="@(!string.IsNullOrWhiteSpace(_computeTokenSecret))"
                                         title="Create a strong bearer token; it is saved with this host.">Generate</button>
-                                <button type="button" class="button" @onclick="() => _computeShowToken = !_computeShowToken">
+                                <button type="button" class="button" @onclick="() => _computeShowToken = !_computeShowToken"
+                                        disabled="@(!string.IsNullOrWhiteSpace(_computeTokenSecret))">
                                     @(_computeShowToken ? "Hide" : "Show")
                                 </button>
                             </div>
+                            <SecretSelect Value="@_computeTokenSecret" ValueChanged="OnComputeTokenSecretChanged"
+                                          EmptyLabel="Type a token"
+                                          Title="Use a named host token from Settings > Vault." />
                             <span class="small faint">
                                 The same value as <span class="mono">SHARPMIND_TOKEN</span> on the host.
                                 A generated token is saved with this host, so Studio and the container always match.
@@ -401,7 +397,11 @@ else if (_tab == "openrouter")
                                 <label class="field-label" for="runpod-key">Runpod API key</label>
                                 <input id="runpod-key" class="input" type="password" @bind="_runpodKey"
                                        autocomplete="off"
+                                       disabled="@(!string.IsNullOrWhiteSpace(_runpodKeySecret))"
                                        placeholder="@(_editingComputeId is null ? "rpa_..." : "leave blank to keep")" />
+                                <SecretSelect Value="@_runpodKeySecret" ValueChanged="OnRunpodKeySecretChanged"
+                                              EmptyLabel="Type a key"
+                                              Title="Use a named Runpod key from Settings > Vault." />
                                 <span class="small faint">
                                     Optional. With a key, save the host and use <strong>Deploy pod</strong>
                                     on its card; Studio creates and can terminate the pod for you.
@@ -522,13 +522,23 @@ else if (_tab == "openrouter")
                                 <label class="field-label" for="compute-ssh-passphrase">Key passphrase</label>
                                 <input id="compute-ssh-passphrase" class="input" type="password"
                                        @bind="_computeSshPassphrase" autocomplete="off"
+                                       disabled="@(!string.IsNullOrWhiteSpace(_computeSshPassphraseSecret))"
                                        placeholder="@(_editingComputeId is null ? "if the key is encrypted" : "leave blank to keep")" />
+                                <SecretSelect Value="@_computeSshPassphraseSecret"
+                                              ValueChanged="OnSshPassphraseSecretChanged"
+                                              EmptyLabel="Type a passphrase"
+                                              Title="Use a named passphrase from Settings > Vault." />
                             </div>
                             <div class="field">
                                 <label class="field-label" for="compute-ssh-password">SSH password</label>
                                 <input id="compute-ssh-password" class="input" type="password"
                                        @bind="_computeSshPassword" autocomplete="off"
+                                       disabled="@(!string.IsNullOrWhiteSpace(_computeSshPasswordSecret))"
                                        placeholder="@(_editingComputeId is null ? "alternative to a key" : "leave blank to keep")" />
+                                <SecretSelect Value="@_computeSshPasswordSecret"
+                                              ValueChanged="OnSshPasswordSecretChanged"
+                                              EmptyLabel="Type a password"
+                                              Title="Use a named SSH password from Settings > Vault." />
                                 <span class="small faint">Stored encrypted with the same local key as the token.</span>
                             </div>
                             <div class="field training-form-wide">
@@ -628,6 +638,10 @@ else if (_tab == "openrouter")
                         {
                             <text>1. Deploy pod · 2. Upload a model for Chat · 3. Train (no model needed)</text>
                         }
+                        else if (provider.Prefab == ComputeProviderPrefabs.Akamai)
+                        {
+                            <text>1. Load account and deploy, 2. upload a model for Chat, 3. train (no model needed)</text>
+                        }
                         else if (provider.Prefab == ComputeProviderPrefabs.Vultr)
                         {
                             <text>1. Set up &amp; deploy over SSH · 2. Upload a model for Chat · 3. Train (no model needed)</text>
@@ -645,6 +659,10 @@ else if (_tab == "openrouter")
                     @if (provider.Prefab == ComputeProviderPrefabs.Vultr)
                     {
                         <VultrPanel ProviderId="@provider.Id" OnChanged="RefreshComputeView" />
+                    }
+                    @if (provider.Prefab == ComputeProviderPrefabs.Akamai)
+                    {
+                        <AkamaiPanel ProviderId="@provider.Id" OnChanged="RefreshComputeView" />
                     }
                     @if (needsDeploy)
                     {
@@ -730,7 +748,17 @@ else if (_tab == "openrouter")
                         }
                         @if (_computeError is not null && _computeErrorHostId == provider.Id)
                         {
-                            <div class="error-line">@_computeError</div>
+                            <div class="error-line remote-host-error">
+                                <span>@_computeError</span>
+                                <button type="button" class="button compact"
+                                        @onclick="() => TestComputeAsync(provider.Id)"
+                                        disabled="@_computeBusy">
+                                    Retry
+                                </button>
+                                <button type="button" class="button compact" @onclick="DismissComputeError">
+                                    Dismiss
+                                </button>
+                            </div>
                         }
                     </div>
 
@@ -786,7 +814,7 @@ else if (_tab == "openrouter")
                                     <span class="small mono">@(provider.RunpodPodStatus ?? "no pod")</span>
                                     <button type="button" class="button primary"
                                             @onclick="() => DeployRunpodAsync(provider.Id)"
-                                            disabled="@_runpodBusy"
+                                            disabled="@(_runpodBusy || RunpodPodLive(provider))"
                                             title="Create a Runpod GPU pod from the server image and wire this host to it.">
                                         @(_runpodBusy ? "Deploying…" : "Deploy pod")
                                     </button>
@@ -800,6 +828,13 @@ else if (_tab == "openrouter")
                                             title="Terminate the Runpod pod and stop its billing.">Terminate</button>
                                 </div>
                             </div>
+                            @if (RunpodPodLive(provider))
+                            {
+                                <div class="small" style="color: var(--warn);">
+                                    This host already tracks pod <span class="mono">@provider.RunpodPodId</span>
+                                    (@provider.RunpodPodStatus). Terminate it first, or duplicate this host to run another.
+                                </div>
+                            }
                             @if (_runpodStatus is { Length: > 0 })
                             {
                                 <div class="status-line">@_runpodStatus</div>
@@ -849,6 +884,15 @@ else if (_tab == "openrouter")
                                 <strong>Edit → Save host</strong> first. When the pod reports RUNNING,
                                 Studio fills the API and Studio URLs and tests the host.
                             </div>
+                        </div>
+                    }
+                    else if ((provider.Prefab is ComputeProviderPrefabs.Vultr
+                                  or ComputeProviderPrefabs.Akamai)
+                             && string.IsNullOrWhiteSpace(provider.SshHost))
+                    {
+                        <div class="small faint">
+                            Deploy the cloud instance from the provider panel above. SSH setup
+                            appears here after Studio has a public address for the host.
                         </div>
                     }
                     else
@@ -950,9 +994,9 @@ else if (_tab == "pair")
         <div class="panel-body stack">
             <label class="tool-toggle">
                 <input type="checkbox" checked="@_lanEnabled" @onchange="SetLanEnabled" />
-                <span>Allow LAN device pairing</span>
+                <span>Allow phone access</span>
             </label>
-            <div class="small faint">Lets phones on this network connect. Takes effect immediately; no restart needed. Pairing setup stays loopback-only.</div>
+            <div class="small faint">Lets paired phones connect on this network, and through your account's integral2u.com address while you are signed in. Takes effect immediately; no restart needed. Pairing setup stays loopback-only.</div>
             <div class="status-line">@_lanStatus</div>
 
             <GatewayAdminPanel LanEnabled="_lanEnabled" />
@@ -997,6 +1041,9 @@ else if (_tab == "families")
                 <ToolPermissionEditor Value="FamilyToolsValue" ValueChanged="SaveFamilyTools"
                                       AllowInherit="true" Effective="FamilyToolsEffective" />
                 <span class="small faint">Unset tools inherit from System. Changes apply immediately.</span>
+
+                <div class="eyebrow" style="margin-top:1rem;">Command line</div>
+                <CommandAccessEditor Scope="family" FamilyId="_selectedFamilyId" />
             }
         </div>
     </details>
@@ -1072,6 +1119,10 @@ else if (_tab == "models")
                 <ToolPermissionEditor Value="ModelToolsValue" ValueChanged="SaveModelTools"
                                       AllowInherit="true" Effective="ModelToolsEffective" />
                 <span class="small faint">Unset tools inherit from the family, then System. Changes apply immediately.</span>
+
+                <div class="eyebrow" style="margin-top:1rem;">Command line</div>
+                <CommandAccessEditor Scope="model" ModelPath="_selectedModelPath"
+                                     FamilyId="SelectedModelFamilyId" />
             }
         </div>
     </details>
@@ -1101,6 +1152,29 @@ else if (_tab == "models")
 else
 {
     <SettingsAppearancePanel />
+
+    <details class="panel settings-collapsible">
+        <summary class="panel-head">
+            <div>
+                <div class="eyebrow">Desktop</div>
+                <h2>Window behaviour</h2>
+            </div>
+            <span class="faint small mono">desktop app only</span>
+        </summary>
+        <div class="panel-body stack">
+            <div class="field">
+                <label class="field-label" for="close-to-tray">When I close the window</label>
+                <select id="close-to-tray" class="input" @onchange="SetCloseToTray">
+                    <option value="true" selected="@_closeToTray">Minimize to tray (default)</option>
+                    <option value="false" selected="@(!_closeToTray)">Exit Studio</option>
+                </select>
+            </div>
+            <div class="small faint">
+                The desktop shell reads this when the close button is pressed. The browser UI is unaffected.
+            </div>
+            <div class="status-line">@_closeToTrayStatus</div>
+        </div>
+    </details>
 }
 
 

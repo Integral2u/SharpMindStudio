@@ -559,6 +559,8 @@ button.nav-chat-link {
     border-bottom: 1px solid var(--line);
     background: var(--panel);
     backdrop-filter: blur(12px);
+    position: relative;
+    z-index: 65;
 }
 
 .topbar-title {
@@ -590,16 +592,17 @@ button.nav-chat-link {
 .topbar-links a:hover { color: var(--text); }
 .topbar-links .sponsor {
     padding: .24rem .7rem;
-    border: 1px solid rgba(var(--accent-rgb), .3);
+    border: 1px solid var(--line);
     border-radius: 99px;
-    color: var(--accent);
+    color: var(--faint);
     font-size: .7rem;
     font-weight: 600;
+    text-decoration: none;
 }
 .topbar-links .sponsor:hover {
-    color: var(--accent);
-    border-color: rgba(var(--accent-rgb), .55);
-    background: rgba(var(--accent-rgb), .08);
+    color: var(--text);
+    border-color: var(--line-strong);
+    background: transparent;
 }
 .topbar-links .powered {
     padding: .24rem .7rem;
@@ -624,6 +627,170 @@ button.nav-chat-link {
     border-radius: 50%;
     background: var(--accent);
     box-shadow: 0 0 0 .2rem rgba(var(--accent-rgb), .12);
+}
+.dot.off {
+    background: var(--faint);
+    box-shadow: none;
+}
+
+/* Presence chip: status plus a right-click account menu. */
+.presence-chip {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: .45rem;
+    outline: none;
+    cursor: context-menu;
+}
+.presence-menu {
+    position: absolute;
+    top: calc(100% + .45rem);
+    left: 0;
+    z-index: 2000;
+    min-width: 14rem;
+    display: grid;
+    gap: .1rem;
+    padding: .35rem;
+    border: 1px solid var(--line-strong);
+    border-radius: .55rem;
+    background: var(--panel);
+    box-shadow: 0 14px 36px rgba(0, 0, 0, .38);
+    cursor: default;
+}
+.presence-menu-head {
+    display: grid;
+    gap: .1rem;
+    padding: .35rem .55rem .45rem;
+    border-bottom: 1px solid var(--line);
+}
+.presence-menu-item {
+    width: 100%;
+    padding: .4rem .55rem;
+    border: 0;
+    border-radius: .35rem;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-size: .78rem;
+    text-align: left;
+    text-decoration: none;
+    cursor: pointer;
+}
+.presence-menu-item:hover {
+    background: var(--overlay);
+}
+
+/* Guest identity: who they are, whose studio, and a way out. */
+.guest-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: .45rem;
+    color: var(--faint);
+    cursor: pointer;
+}
+.guest-signout {
+    color: var(--text);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+.guest-signout:hover {
+    color: var(--accent);
+}
+
+/* Instance rows in the account panel: dot, name, platform, last seen, revoke. */
+.instance-list {
+    display: grid;
+    gap: .3rem;
+    padding: .45rem .55rem;
+    border: 1px solid var(--line);
+    border-radius: .5rem;
+    background: var(--overlay);
+}
+.instance-row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto auto auto;
+    align-items: center;
+    gap: .55rem;
+}
+.instance-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.guest-card {
+    border: 1px solid var(--line);
+    border-radius: .45rem;
+    background: var(--panel-soft);
+}
+
+.guest-card .instance-row {
+    grid-template-columns: auto auto minmax(0, 1fr) auto auto auto;
+    padding: .35rem .45rem;
+}
+
+.guest-toggle {
+    width: 1.1rem;
+    height: 1.4rem;
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    font-family: var(--mono);
+    font-size: .8rem;
+    cursor: pointer;
+}
+
+.guest-toggle:hover {
+    color: var(--text);
+}
+
+.guest-matrix {
+    display: flex;
+    flex-direction: column;
+    gap: .5rem;
+    max-height: 20rem;
+    padding: .55rem .65rem .65rem;
+    overflow-y: auto;
+    border-top: 1px solid var(--line);
+}
+
+.guest-matrix-group {
+    display: flex;
+    flex-direction: column;
+    gap: .15rem;
+}
+
+.guest-share-row {
+    display: flex;
+    align-items: center;
+    gap: .45rem;
+    min-width: 0;
+    font-size: .78rem;
+}
+
+.guest-share-row > span:not(.small) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.guest-share-row.via-project {
+    opacity: .65;
+}
+
+.guest-tools {
+    margin-top: .15rem;
+    padding-top: .45rem;
+    border-top: 1px solid var(--line);
+}
+
+.guest-tools > summary {
+    cursor: pointer;
+    color: var(--muted);
+}
+
+.guest-tools > p {
+    margin: .4rem 0 .55rem;
 }
 
 .nav-badge {
@@ -832,4 +999,110 @@ body[data-appearance="light"] .studio-version a {
 
 body[data-appearance="light"] .topbar {
     background: var(--panel);
+}
+
+/* The account panel supplies its own reveal control; hide the engine's duplicate. */
+input::-ms-reveal,
+input::-ms-clear {
+    display: none;
+}
+
+/* Sharing --------------------------------------------------------------- */
+
+.nav-shared {
+    flex: 0 0 auto;
+    padding: 0 .3rem;
+    border: 1px solid rgba(var(--accent-rgb), .35);
+    border-radius: .3rem;
+    color: var(--accent);
+    background: rgba(var(--accent-rgb), .08);
+    font-family: var(--mono);
+    font-size: .54rem;
+    letter-spacing: .06em;
+    line-height: 1.35;
+    text-transform: uppercase;
+}
+
+.work-project-identity > .nav-shared,
+.nav-chat-main > .nav-shared {
+    align-self: flex-start;
+}
+
+.share-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 70;
+    background: rgba(0, 0, 0, .45);
+    backdrop-filter: blur(1px);
+}
+
+.share-drawer {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 71;
+    width: min(23rem, 92vw);
+    display: flex;
+    flex-direction: column;
+    gap: .7rem;
+    padding: 1rem;
+    overflow-y: auto;
+    border-left: 1px solid var(--line);
+    background: var(--panel);
+    box-shadow: -1.4rem 0 3rem rgba(0, 0, 0, .35);
+}
+
+.share-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: .75rem;
+}
+
+.share-head h2 {
+    margin: .1rem 0 0;
+    font-size: 1rem;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+}
+
+.share-warning {
+    padding: .6rem .7rem;
+    border: 1px solid rgba(var(--accent-rgb), .4);
+    border-radius: .45rem;
+    background: rgba(var(--accent-rgb), .08);
+    color: var(--text);
+    font-size: .76rem;
+    line-height: 1.45;
+}
+
+.share-guest {
+    display: flex;
+    align-items: center;
+    gap: .5rem;
+    padding: .4rem .45rem;
+    border-radius: .4rem;
+    cursor: pointer;
+}
+
+.share-guest:hover {
+    background: var(--overlay);
+}
+
+.share-guest-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: .82rem;
+}
+
+.share-online {
+    width: .45rem;
+    height: .45rem;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 0 .15rem rgba(var(--accent-rgb), .18);
 }

@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using SharpMind.Studio.Core.Vault;
 
 namespace SharpMind.Studio.Core.Mcp;
 
@@ -17,17 +18,54 @@ public sealed class McpServerHost : IAsyncDisposable
 {
     private sealed record Entry(
         McpServerSettings Settings,
-        McpStdioClient Client,
+        McpServerClient Client,
         IReadOnlyList<McpToolInfo> Tools,
         DateTimeOffset LastUsed);
 
     private readonly Lock _gate = new();
     private readonly Dictionary<string, Entry> _running = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ISecretResolver _secrets;
+    private readonly IMcpAccessTokenProvider? _tokens;
+    private readonly TimeProvider _time;
+
+    /// <summary>Capabilities advertised to every MCP server, e.g. A2UI catalogs.</summary>
+    public JsonObject? ClientCapabilities { get; set; }
+
+    /// <summary>Per-call <c>_meta</c> for stateless HTTP servers.</summary>
+    public JsonObject? CallMeta { get; set; }
+
+    public McpServerHost()
+        : this(NullSecretResolver.Instance, null, TimeProvider.System)
+    {
+    }
+
+    public McpServerHost(TimeProvider time)
+        : this(NullSecretResolver.Instance, null, time)
+    {
+    }
+
+    public McpServerHost(ISecretResolver secrets)
+        : this(secrets, null, TimeProvider.System)
+    {
+    }
+
+    public McpServerHost(
+        ISecretResolver secrets,
+        IMcpAccessTokenProvider? tokens,
+        TimeProvider time)
+    {
+        _secrets = secrets ?? NullSecretResolver.Instance;
+        _tokens = tokens;
+        _time = time ?? TimeProvider.System;
+    }
 
     public bool IsRunning(string serverId)
     {
         lock (_gate) return _running.ContainsKey(serverId);
     }
+
+    /// <summary>A server was stopped, including by the idle sweep.</summary>
+    public event Action<string>? Stopped;
 
     public IReadOnlyList<McpServerTools> Connected
     {
@@ -63,7 +101,9 @@ public sealed class McpServerHost : IAsyncDisposable
             throw new UnauthorizedAccessException(
                 $"Running MCP server '{server.Name}' needs the Run permission for this project.");
 
-        McpStdioClient client = McpStdioClient.Start(server);
+        McpServerClient client = McpClientFactory.Create(server, _secrets, _tokens);
+        client.Capabilities = ClientCapabilities;
+        client.CallMeta = CallMeta;
         try
         {
             await client.InitializeAsync(cancellationToken).ConfigureAwait(false);
@@ -79,7 +119,7 @@ public sealed class McpServerHost : IAsyncDisposable
                     return raced.Tools;
                 }
 
-                _running[server.Id] = new Entry(server, client, tools, DateTimeOffset.UtcNow);
+                _running[server.Id] = new Entry(server, client, tools, _time.GetUtcNow());
             }
 
             return tools;
@@ -103,11 +143,48 @@ public sealed class McpServerHost : IAsyncDisposable
             if (!_running.TryGetValue(serverId, out Entry? found))
                 throw new InvalidOperationException($"MCP server '{serverId}' is not connected.");
             entry = found;
-            _running[serverId] = entry with { LastUsed = DateTimeOffset.UtcNow };
+            _running[serverId] = entry with { LastUsed = _time.GetUtcNow() };
         }
 
         return await entry.Client
             .CallToolAsync(tool, arguments, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    public async Task<IReadOnlyList<McpResourceInfo>> ListResourcesAsync(
+        string serverId,
+        CancellationToken cancellationToken = default)
+    {
+        Entry entry;
+        lock (_gate)
+        {
+            if (!_running.TryGetValue(serverId, out Entry? found))
+                throw new InvalidOperationException($"MCP server '{serverId}' is not connected.");
+            entry = found;
+            _running[serverId] = entry with { LastUsed = _time.GetUtcNow() };
+        }
+
+        return await entry.Client
+            .ListResourcesAsync(cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    public async Task<IReadOnlyList<McpResourceContent>> ReadResourceAsync(
+        string serverId,
+        string uri,
+        CancellationToken cancellationToken = default)
+    {
+        Entry entry;
+        lock (_gate)
+        {
+            if (!_running.TryGetValue(serverId, out Entry? found))
+                throw new InvalidOperationException($"MCP server '{serverId}' is not connected.");
+            entry = found;
+            _running[serverId] = entry with { LastUsed = _time.GetUtcNow() };
+        }
+
+        return await entry.Client
+            .ReadResourceAsync(uri, cancellationToken)
             .ConfigureAwait(false);
     }
 
@@ -119,14 +196,33 @@ public sealed class McpServerHost : IAsyncDisposable
             if (_running.Remove(serverId, out Entry? found)) entry = found;
         }
 
-        if (entry is not null) await entry.Client.DisposeAsync().ConfigureAwait(false);
+        if (entry is not null)
+        {
+            await entry.Client.DisposeAsync().ConfigureAwait(false);
+            Stopped?.Invoke(serverId);
+        }
+    }
+
+    /// <summary>
+    /// Applies a saved change, such as a new idle timeout, to a server that is
+    /// already running. The tools and process stay as they are.
+    /// </summary>
+    public void UpdateSettings(McpServerSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+
+        lock (_gate)
+        {
+            if (_running.TryGetValue(settings.Id, out Entry? entry))
+                _running[settings.Id] = entry with { Settings = settings };
+        }
     }
 
     /// <summary>Stops every server that has been idle past its own timeout.</summary>
     public async Task StopIdleAsync()
     {
         List<Entry> stale = [];
-        DateTimeOffset now = DateTimeOffset.UtcNow;
+        DateTimeOffset now = _time.GetUtcNow();
 
         lock (_gate)
         {
@@ -140,7 +236,10 @@ public sealed class McpServerHost : IAsyncDisposable
         }
 
         foreach (Entry entry in stale)
+        {
             await entry.Client.DisposeAsync().ConfigureAwait(false);
+            Stopped?.Invoke(entry.Settings.Id);
+        }
     }
 
     public async ValueTask DisposeAsync()

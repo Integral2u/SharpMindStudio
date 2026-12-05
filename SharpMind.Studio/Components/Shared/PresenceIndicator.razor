@@ -1,0 +1,167 @@
+@using SharpMind.Studio.Registry
+@using Microsoft.AspNetCore.Components.Web
+@implements IDisposable
+@inject RegistrySession Session
+@inject InstancePresenceService Presence
+@inject NavigationManager Navigation
+
+<span class="presence-chip"
+      tabindex="-1"
+      @ref="_chip"
+      @oncontextmenu="OpenMenu"
+      @oncontextmenu:preventDefault="true"
+      @onfocusout="OnFocusOut"
+      @onkeydown="OnKeyDown">
+    <span class="dot" style="@DotStyle"></span>
+    <span title="@Detail">@Label</span>
+
+    @if (_menuOpen)
+    {
+        <span class="presence-menu">
+            @if (Session.IsSignedIn)
+            {
+                <span class="presence-menu-head">
+                    <span class="mono small">@Session.Account!.Handle</span>
+                    <span class="faint small">@Session.Account!.Email</span>
+                </span>
+
+                <button type="button" class="presence-menu-item" @onmousedown="OpenAccount">Account settings</button>
+                @if (Session.Plan?.Tier is "paid")
+                {
+                    <button type="button" class="presence-menu-item" @onmousedown="ManageBillingAsync">Manage or cancel plan</button>
+                }
+                else if (Session.Plan?.Tier is "free")
+                {
+                    <button type="button" class="presence-menu-item" @onmousedown="ManageBillingAsync">Upgrade plan</button>
+                }
+                <button type="button" class="presence-menu-item" @onmousedown="SignOutAsync">Sign out</button>
+            }
+            else
+            {
+                <span class="presence-menu-head">
+                    <span class="faint small">Not signed in</span>
+                </span>
+
+                <button type="button" class="presence-menu-item" @onmousedown="OpenAccount">Sign in&hellip;</button>
+            }
+        </span>
+    }
+</span>
+
+@code {
+    private Timer? _timer;
+    private ElementReference _chip;
+    private bool _menuOpen;
+
+    protected override void OnInitialized()
+    {
+        Session.Changed += OnSessionChanged;
+
+        // Presence flips on a background socket, so the chip polls rather than waiting for a
+        // navigation. Three seconds is imperceptible and costs nothing on a desktop app.
+        _timer = new Timer(_ => _ = InvokeAsync(StateHasChanged), state: null, 3000, 3000);
+    }
+
+    private void OnSessionChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        Session.Changed -= OnSessionChanged;
+        _timer?.Dispose();
+    }
+
+    private bool Online => Session.IsSignedIn && Presence.IsOnline;
+
+    // The dot already says connected or not, and the tooltip spells it out; a "· offline" suffix
+    // on the handle was noise.
+    private string Label => Session.IsSignedIn ? Session.Account!.Handle : "offline";
+
+    private string DotStyle => Online
+        ? string.Empty
+        : "background: var(--faint); box-shadow: none;";
+
+    private string Detail =>
+        !Session.IsSignedIn ? "Not signed in. Right-click for account options."
+        : Online ? "Instance online and reachable. Right-click for account options."
+        : Presence.LastError is { Length: > 0 } error
+            ? "Not connected: " + error + ". Right-click for account options."
+        : "Signed in, but the instance is not connected to the registry. Right-click for account options.";
+
+    private void OpenMenu()
+    {
+        _menuOpen = true;
+
+        // Focus the chip so a click anywhere else blurs it and closes the menu, the way a
+        // native context menu behaves.
+        _ = InvokeAsync(async () =>
+        {
+            await Task.Yield();
+
+            try
+            {
+                await _chip.FocusAsync();
+            }
+            catch (Exception)
+            {
+                // The chip was replaced mid-render; the menu is still usable.
+            }
+        });
+    }
+
+    private void OnFocusOut(FocusEventArgs args)
+    {
+        // Clicking away blurs the chip. Menu items run on mousedown, before this fires, so
+        // closing here cannot swallow the action the user clicked.
+        _menuOpen = false;
+    }
+
+    private void OnKeyDown(KeyboardEventArgs args)
+    {
+        if (args.Key == "Escape" && _menuOpen)
+            _menuOpen = false;
+    }
+
+    private void OpenAccount()
+    {
+        _menuOpen = false;
+        Navigation.NavigateTo("/settings?tab=account");
+    }
+
+    private async Task ManageBillingAsync()
+    {
+        _menuOpen = false;
+
+        try
+        {
+            string? url = Session.Plan?.Tier is "paid"
+                ? await Session.CreatePortalUrlAsync()
+                : await Session.CreateCheckoutUrlAsync();
+
+            if (string.IsNullOrWhiteSpace(url))
+            {
+                Navigation.NavigateTo("/settings?tab=account");
+                return;
+            }
+
+            Navigation.NavigateTo(url, forceLoad: true);
+        }
+        catch
+        {
+            Navigation.NavigateTo("/settings?tab=account");
+        }
+    }
+
+    private async Task SignOutAsync()
+    {
+        _menuOpen = false;
+
+        try
+        {
+            await Session.SignOutAsync();
+        }
+        catch (Exception)
+        {
+            // Signing out twice is the same outcome; the session is already local state.
+        }
+    }
+}

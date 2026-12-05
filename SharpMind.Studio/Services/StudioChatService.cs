@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json.Nodes;
+using SharpMind.Inference;
 using SharpMind.Inference.Agent;
 using SharpMind.Inference.Chat;
 #if SHARPMIND_AUDIO
@@ -10,11 +11,13 @@ using SharpMind.Model.Audio;
 using SharpMind.Model.Vision;
 #endif
 using SharpMind.Studio.Core.Agents;
+using SharpMind.Studio.Core.A2ui;
 using SharpMind.Studio.Core.Chat;
 using SharpMind.Studio.Core.Compute;
 using SharpMind.Studio.Core.Inference;
 using SharpMind.Studio.Core.OpenRouter;
 using SharpMind.Studio.Core.Runs;
+using SharpMind.Studio.Core.Sharing;
 using SharpMind.Studio.Core.Training;
 using SharpMind.Studio.Core.Work;
 using SharpMind.Studio.Services.Chat;
@@ -36,8 +39,11 @@ public sealed class StudioChatService : IAsyncDisposable
     private readonly StudioModelHost _host;
     private readonly StudioWorkService _work;
     private readonly StudioDeviceAccess _device;
+    private readonly ShareStore _shares;
+    private readonly GuestToolPolicyStore _guestTools;
     private readonly StudioPluginService _plugins;
     private readonly ThemeService _theme;
+    private readonly StudioA2uiService _a2ui;
     private readonly StudioSafetyService _safety;
     private readonly EmbeddedPluginHost _embedded;
     private readonly ModelToolPermissionStore _modelTools;
@@ -50,7 +56,11 @@ public sealed class StudioChatService : IAsyncDisposable
     private LoadedStudioModel? _loaded;
 #if SHARPMIND_AUDIO
     private Lfm3AudioRuntime? _audioRuntime;
-    private Lfm3TtsRuntime? _ttsRuntime;
+    private ITtsRuntime? _ttsRuntime;
+    private Task? _abandonedTts;
+    private IReadOnlyList<string>? _ttsVoiceOptions;
+    private string? _ttsRuntimeSummary;
+    private string? _ttsArchitecture;
     private bool? _supportsAudio;
     private bool? _supportsTts;
     private bool? _isTtsModel;
@@ -69,6 +79,7 @@ public sealed class StudioChatService : IAsyncDisposable
     private string? _cacheWarning;
     private bool _streaming;
     private bool _loading;
+    private bool _a2uiActionInFlight;
     private double? _loadProgress;
     private string? _loadDetail;
     private CancellationTokenSource? _loadCts;
@@ -87,8 +98,11 @@ public sealed class StudioChatService : IAsyncDisposable
         StudioAgentService agents,
         StudioAgentRunner agentRunner,
         StudioDeviceAccess device,
+        ShareStore shares,
+        GuestToolPolicyStore guestTools,
         StudioPluginService plugins,
         ThemeService theme,
+        StudioA2uiService a2ui,
         StudioSafetyService safety,
         EmbeddedPluginHost embedded,
         ModelToolPermissionStore modelTools,
@@ -107,8 +121,11 @@ public sealed class StudioChatService : IAsyncDisposable
         _host = host;
         _work = work;
         _device = device;
+        _shares = shares;
+        _guestTools = guestTools;
         _plugins = plugins;
         _theme = theme;
+        _a2ui = a2ui;
         _safety = safety;
         _embedded = embedded;
         _modelTools = modelTools;
@@ -130,6 +147,7 @@ public sealed class StudioChatService : IAsyncDisposable
     public ResolvedInference? Resolved => _resolved;
     public bool IsStreaming => _streaming;
     public bool IsLoading => _loading;
+    public bool IsA2uiActionInFlight => _a2uiActionInFlight;
     public bool IsOpenRouter => string.Equals(_document?.Provider, "openrouter", StringComparison.OrdinalIgnoreCase);
     public bool IsCompute => string.Equals(_document?.Provider, "compute", StringComparison.OrdinalIgnoreCase);
     public bool IsRemote => IsOpenRouter || IsCompute;
@@ -140,12 +158,72 @@ public sealed class StudioChatService : IAsyncDisposable
     public bool SupportsAudio => false;
     public bool SupportsTts => false;
 #endif
+    /// <summary>Voices offered by the selected model's speech projector.</summary>
+    public IReadOnlyList<string> TtsVoiceOptions => _ttsVoiceOptions ??= ComputeTtsVoiceOptions();
+
+    /// <summary>
+    /// One-line description of the speech path the selected model will use, so the
+    /// runtime, sample rate and projector are unambiguous before synthesizing.
+    /// </summary>
+    public string TtsRuntimeSummary => _ttsRuntimeSummary ??= ComputeTtsRuntimeSummary();
+
+    private string ComputeTtsRuntimeSummary()
+    {
+#if SHARPMIND_AUDIO
+        if (IsRemote) return "remote model — local speech unavailable";
+        if (_model is null) return "no model selected";
+        string? architecture = ResolveTtsArchitecture();
+        string? projector = FindTtsProjector(_model.Path, architecture);
+        if (projector is null) return "no speech projector (mmproj) found";
+        string name = Path.GetFileName(projector);
+        if (IsZonos(architecture)) return $"ZONOS3 · 44.1 kHz · {name}";
+        if (IsLfm(architecture)) return $"LFM3 · 24 kHz · {name}";
+        if (Zonos3TtsRuntime.IsTtsProjector(projector)) return $"ZONOS3 · 44.1 kHz · {name}";
+        if (Lfm3TtsRuntime.IsTtsProjector(projector)) return $"LFM3 · 24 kHz · {name}";
+        return name;
+#else
+        return "speech unavailable";
+#endif
+    }
+
+    /// <summary>The first (and default) voice of the selected model.</summary>
+    public string DefaultTtsVoice => TtsVoiceOptions[0];
+
+    private IReadOnlyList<string> ComputeTtsVoiceOptions() =>
+        IsRemote || _model is null
+            ? ["female", "male"]
+            : TtsVoiceOptionsFor(_model.Path, ResolveTtsArchitecture());
+
+    /// <summary>True when the selected speech runtime is ZONOS3.</summary>
+    private bool IsZonosRuntime
+    {
+        get
+        {
+#if SHARPMIND_AUDIO
+            return IsZonos(ResolveTtsArchitecture());
+#else
+            return false;
+#endif
+        }
+    }
+
+    /// <summary>Effective frame budget when the override is blank.</summary>
+    public int DefaultTtsMaxFrames => IsZonosRuntime ? 256 : 128;
+
+    /// <summary>Effective sampling temperature when the override is blank.</summary>
+    public float DefaultTtsTemperature => IsZonosRuntime ? 0.75f : 1.0f;
+
+    /// <summary>Frame duration in milliseconds (ZONOS3 is 67 ms, LFM3 80 ms).</summary>
+    public int TtsFrameMilliseconds => IsZonosRuntime ? 67 : 80;
+
+    /// <summary>Language and top-k are LFM3-only settings.</summary>
+    public bool TtsUsesLfmOptions => !IsZonosRuntime && !IsRemote;
 #if SHARPMIND_SOURCE
     public bool SupportsVision => _supportsVision ??= ComputeSupportsVision();
 #else
     public bool SupportsVision => false;
 #endif
-    public string? ComputeProviderId => _document?.RemoteProvider;
+    public string? ComputeProviderId => IsCompute ? _document?.RemoteProvider : null;
     public string? RemoteProviderId => IsCompute
         ? null
         : IsOpenRouter
@@ -186,8 +264,7 @@ public sealed class StudioChatService : IAsyncDisposable
     private bool ComputeSupportsTts()
     {
         if (IsRemote || _model is null) return false;
-        string? projector = Lfm3AudioRuntime.FindProjector(_model.Path);
-        return projector is not null && Lfm3TtsRuntime.IsTtsProjector(projector);
+        return SupportsTtsFor(_model.Path, ResolveTtsArchitecture());
     }
 
     /// <summary>
@@ -201,6 +278,98 @@ public sealed class StudioChatService : IAsyncDisposable
     }
 
     /// <summary>
+    /// True when the model path has a speech-output projector for its own
+    /// architecture. The welcome composer uses this before NewChatAsync has
+    /// created the document.
+    /// </summary>
+    public bool SupportsTtsFor(string? modelPath, string? architecture = null)
+    {
+        if (string.IsNullOrWhiteSpace(modelPath)) return false;
+        // Synthesis itself only supports these architectures. A projector in the
+        // shared model folder must not make an unrelated chat model look like TTS.
+        if (!IsZonos(architecture) && !IsLfm(architecture)) return false;
+        return FindTtsProjector(modelPath, architecture) is not null;
+    }
+
+    /// <summary>
+    /// Voices for a model path, read from its own projector. ZONOS3 projectors
+    /// carry named voices; LFM3 uses the female/male voice phrase.
+    /// </summary>
+    public IReadOnlyList<string> TtsVoiceOptionsFor(
+        string? modelPath, string? architecture = null)
+    {
+        if (!string.IsNullOrWhiteSpace(modelPath))
+        {
+            if (IsZonos(architecture))
+            {
+                string? zonos = TtsProjector.Find(modelPath, Zonos3TtsRuntime.IsTtsProjector);
+                if (zonos is not null)
+                {
+                    IReadOnlyList<string> voices = Zonos3TtsRuntime.ListVoices(zonos);
+                    if (voices.Count > 0) return voices;
+                }
+            }
+            else if (IsLfm(architecture))
+            {
+                if (TtsProjector.Find(modelPath, Lfm3TtsRuntime.IsTtsProjector) is not null)
+                    return ["female", "male"];
+            }
+        }
+
+        return ["female", "male"];
+    }
+
+    private static string? FindTtsProjector(string modelPath, string? architecture)
+    {
+        if (IsZonos(architecture))
+            return TtsProjector.Find(modelPath, Zonos3TtsRuntime.IsTtsProjector);
+        if (IsLfm(architecture))
+            return TtsProjector.Find(modelPath, Lfm3TtsRuntime.IsTtsProjector);
+        return null;
+    }
+
+    /// <summary>
+    /// The backbone architecture, from the loaded config when available, else the
+    /// catalog descriptor, else the GGUF header. Cached until the model changes.
+    /// </summary>
+    private string? ResolveTtsArchitecture()
+    {
+        if (_loaded is not null && !string.IsNullOrWhiteSpace(_loaded.Config.Architecture))
+            return _loaded.Config.Architecture;
+        if (!string.IsNullOrWhiteSpace(_model?.Architecture))
+            return _model.Architecture;
+        if (_ttsArchitecture is not null || _model is null) return _ttsArchitecture;
+        try
+        {
+            var meta = SharpMind.Model.Format.GgufLoader.LoadMeta(_model.Path);
+            _ttsArchitecture = SharpMind.Model.Format.GgufLoader.LoadConfig(meta)?.Architecture;
+        }
+        catch
+        {
+            // A missing/locked file leaves the architecture unknown; the projector
+            // classifier in the summary still names the runtime.
+        }
+        return _ttsArchitecture;
+    }
+
+    private void InvalidateTtsResolution()
+    {
+        _ttsRuntimeSummary = null;
+        _ttsArchitecture = null;
+#if SHARPMIND_AUDIO
+        _ttsVoiceOptions = null;
+        _supportsTts = null;
+        _isTtsModel = null;
+#endif
+    }
+
+    private static bool IsZonos(string? architecture) =>
+        architecture?.StartsWith("zonos3", StringComparison.OrdinalIgnoreCase) == true;
+
+    private static bool IsLfm(string? architecture) =>
+        architecture?.StartsWith("lfm3", StringComparison.OrdinalIgnoreCase) == true;
+
+    /// <summary>
     /// True for an audio model whose projector carries the TTS weights. This only
     /// looks at the model path and the mmproj, so the first text prompt can be
     /// recognized before the model is loaded.
@@ -210,8 +379,7 @@ public sealed class StudioChatService : IAsyncDisposable
     private bool ComputeIsTtsModel()
     {
         if (IsRemote || _model is null) return false;
-        string? projector = Lfm3AudioRuntime.FindProjector(_model.Path);
-        return projector is not null && Lfm3TtsRuntime.IsTtsProjector(projector);
+        return FindTtsProjector(_model.Path, ResolveTtsArchitecture()) is not null;
     }
 
     /// <summary>True when the model has an audio encoder/projector, so attached audio can be transcribed.</summary>
@@ -310,28 +478,41 @@ public sealed class StudioChatService : IAsyncDisposable
 #endif
     }
     /// <summary>
-    /// Synthesizes text with the native LFM3-Audio depth decoder and LiquidCodec. The first
-    /// call loads the projector; later calls reuse it until the model or the other audio
-    /// runtime is released.
+    /// Synthesizes text with the loaded model's native speech runtime (ZONOS3's ZAC codec
+    /// or LFM3-Audio's depth decoder and LiquidCodec). The first call loads the projector;
+    /// later calls reuse it until the model or the other audio runtime is released.
     /// </summary>
     public async Task<ChatArtifact> SynthesizeAsync(
         string text,
         string? fileName = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        InferenceOverrides? speechOverrides = null)
     {
 #if SHARPMIND_AUDIO
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
         if (IsRemote || _loaded is null || _model is null)
-            throw new InvalidOperationException("Load a local LFM3-Audio model before synthesizing speech.");
-        if (!_loaded.Config.Architecture.StartsWith("lfm3", StringComparison.OrdinalIgnoreCase))
-            throw new NotSupportedException("This model is not an LFM3 text backbone.");
-        string projector = Lfm3AudioRuntime.FindProjector(_model.Path)
+            throw new InvalidOperationException("Load a local speech model before synthesizing speech.");
+
+        string architecture = _loaded.Config.Architecture ?? string.Empty;
+        bool zonos3 = architecture.StartsWith("zonos3", StringComparison.OrdinalIgnoreCase);
+        bool lfm3 = architecture.StartsWith("lfm3", StringComparison.OrdinalIgnoreCase);
+        if (!zonos3 && !lfm3)
+            throw new NotSupportedException("This model has no native speech-output path.");
+
+        string projector = FindTtsProjector(_model.Path, architecture)
             ?? throw new NotSupportedException(
-                "No LFM3-Audio projector (mmproj) was found next to this model. " +
-                "Put mmproj-*.gguf in the model folder or its LFM3-Audio sibling folder.");
-        if (!Lfm3TtsRuntime.IsTtsProjector(projector))
-            throw new NotSupportedException(
-                "This projector has no speech-output weights (the depth decoder and LiquidCodec).");
+                "No speech-output projector (mmproj) was found next to this model. " +
+                "Put mmproj-*.gguf in the model folder or its sibling folder.");
+
+        // An interrupted run may still be finishing a codec pass. Do not start a
+        // second heavy speech task until it has released the runtime.
+        Task? abandoned = _abandonedTts;
+        if (abandoned is not null)
+        {
+            try { await abandoned.ConfigureAwait(false); }
+            catch { }
+            _abandonedTts = null;
+        }
 
         await _audioGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -339,16 +520,34 @@ public sealed class StudioChatService : IAsyncDisposable
             // Each runtime dequantizes the projector; keep only one alive at a time.
             _audioRuntime?.Dispose();
             _audioRuntime = null;
-            _ttsRuntime ??= new Lfm3TtsRuntime(
-                _loaded.Model, _loaded.Tokenizer, _loaded.Config, projector);
-            ApplyTtsOptions(_ttsRuntime);
-            _ttsRuntime.FrameSampled = (index, _) =>
+            if (zonos3)
             {
+                if (_ttsRuntime is not Zonos3TtsRuntime)
+                {
+                    _ttsRuntime?.Dispose();
+                    _ttsRuntime = new Zonos3TtsRuntime(
+                        _loaded.Model, _loaded.Tokenizer, _loaded.Config, projector);
+                }
+            }
+            else if (_ttsRuntime is not Lfm3TtsRuntime)
+            {
+                _ttsRuntime?.Dispose();
+                _ttsRuntime = new Lfm3TtsRuntime(
+                    _loaded.Model, _loaded.Tokenizer, _loaded.Config, projector);
+            }
+
+            ITtsRuntime runtime = _ttsRuntime
+                ?? throw new InvalidOperationException("The speech runtime was not created.");
+            ApplyTtsOptions(runtime, speechOverrides);
+            runtime.FrameSampled = (index, _) =>
+            {
+                cancellationToken.ThrowIfCancellationRequested();
                 _status = $"Synthesizing speech... frame {index}";
                 Notify();
             };
-            _ttsRuntime.EndOfSpeech = (index, _) =>
+            runtime.EndOfSpeech = (index, _) =>
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 _status = $"Synthesizing speech... {index} frames";
                 Notify();
             };
@@ -356,13 +555,39 @@ public sealed class StudioChatService : IAsyncDisposable
             _error = null;
             Notify();
 
-            float[] audio = await Task.Run(
-                () => _ttsRuntime.Synthesize(text, cancellationToken), cancellationToken).ConfigureAwait(false);
+            Task<float[]> synthesis = Task.Run(
+                () => runtime.Synthesize(text, cancellationToken), cancellationToken);
+            float[] audio;
+            try
+            {
+                audio = await synthesis.WaitAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                // The engine checks the token between frames, but a long codec
+                // pass or frame can outlive the interrupt. Stop waiting now and
+                // dispose the abandoned runtime when its work finally ends.
+                runtime.FrameSampled = null;
+                runtime.EndOfSpeech = null;
+                _ttsRuntime = null;
+                _abandonedTts = synthesis;
+                _ = synthesis.ContinueWith(
+                    _ =>
+                    {
+                        runtime.Dispose();
+                        Interlocked.Exchange(ref _abandonedTts, null);
+                    },
+                    CancellationToken.None,
+                    TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default);
+                throw;
+            }
+
             if (audio.Length == 0)
                 throw new InvalidOperationException("The model produced no speech for this text.");
 
             using var buffer = new MemoryStream();
-            WavFile.Write(buffer, audio, Lfm3TtsRuntime.SampleRate);
+            WavFile.Write(buffer, audio, runtime.SampleRate);
             _status = "Speech ready.";
             return new ChatArtifact
             {
@@ -370,6 +595,12 @@ public sealed class StudioChatService : IAsyncDisposable
                 FileName = fileName ?? "speech.wav",
                 Content = buffer.ToArray(),
             };
+        }
+        catch (OperationCanceledException)
+        {
+            _error = null;
+            _status = "Stopped.";
+            throw;
         }
         catch (Exception ex)
         {
@@ -391,21 +622,33 @@ public sealed class StudioChatService : IAsyncDisposable
 
 #if SHARPMIND_AUDIO
     /// <summary>Applies the chat's speech overrides to the cached TTS runtime.</summary>
-    private void ApplyTtsOptions(Lfm3TtsRuntime runtime)
+    private void ApplyTtsOptions(ITtsRuntime runtime, InferenceOverrides? speechOverrides = null)
     {
-        InferenceOverrides overrides = _document?.Overrides ?? new InferenceOverrides();
-        runtime.Voice = string.IsNullOrWhiteSpace(overrides.TtsVoice)
-            ? "female"
-            : overrides.TtsVoice!;
-        runtime.Language = string.IsNullOrWhiteSpace(overrides.TtsLanguage)
-            ? "American English"
-            : overrides.TtsLanguage!;
-        runtime.MaxFrames = Math.Clamp(overrides.TtsMaxFrames ?? 128, 1, 512);
+        InferenceOverrides overrides = speechOverrides ?? _document?.Overrides ?? new InferenceOverrides();
+        bool zonos3 = runtime is Zonos3TtsRuntime;
+        runtime.MaxFrames = Math.Clamp(
+            overrides.TtsMaxFrames ?? 128, 1, zonos3 ? 1024 : 512);
         runtime.Temperature = overrides.TtsTemperature is { } temperature
             ? Math.Clamp(temperature, 0.1f, 3f)
-            : 1.0f;
-        runtime.TopK = Math.Clamp(overrides.TtsTopK ?? 128, 1, 1024);
-        runtime.Seed = overrides.TtsSeed;
+            : (zonos3 ? 0.75f : 1.0f);
+
+        if (runtime is Lfm3TtsRuntime lfm)
+        {
+            lfm.Voice = string.IsNullOrWhiteSpace(overrides.TtsVoice) ? "female" : overrides.TtsVoice!;
+            lfm.Language = string.IsNullOrWhiteSpace(overrides.TtsLanguage)
+                ? "American English"
+                : overrides.TtsLanguage!;
+            lfm.TopK = Math.Clamp(overrides.TtsTopK ?? 128, 1, 1024);
+            lfm.Seed = overrides.TtsSeed;
+        }
+        else if (runtime is Zonos3TtsRuntime z3)
+        {
+            string? requested = overrides.TtsVoice;
+            z3.Voice = !string.IsNullOrWhiteSpace(requested) && z3.Voices.Contains(requested)
+                ? requested
+                : Zonos3TtsRuntime.DefaultVoice;
+            z3.Seed = overrides.TtsSeed;
+        }
     }
 #endif
 
@@ -434,7 +677,7 @@ public sealed class StudioChatService : IAsyncDisposable
     }
 
     /// <summary>
-    /// An LFM3-Audio text prompt is a text-to-speech request: the user's words are
+    /// A text prompt on a speech model is a text-to-speech request: the user's words are
     /// synthesized into the assistant's audio artifact, with no text reply and no
     /// manual Speak step.
     /// </summary>
@@ -451,7 +694,7 @@ public sealed class StudioChatService : IAsyncDisposable
 
         if (_model is null)
         {
-            _error = "Load a local LFM3-Audio model before generating speech.";
+            _error = "Load a local speech model before generating speech.";
             _status = "No audio model is loaded.";
             Notify();
             return;
@@ -561,13 +804,22 @@ public sealed class StudioChatService : IAsyncDisposable
 
     public async Task NewChatAsync(ModelDescriptor model, string? systemPrompt, InferenceOverrides? overrides = null, string mode = "chat", string? tunePreset = null, string? tuneTarget = null)
     {
+        if (!CanGuestCreate(mode, out string createError))
+        {
+            _error = createError;
+            _status = "Choose a conversation from the sidebar.";
+            Notify();
+            return;
+        }
+
         await _gate.WaitAsync().ConfigureAwait(false);
         try
         {
             EndSession();
             _document = _store.Create(
                 model.Path, model.Family.Id, model.Family.DisplayName,
-                typeof(IChatSession).Assembly.GetName().Version?.ToString(), systemPrompt, mode, tunePreset, tuneTarget);
+                typeof(IChatSession).Assembly.GetName().Version?.ToString(), systemPrompt, mode, tunePreset, tuneTarget,
+                _device.IsGuest ? _device.GuestAccountId : null);
             _document.Overrides = overrides ?? new InferenceOverrides();
             _document.Messages = [];
             if (!string.IsNullOrWhiteSpace(systemPrompt))
@@ -599,12 +851,22 @@ public sealed class StudioChatService : IAsyncDisposable
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(modelId);
 
+        if (!CanGuestCreate(mode, out string createError))
+        {
+            _error = createError;
+            _status = "Choose a conversation from the sidebar.";
+            Notify();
+            return;
+        }
+
         await _gate.WaitAsync().ConfigureAwait(false);
         try
         {
             RemoteProviderPreset preset = RemoteProviders.Find(providerId);
             EndSession();
-            _document = _store.CreateRemote(modelId.Trim(), systemPrompt, mode, preset.Id);
+            _document = _store.CreateRemote(
+                modelId.Trim(), systemPrompt, mode, preset.Id,
+                _device.IsGuest ? _device.GuestAccountId : null);
             _document.Overrides = overrides ?? new InferenceOverrides();
             _model = null;
             _resolved = null;
@@ -663,6 +925,7 @@ public sealed class StudioChatService : IAsyncDisposable
 #if SHARPMIND_AUDIO
             _supportsAudio = null;
             _supportsTts = null;
+            InvalidateTtsResolution();
             _isTtsModel = null;
             _isAudioModel = null;
 #endif
@@ -725,6 +988,138 @@ public sealed class StudioChatService : IAsyncDisposable
     }
 
     /// <summary>
+    /// Moves an open chat to another provider source without clearing the
+    /// transcript. <paramref name="source"/> is "local", "openrouter" or
+    /// "compute"; a remote router still uses the openrouter backend.
+    /// </summary>
+    public async Task<bool> SwitchSourceAsync(
+        string source,
+        string? modelId,
+        string? providerId = null,
+        CancellationToken cancellationToken = default)
+    {
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (_document is null || _streaming || _loading) return false;
+            EndSession();
+            _error = null;
+            _cacheWarning = null;
+            _document.UpdatedUtc = DateTimeOffset.UtcNow;
+            _document.LastCost = null;
+            _document.LastCostCurrency = null;
+            _document.LastTokensPerSecond = null;
+            _document.LastPromptTokens = null;
+            _document.LastCompletionTokens = null;
+            _document.LastToolCalls = null;
+
+            if (string.Equals(source, "local", StringComparison.OrdinalIgnoreCase))
+            {
+                ModelDescriptor? model = _catalog.Find(modelId);
+                if (model is null)
+                {
+                    _error = "That local model was not found.";
+                    return false;
+                }
+
+                TuneTarget target = string.Equals(
+                    _document.Mode, "work", StringComparison.OrdinalIgnoreCase)
+                    ? TuneTarget.Work
+                    : TuneTarget.Chat;
+                TuneProfile? tune = _inference.TuneProfile(
+                    model.Path, target, TunePreset.Balanced);
+                InferenceOverrides previous = _document.Overrides;
+
+                _document.Provider = "local";
+                _document.ModelPath = model.Path;
+                _document.RemoteModel = null;
+                _document.RemoteProvider = null;
+                _document.FamilyId = model.Family.Id;
+                _document.FamilyName = model.Family.DisplayName;
+                _document.ModelFingerprint = TuneFingerprint.ForModel(model.Path);
+                _document.Overrides = (tune?.Overrides ?? new InferenceOverrides()) with
+                {
+                    TtsVoice = previous.TtsVoice,
+                    TtsLanguage = previous.TtsLanguage,
+                    TtsMaxFrames = previous.TtsMaxFrames,
+                    TtsTemperature = previous.TtsTemperature,
+                    TtsTopK = previous.TtsTopK,
+                    TtsSeed = previous.TtsSeed,
+                };
+                _document.TunePreset = tune is null ? null : TunePreset.Balanced.ToString();
+                _document.TuneTarget = tune is null ? null : target.ToString();
+
+                _model = model;
+                _resolved = ResolveInference(model.Family.Id, model.Path, _document.Overrides);
+                await _theme.SetLastRemoteProviderAsync(null).ConfigureAwait(false);
+                _status = "Ready.";
+            }
+            else if (string.Equals(source, "compute", StringComparison.OrdinalIgnoreCase))
+            {
+                ComputeProvider? host = _compute.Resolve(providerId)
+                    ?? throw new InvalidOperationException("The Compute host was not found.");
+                string model = string.IsNullOrWhiteSpace(modelId)
+                    ? host.DefaultModel ?? host.Models.FirstOrDefault() ?? ""
+                    : modelId.Trim();
+
+                _document.Provider = "compute";
+                _document.ModelPath = "compute";
+                _document.RemoteProvider = host.Id;
+                _document.RemoteModel = model;
+                _document.FamilyId = host.Id;
+                _document.FamilyName = host.Name;
+                _document.ModelFingerprint = null;
+                _document.TunePreset = null;
+                _document.TuneTarget = null;
+
+                _model = null;
+                _resolved = null;
+                if (model.Length > 0)
+                    _compute.RememberModel(host.Id, model);
+                await _theme.SetLastRemoteProviderAsync(null).ConfigureAwait(false);
+                _status = model.Length > 0
+                    ? $"Ready ({host.Name})."
+                    : $"{host.Name} has no models yet. Add one in Settings.";
+            }
+            else
+            {
+                RemoteProviderPreset preset = RemoteProviders.Find(providerId ?? source);
+                string model = modelId?.Trim() ?? "";
+                if (model.Length == 0)
+                {
+                    _error = $"Choose a {preset.Name} model first.";
+                    return false;
+                }
+
+                _document.Provider = "openrouter";
+                _document.ModelPath = "openrouter";
+                _document.RemoteProvider = preset.Id;
+                _document.RemoteModel = model;
+                _document.FamilyId = preset.Id;
+                _document.FamilyName = preset.Name;
+                _document.ModelFingerprint = null;
+                _document.TunePreset = null;
+                _document.TuneTarget = null;
+
+                _model = null;
+                _resolved = null;
+                _openRouter.RememberModelFor(preset.Id, model);
+                _openRouter.SetDefaultModelFor(preset.Id, model);
+                await _theme.SetLastRemoteProviderAsync(preset.Id).ConfigureAwait(false);
+                _status = $"Ready ({preset.Name}).";
+            }
+
+            _store.Save(_document);
+            Notify();
+            return true;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>
     /// Starts a chat backed by a SharpMind Compute host. The host streams an
     /// OpenAI-compatible completion; no local weights are loaded.
     /// </summary>
@@ -747,12 +1142,21 @@ public sealed class StudioChatService : IAsyncDisposable
                 "The Compute host has no model yet. Add one in Settings → Providers.");
         }
 
+        if (!CanGuestCreate(mode, out string createError))
+        {
+            _error = createError;
+            _status = "Choose a conversation from the sidebar.";
+            Notify();
+            return;
+        }
+
         await _gate.WaitAsync().ConfigureAwait(false);
         try
         {
             EndSession();
             _document = _store.CreateCompute(
-                provider.Id, provider.Name, model, systemPrompt, mode);
+                provider.Id, provider.Name, model, systemPrompt, mode,
+                _device.IsGuest ? _device.GuestAccountId : null);
             _document.Overrides = overrides ?? new InferenceOverrides();
             _model = null;
             _resolved = null;
@@ -779,6 +1183,13 @@ public sealed class StudioChatService : IAsyncDisposable
         {
             EndSession();
             ChatSessionDocument document = _store.Open(id);
+            if (!CanGuestAccess(document))
+            {
+                _error = "This conversation is not shared with you.";
+                _status = "Choose a conversation from the sidebar.";
+                return;
+            }
+
             _document = document;
             if (string.Equals(document.Provider, "openrouter", StringComparison.OrdinalIgnoreCase))
             {
@@ -812,8 +1223,14 @@ public sealed class StudioChatService : IAsyncDisposable
         }
         catch (Exception ex)
         {
-            _error = $"{ex.GetType().Name}: {ex.Message}";
-            _status = "Could not open chat.";
+            bool missingChat = ex is FileNotFoundException &&
+                ex.Message.StartsWith("Chat '", StringComparison.Ordinal);
+            _error = missingChat
+                ? "That conversation is no longer available."
+                : $"{ex.GetType().Name}: {ex.Message}";
+            _status = missingChat
+                ? "Choose another conversation."
+                : "Could not open chat.";
             EndSession();
         }
         finally
@@ -823,14 +1240,92 @@ public sealed class StudioChatService : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// True for the owner, and for a guest only when the chat is shared with them directly,
+    /// or it belongs to a Work project shared with them.
+    /// </summary>
+    private bool CanGuestAccess(ChatSessionDocument document)
+    {
+        if (!_device.IsGuest) return true;
+
+        string guestId = _device.GuestAccountId;
+        if (string.IsNullOrWhiteSpace(guestId)) return false;
+
+        if (string.Equals(document.CreatedByGuestId, guestId, StringComparison.Ordinal))
+            return true;
+
+        IReadOnlyList<ShareEntry> grants = _shares.ForGuest(guestId);
+
+        if (grants.Any(entry =>
+            string.Equals(entry.ResourceKind, ShareKinds.Chat, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(entry.ResourceId, document.Id, StringComparison.OrdinalIgnoreCase)))
+        {
+            return true;
+        }
+
+        return string.Equals(document.Mode, "work", StringComparison.OrdinalIgnoreCase) &&
+            grants.Any(entry =>
+                string.Equals(entry.ResourceKind, ShareKinds.WorkProject, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(entry.ResourceId, _workspace.ProjectId, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// A guest may start a new Work chat only in a project the owner shared with them,
+    /// and only when the owner allowed Work-create. Chat conversations are owner-only.
+    /// </summary>
+    private bool CanGuestCreate(string mode, out string error)
+    {
+        IReadOnlyList<ShareEntry> grants = _device.IsGuest
+            ? _shares.ForGuest(_device.GuestAccountId)
+            : [];
+
+        return GuestConversationPolicy.CanStart(
+            _device.IsGuest,
+            mode,
+            _device.AllowWorkCreate,
+            _device.GuestAccountId,
+            _workspace.ProjectId,
+            grants,
+            out error);
+    }
+
+    private bool IsGuestCreator(string id)
+    {
+        if (!_device.IsGuest) return true;
+
+        try
+        {
+            return string.Equals(
+                _store.Open(id).CreatedByGuestId,
+                _device.GuestAccountId,
+                StringComparison.Ordinal);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     public async Task SendAsync(string text, IReadOnlyList<ChatArtifact>? artifacts = null)
     {
         bool audioAttached = artifacts?.Any(item =>
             item.Type.Contains("audio", StringComparison.OrdinalIgnoreCase)) == true;
         bool audioOnly = string.IsNullOrWhiteSpace(text) &&
             audioAttached && !IsRemote && SupportsAudio;
+        bool textContext = artifacts?.Any(item =>
+            item.Type is "text" or "code" or "json") == true;
+        if (string.IsNullOrWhiteSpace(text) && textContext)
+            text = "Use the attached context.";
         if ((string.IsNullOrWhiteSpace(text) && !audioOnly) || _document is null || _streaming)
             return;
+
+        if (_document is { } openDocument && !CanGuestAccess(openDocument))
+        {
+            _error = "This conversation is not shared with you.";
+            _status = "Choose a conversation from the sidebar.";
+            Notify();
+            return;
+        }
 
         await _gate.WaitAsync().ConfigureAwait(false);
         try
@@ -912,11 +1407,12 @@ public sealed class StudioChatService : IAsyncDisposable
                 return;
             }
 
-            // An LFM3-Audio model is a speech model: a text prompt generates audio
-            // directly instead of a text reply plus a manual Speak button. Audio
-            // attachments still go through transcription above.
+            // A native speech model is a TTS request: a text prompt generates
+            // audio directly instead of a text reply plus a manual Speak button.
+            // Audio attachments still go through transcription above. Work uses
+            // the same path so a speech model works there too.
 #if SHARPMIND_AUDIO
-            if (IsTtsModel() && !IsWorkMode && !HasAudioArtifact(artifacts))
+            if (IsTtsModel() && !HasAudioArtifact(artifacts))
             {
                 await SendSpeechTurnAsync(text.Trim(), artifacts).ConfigureAwait(false);
                 return;
@@ -1014,6 +1510,7 @@ public sealed class StudioChatService : IAsyncDisposable
                 _streamCts?.Dispose();
                 _streamCts = null;
                 _streaming = false;
+                ApplyA2ui(_document.Messages);
                 await SaveSnapshotAsync().ConfigureAwait(false);
                 Notify();
             }
@@ -1101,6 +1598,7 @@ public sealed class StudioChatService : IAsyncDisposable
             _streaming = false;
             DisposeSession(_session);
             _session = null;
+            ApplyA2ui(_document.Messages);
             await SaveSnapshotAsync().ConfigureAwait(false);
             Notify();
         }
@@ -1142,7 +1640,11 @@ public sealed class StudioChatService : IAsyncDisposable
             ToolProfile(),
             BuildToolCallFilter(),
             embedded.Tools,
-            embedded.Disabled);
+            embedded.Disabled,
+            _document?.Id,
+            _document?.FamilyId,
+            _document?.ModelPath,
+            _document?.CommandLine);
         ChatMessage userMessage = ChatMessage.User(text, "You");
         userMessage.Artifacts = artifacts?.ToArray();
         _document.Messages.Add(userMessage);
@@ -1183,10 +1685,24 @@ public sealed class StudioChatService : IAsyncDisposable
             _streamCts?.Dispose();
             _streamCts = null;
             _streaming = false;
+            ApplyA2ui(_document.Messages, assistant);
             _store.Save(_document);
             if (computeTurn) _activity.EndChat(computeProvider);
             Notify();
         }
+    }
+
+    /// <summary>
+    /// Turns fenced A2UI blocks into surface artifacts. Pending surfaces come
+    /// from MCP tools. Runs in both Chat and Work.
+    /// </summary>
+    private void ApplyA2ui(IReadOnlyList<ChatMessage> messages, ChatMessage? assistant = null)
+    {
+        if (!_a2ui.Enabled) return;
+        _a2ui.ApplyToMessages(messages);
+        ChatMessage? target = assistant
+            ?? messages.LastOrDefault(message => message.Role == ChatRole.Agent);
+        if (target is not null) _a2ui.AttachPending(target);
     }
 
     /// <summary>
@@ -1199,6 +1715,90 @@ public sealed class StudioChatService : IAsyncDisposable
         if (_document is null) return;
         if (string.IsNullOrWhiteSpace(assistant.Content) && assistant.Metadata is null)
             _document.Messages.Remove(assistant);
+    }
+
+    /// <summary>
+    /// Sends a rendered-interface action back to the agent as a normal user
+    /// turn. The action never executes a tool directly; the usual permission
+    /// gate still applies to anything the agent decides to do next.
+    /// </summary>
+    public async Task SubmitA2uiActionAsync(A2uiActionRequest action)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+        if (_document is null || _streaming || _loading || _a2uiActionInFlight) return;
+
+        string text = FormatA2uiAction(action);
+        if (action.Origin.Equals("mcp", StringComparison.OrdinalIgnoreCase) &&
+            !string.IsNullOrWhiteSpace(action.ServerId) &&
+            !string.IsNullOrWhiteSpace(action.ActionTool))
+        {
+            await SubmitMcpActionAsync(action, text).ConfigureAwait(false);
+            return;
+        }
+
+        await SendAsync(text).ConfigureAwait(false);
+    }
+
+    private async Task SubmitMcpActionAsync(A2uiActionRequest action, string text)
+    {
+        if (_document is null) return;
+        _a2uiActionInFlight = true;
+        _status = "Applying interface action...";
+        Notify();
+        try
+        {
+            string summary = await _a2ui
+                .ExecuteMcpActionAsync(action)
+                .ConfigureAwait(false);
+
+            ChatMessage user = ChatMessage.User(text, "You");
+            ChatMessage assistant = ChatMessage.Agent(
+                string.IsNullOrWhiteSpace(summary) ? "Action sent." : summary,
+                "A2UI");
+            _a2ui.AttachPending(assistant);
+            _document.Messages.Add(user);
+            _document.Messages.Add(assistant);
+            _store.Save(_document);
+            _status = "Interface action applied.";
+        }
+        catch (InvalidOperationException)
+        {
+            // The server may have gone idle; let the agent reconnect and call it.
+            _a2uiActionInFlight = false;
+            await SendAsync(text).ConfigureAwait(false);
+            return;
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+            _status = "Interface action failed.";
+        }
+        finally
+        {
+            _a2uiActionInFlight = false;
+            Notify();
+        }
+    }
+
+    private static string FormatA2uiAction(A2uiActionRequest action)
+    {
+        var payload = new JsonObject
+        {
+            ["name"] = action.Name,
+            ["surfaceId"] = action.SurfaceId,
+            ["sourceComponentId"] = action.SourceComponentId,
+            ["context"] = action.Context.DeepClone(),
+        };
+        if (action.DataModel is not null)
+            payload["dataModel"] = action.DataModel.DeepClone();
+
+        string json = payload.ToJsonString();
+        if (json.Length > 64_000)
+        {
+            payload.Remove("dataModel");
+            json = payload.ToJsonString();
+        }
+        return $"UI action: {action.Name}\n{json}";
     }
 
     public void Stop()
@@ -1282,6 +1882,25 @@ public sealed class StudioChatService : IAsyncDisposable
             _document.ToolPermissions = permissions;
             _store.Save(_document);
             _status = "Tool permissions applied.";
+            Notify();
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>Saves the session command layer and rebuilds Work tools on the next turn.</summary>
+    public async Task ApplyCommandLineAsync(CommandAccessLayer? layer)
+    {
+        if (_device.IsMobile || _document is null || _streaming) return;
+
+        await _gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            _document.CommandLine = layer is null || layer.IsEmpty ? null : layer;
+            _store.Save(_document);
+            _status = "Command access applied.";
             Notify();
         }
         finally
@@ -1377,6 +1996,7 @@ public sealed class StudioChatService : IAsyncDisposable
     public async Task DeleteAsync(string id)
     {
         if (_device.IsMobile) return;
+        if (_device.IsGuest && !IsGuestCreator(id)) return;
         await _gate.WaitAsync().ConfigureAwait(false);
         try
         {
@@ -1401,6 +2021,7 @@ public sealed class StudioChatService : IAsyncDisposable
     public async Task RenameAsync(string id, string name)
     {
         if (_device.IsMobile) return;
+        if (_device.IsGuest && !IsGuestCreator(id)) return;
         await _gate.WaitAsync().ConfigureAwait(false);
         try
         {
@@ -1417,9 +2038,8 @@ public sealed class StudioChatService : IAsyncDisposable
 
     public async Task ClearAllAsync()
     {
-        if (_device.IsMobile) return;
-        await _gate.WaitAsync().ConfigureAwait(false);
-        try
+        if (_device.IsMobile || _device.IsGuest) return;
+        await _gate.WaitAsync().ConfigureAwait(false);        try
         {
             EndSession();
             _document = null;
@@ -1580,6 +2200,7 @@ public sealed class StudioChatService : IAsyncDisposable
             LoadedStudioModel loaded = await _host.LoadAsync(
                 _model, _resolved, progress, _loadCts.Token).ConfigureAwait(false);
             _loaded = loaded;
+            InvalidateTtsResolution();
 
             _loadDetail = "Initializing chat";
             _loadProgress = 0.95;
@@ -1622,6 +2243,7 @@ public sealed class StudioChatService : IAsyncDisposable
         if (_document is null || _model is null || _resolved is null) return;
         LoadedStudioModel loaded = await _host.LoadAsync(_model, _resolved).ConfigureAwait(false);
         _loaded = loaded;
+        InvalidateTtsResolution();
         try
         {
             _session = await BuildWorkSessionAsync(loaded, _resolved, history).ConfigureAwait(false);
@@ -1662,6 +2284,7 @@ public sealed class StudioChatService : IAsyncDisposable
         if (_document is null || _model is null || _resolved is null) return;
         LoadedStudioModel loaded = await _host.LoadAsync(_model, _resolved).ConfigureAwait(false);
         _loaded = loaded;
+        InvalidateTtsResolution();
         try
         {
             _session = string.Equals(_document.Mode, "work", StringComparison.OrdinalIgnoreCase)
@@ -1682,10 +2305,19 @@ public sealed class StudioChatService : IAsyncDisposable
     /// are added by <see cref="StudioWorkService"/>, which owns the project's
     /// tool list.
     /// </summary>
-    private ToolPermissionProfile ToolProfile() => _inference.ToolProfile(
-        _document?.FamilyId,
-        _document?.ModelPath,
-        _document?.ToolPermissions);
+    private ToolPermissionProfile ToolProfile()
+    {
+        ToolPermissionProfile profile = _inference.ToolProfile(
+            _document?.FamilyId,
+            _document?.ModelPath,
+            _document?.ToolPermissions);
+
+        // A guest policy is a ceiling: the resolver takes the stricter of the owner's
+        // resolved value and the guest's entry. An empty set inherits everything.
+        return _device.IsGuest
+            ? profile with { Guest = _guestTools.For(_device.GuestAccountId) }
+            : profile;
+    }
 
     /// <summary>
     /// The safety gate for this turn. Only the system prompt and the user's own
@@ -1774,7 +2406,11 @@ public sealed class StudioChatService : IAsyncDisposable
             ToolProfile(),
             BuildToolCallFilter(),
             embedded.Tools,
-            embedded.Disabled);
+            embedded.Disabled,
+            _document?.Id,
+            _document?.FamilyId,
+            _document?.ModelPath,
+            _document?.CommandLine);
         if (agent is AgentBuilder builder)
         {
             builder.PluginCompactors = _plugins.Compactors;
@@ -1797,9 +2433,60 @@ public sealed class StudioChatService : IAsyncDisposable
             permissions: _work.CheckToolPermissionAsync,
             fileSystem: _ioGate.Files,
             networkHandler: _ioGate.Network,
-            seed: profile.Seed);
+            seed: profile.Seed,
+            configureBuilder: new DelegateBuilderConfigurator(
+                builder => ConfigureBuilder(builder, profile, loaded)));
         session.ProcessToolRequest = HandleAgentToolAsync;
+        session.MaxToolCallsPerTurn = int.MaxValue;
         return session;
+    }
+
+    /// <summary>
+    /// Applies Medusa head options to the selected builder. Other builders have
+    /// none of these properties, so the reflection setters are no-ops.
+    /// </summary>
+    private void ConfigureBuilder(object builder, ResolvedInference profile, LoadedStudioModel loaded)
+    {
+        if (!profile.Generator.Contains("Medusa", StringComparison.OrdinalIgnoreCase))
+            return;
+
+        string headsPath = string.IsNullOrWhiteSpace(profile.MedusaHeadsPath)
+            ? StudioMedusaPaths.DefaultFor(loaded.Descriptor.Path, profile.MedusaNumHeads)
+            : profile.MedusaHeadsPath;
+
+        // Calibration only uses this when samples > 0; otherwise the builder
+        // loads the sidecar or fails loudly when it is missing.
+        string? prompt = profile.MedusaCalibrationPrompt;
+        if (string.IsNullOrWhiteSpace(prompt) && profile.MedusaCalibrationSamples > 0)
+        {
+            prompt = string.Join("\n", (_document?.Messages ?? [])
+                .Where(message => message.Role is ChatRole.System or ChatRole.User)
+                .Take(2)
+                .Select(message => message.Content)
+                .Where(text => !string.IsNullOrWhiteSpace(text)));
+            if (string.IsNullOrWhiteSpace(prompt))
+                prompt = "The capital of France is";
+        }
+
+        SetBuildProperty(builder, "NumHeads", profile.MedusaNumHeads);
+        SetBuildProperty(builder, "CalibrationSamples", profile.MedusaCalibrationSamples);
+        SetBuildProperty(builder, "CalibrationSteps", profile.MedusaCalibrationSteps);
+        SetBuildProperty(builder, "CalibrationLearningRate", profile.MedusaCalibrationLearningRate);
+        SetBuildProperty(builder, "CalibrationPrompt", prompt);
+        SetBuildProperty(builder, "MedusaHeadsPath", headsPath);
+        SetBuildProperty(builder, "CalibrationFingerprint",
+            profile.MedusaFingerprint ?? StudioMedusaPaths.FingerprintFor(loaded.Descriptor.Path));
+    }
+
+    private static void SetBuildProperty(object target, string name, object? value)
+    {
+        if (value is null) return;
+        var property = target.GetType().GetProperty(
+            name,
+            System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance);
+        if (property is null || !property.CanWrite) return;
+        if (!property.PropertyType.IsInstanceOfType(value)) return;
+        property.SetValue(target, value);
     }
 
     /// <summary>
@@ -1877,6 +2564,13 @@ public sealed class StudioChatService : IAsyncDisposable
             }
         }
 
+        int maxToolCalls = 10;
+        if (arguments["max_tool_calls"] is JsonNode budget &&
+            int.TryParse(budget.ToString(), out int parsed))
+        {
+            maxToolCalls = Math.Clamp(parsed, 0, 1000);
+        }
+
         var definition = new StudioAgentDefinition
         {
             Id = $"spawn-{Guid.NewGuid():n}",
@@ -1885,6 +2579,7 @@ public sealed class StudioChatService : IAsyncDisposable
             Rules = rules.Trim(),
             ModelPath = string.IsNullOrWhiteSpace(model) ? null : model.Trim(),
             AllowedTools = allowedTools,
+            MaxToolCalls = maxToolCalls,
             // A spawned specialist keeps the same safe Ask defaults as a defined agent.
             Permissions = new WorkPermissions
             {
@@ -1903,19 +2598,350 @@ public sealed class StudioChatService : IAsyncDisposable
         string task,
         CancellationToken cancellationToken)
     {
-        try
+        var failures = new List<string>();
+        foreach (AgentModelChoice choice in definition.EffectiveModelChain())
         {
-            string result = await _agentRunner
-                .RunAsync(definition, task, _loaded, _resolved, cancellationToken)
-                .ConfigureAwait(false);
-            return ToolRequestResult.Handled(result);
+            try
+            {
+                string? result = await TryRunAgentChoiceAsync(
+                    definition, choice, task, cancellationToken).ConfigureAwait(false);
+                if (result is not null)
+                    return ToolRequestResult.Handled(result);
+
+                failures.Add($"{ChoiceLabel(choice)} (unavailable)");
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                failures.Add($"{ChoiceLabel(choice)} ({ex.GetType().Name}: {ex.Message})");
+            }
         }
-        catch (Exception ex)
+
+        return ToolRequestResult.Handled(
+            $"[agent {definition.Name} unavailable] No model target could run. Tried: " +
+            (failures.Count == 0 ? "no targets" : string.Join(", ", failures)) + ".");
+    }
+
+    private async Task<string?> TryRunAgentChoiceAsync(
+        StudioAgentDefinition definition,
+        AgentModelChoice choice,
+        string task,
+        CancellationToken cancellationToken)
+    {
+        switch (choice.Kind)
         {
-            return ToolRequestResult.Handled(
-                $"[agent {definition.Name} failed] {ex.GetType().Name}: {ex.Message}");
+            case AgentModelKind.Inherit:
+                if (string.Equals(_document?.Provider, "openrouter", StringComparison.OrdinalIgnoreCase))
+                {
+                    return await RunRemoteAgentAsync(
+                        definition,
+                        new AgentModelChoice
+                        {
+                            Kind = AgentModelKind.Remote,
+                            ProviderId = _document.RemoteProvider,
+                            Model = _document.RemoteModel,
+                        },
+                        task,
+                        cancellationToken).ConfigureAwait(false);
+                }
+
+                if (string.Equals(_document?.Provider, "compute", StringComparison.OrdinalIgnoreCase))
+                {
+                    return await RunComputeAgentAsync(
+                        definition,
+                        new AgentModelChoice
+                        {
+                            Kind = AgentModelKind.Compute,
+                            ProviderId = _document.RemoteProvider,
+                            Model = _document.RemoteModel,
+                        },
+                        task,
+                        cancellationToken).ConfigureAwait(false);
+                }
+
+                if (_loaded is null) return null;
+                string? inherited = await _agentRunner.RunAsync(
+                    definition with
+                    {
+                        ModelPath = null,
+                        ModelChain = [new AgentModelChoice { Kind = AgentModelKind.Inherit }],
+                    },
+                    task,
+                    _loaded,
+                    _resolved,
+                    cancellationToken,
+                    sessionId: _document?.Id,
+                    sessionCommands: _document?.CommandLine,
+                    workMode: IsWorkMode).ConfigureAwait(false);
+                return inherited is null
+                    ? null
+                    : await SpeakAgentReplyAsync(
+                        definition, choice, inherited, cancellationToken).ConfigureAwait(false);
+
+            case AgentModelKind.Local:
+            {
+                if (string.IsNullOrWhiteSpace(choice.Model)) return null;
+                IReadOnlyList<ModelDescriptor> models = await _catalog.RefreshAsync(
+                    force: false, cancellationToken).ConfigureAwait(false);
+                ModelDescriptor? descriptor = models.FirstOrDefault(model =>
+                    string.Equals(model.Path, choice.Model, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(model.FileName, choice.Model, StringComparison.OrdinalIgnoreCase));
+                if (descriptor is null || !File.Exists(descriptor.Path)) return null;
+
+                string? local = await _agentRunner.RunAsync(
+                    definition with
+                    {
+                        ModelPath = descriptor.Path,
+                        ModelChain =
+                        [
+                            new AgentModelChoice
+                            {
+                                Kind = AgentModelKind.Local,
+                                Model = descriptor.Path,
+                            },
+                        ],
+                    },
+                    task,
+                    _loaded,
+                    _resolved,
+                    cancellationToken,
+                    sessionId: _document?.Id,
+                    sessionCommands: _document?.CommandLine,
+                    workMode: IsWorkMode).ConfigureAwait(false);
+                return local is null
+                    ? null
+                    : await SpeakAgentReplyAsync(
+                        definition, choice, local, cancellationToken).ConfigureAwait(false);
+            }
+
+            case AgentModelKind.Remote:
+                return await RunRemoteAgentAsync(definition, choice, task, cancellationToken)
+                    .ConfigureAwait(false);
+
+            case AgentModelKind.Compute:
+                return await RunComputeAgentAsync(definition, choice, task, cancellationToken)
+                    .ConfigureAwait(false);
+
+            default:
+                return null;
         }
     }
+
+    /// <summary>
+    /// When an agent names a voice and runs on the same local speech model as the
+    /// chat, add a spoken WAV of its reply to the current assistant message.
+    /// A different model can still answer, but its voice list would not match the
+    /// loaded projector, so it stays text-only.
+    /// </summary>
+    private async Task<string> SpeakAgentReplyAsync(
+        StudioAgentDefinition definition,
+        AgentModelChoice choice,
+        string answer,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(definition.TtsVoice) ||
+            string.IsNullOrWhiteSpace(answer) ||
+            IsRemote || _loaded is null || _model is null || !SupportsTts)
+        {
+            return answer;
+        }
+
+        bool sameModel = choice.Kind == AgentModelKind.Inherit ||
+            string.Equals(choice.Model, _model.Path, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(
+                Path.GetFileName(choice.Model),
+                _model.FileName,
+                StringComparison.OrdinalIgnoreCase);
+        if (!sameModel) return answer;
+
+        string previousStatus = _status;
+        try
+        {
+            InferenceOverrides speech = (_document?.Overrides ?? new InferenceOverrides())
+                with { TtsVoice = definition.TtsVoice };
+            string safeName = new([.. definition.Name.Where(char.IsLetterOrDigit)]);
+            if (safeName.Length == 0) safeName = "agent";
+            ChatArtifact audio = await SynthesizeAsync(
+                answer,
+                $"agent-{safeName}-{DateTime.Now:HHmmss}.wav",
+                cancellationToken,
+                speech).ConfigureAwait(false);
+
+            ChatMessage? assistant = _document?.Messages
+                .LastOrDefault(message => message.Role == ChatRole.Agent);
+            if (assistant is not null)
+            {
+                assistant.Artifacts = [.. (assistant.Artifacts ?? []), audio];
+                if (_document is not null) _store.Save(_document);
+                Notify();
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch
+        {
+            // The agent's text is still the tool result; a missing voice must not
+            // turn a successful delegation into a failed turn.
+            _error = null;
+        }
+        finally
+        {
+            _status = previousStatus;
+        }
+
+        return answer;
+    }
+
+    private async Task<string?> RunRemoteAgentAsync(
+        StudioAgentDefinition agent,
+        AgentModelChoice target,
+        string task,
+        CancellationToken cancellationToken)
+    {
+        string providerId = RemoteProviders.NormalizeId(target.ProviderId);
+        RemoteProviderPreset preset = RemoteProviders.Find(providerId);
+        if (!_openRouter.ConnectionFor(providerId).IsUsable)
+            return null;
+
+        string model = target.Model?.Trim() ?? "";
+        if (model.Length == 0) return null;
+
+        var document = new ChatSessionDocument
+        {
+            Id = $"agent-{Guid.NewGuid():n}",
+            Name = agent.Name,
+            ModelPath = "openrouter",
+            Provider = "openrouter",
+            RemoteProvider = providerId,
+            RemoteModel = model,
+            FamilyId = providerId,
+            FamilyName = preset.Name,
+            Mode = _document?.Mode ?? "chat",
+            SystemPrompt = AgentRules(agent),
+            Messages =
+            [
+                ChatMessage.User(task, "You"),
+                ChatMessage.Agent("", agent.Name),
+            ],
+            Overrides = new InferenceOverrides
+            {
+                Temperature = agent.Temperature,
+                Seed = agent.Seed,
+            },
+        };
+        ChatMessage assistant = document.Messages[^1];
+
+        IAgentBuilder? tools = _work.CreateAgentTools(
+            agent,
+            sessionId: _document?.Id,
+            familyId: providerId,
+            modelPath: model,
+            sessionCommands: _document?.CommandLine);
+        if (tools is AgentBuilder builder)
+        {
+            builder.WithAdditionalSystemPrompt(AgentPromptText.DelegatedTask);
+            builder.PluginCompactors = _plugins.Compactors;
+            builder.PluginPreProcessors = _plugins.PreProcessors;
+            builder.PluginPostProcessors = _plugins.PostProcessors;
+        }
+
+        string? validation = _openRouterBackend.Validate(document);
+        if (validation is not null)
+            throw new InvalidOperationException(validation);
+
+        await _openRouterBackend.RunTurnAsync(
+            new ChatBackendContext
+            {
+                Document = document,
+                Assistant = assistant,
+                UserText = task,
+                Agent = tools,
+                SetStatus = _ => { },
+                Notify = () => { },
+            },
+            cancellationToken).ConfigureAwait(false);
+
+        string answer = assistant.Content.Trim();
+        return answer.Length == 0 ? $"Agent '{agent.Name}' produced no text." : answer;
+    }
+
+    private async Task<string?> RunComputeAgentAsync(
+        StudioAgentDefinition agent,
+        AgentModelChoice target,
+        string task,
+        CancellationToken cancellationToken)
+    {
+        string providerId = target.ProviderId?.Trim() ?? "";
+        if (providerId.Length == 0) return null;
+        ComputeProvider? host = _compute.Resolve(providerId);
+        if (host is null || !host.IsUsable) return null;
+
+        string model = target.Model?.Trim() ?? host.DefaultModel ?? host.Models.FirstOrDefault() ?? "";
+        if (model.Length == 0) return null;
+
+        var document = new ChatSessionDocument
+        {
+            Id = $"agent-{Guid.NewGuid():n}",
+            Name = agent.Name,
+            ModelPath = "compute",
+            Provider = "compute",
+            RemoteProvider = providerId,
+            RemoteModel = model,
+            FamilyId = "compute",
+            FamilyName = host.Name,
+            Mode = _document?.Mode ?? "chat",
+            SystemPrompt = AgentRules(agent),
+            Messages =
+            [
+                ChatMessage.User(task, "You"),
+                ChatMessage.Agent("", agent.Name),
+            ],
+            Overrides = new InferenceOverrides
+            {
+                Temperature = agent.Temperature,
+                Seed = agent.Seed,
+            },
+        };
+        ChatMessage assistant = document.Messages[^1];
+
+        string? validation = _computeBackend.Validate(document);
+        if (validation is not null)
+            throw new InvalidOperationException(validation);
+
+        await _computeBackend.RunTurnAsync(
+            new ChatBackendContext
+            {
+                Document = document,
+                Assistant = assistant,
+                UserText = task,
+                Agent = null,
+                SetStatus = _ => { },
+                Notify = () => { },
+            },
+            cancellationToken).ConfigureAwait(false);
+
+        string answer = assistant.Content.Trim();
+        return answer.Length == 0 ? $"Agent '{agent.Name}' produced no text." : answer;
+    }
+
+    private static string AgentRules(StudioAgentDefinition agent) =>
+        string.IsNullOrWhiteSpace(agent.Rules)
+            ? $"You are {agent.Name}. {agent.Description}".Trim()
+            : agent.Rules.Trim();
+
+    private static string ChoiceLabel(AgentModelChoice choice) => choice.Kind switch
+    {
+        AgentModelKind.Inherit => "inherit",
+        AgentModelKind.Local => $"local {choice.Model ?? "?"}",
+        AgentModelKind.Remote => $"remote {choice.ProviderId ?? "?"}/{choice.Model ?? "?"}",
+        AgentModelKind.Compute => $"compute {choice.ProviderId ?? "?"}/{choice.Model ?? "?"}",
+        _ => choice.Kind.ToString(),
+    };
 
     private ResolvedInference ResolveInference(
         string? familyId,
@@ -2003,6 +3029,7 @@ public sealed class StudioChatService : IAsyncDisposable
         _ttsRuntime = null;
         _supportsAudio = null;
         _supportsTts = null;
+        InvalidateTtsResolution();
         _isTtsModel = null;
         _isAudioModel = null;
 #endif

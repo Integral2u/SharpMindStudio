@@ -197,6 +197,35 @@ public sealed class ToolPermissionTests
     }
 
     [Fact]
+    public void Store_SeedsTheSshGroupOffUntilTheUserOptsIn()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "sm-ssh-tools-" + Guid.NewGuid().ToString("n"));
+        Directory.CreateDirectory(root);
+        string path = Path.Combine(root, "inference.json");
+        try
+        {
+            var store = new InferenceSettingsStore(path);
+            Assert.Equal(
+                WorkToolPermission.Off,
+                store.SystemToolPermissions.Groups[SshAgentTools.Group]);
+
+            store.SetSystemTools(new ToolPermissionSet
+            {
+                Groups = { [SshAgentTools.Group] = WorkToolPermission.Ask },
+            });
+
+            var reopened = new InferenceSettingsStore(path);
+            Assert.Equal(
+                WorkToolPermission.Ask,
+                reopened.SystemToolPermissions.Groups[SshAgentTools.Group]);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
     public void Store_PersistsEveryToolLayer()
     {
         string root = Path.Combine(Path.GetTempPath(), "sm-tools-" + Guid.NewGuid().ToString("n"));

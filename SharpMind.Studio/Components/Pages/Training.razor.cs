@@ -18,6 +18,12 @@ public partial class Training
     [SupplyParameterFromQuery(Name = "tab")]
     public string? TabQuery { get; set; }
 
+    [SupplyParameterFromQuery(Name = "source")]
+    public string? SourceQuery { get; set; }
+
+    [SupplyParameterFromQuery(Name = "run")]
+    public string? RunQuery { get; set; }
+
     private string _tab = "new";
     private TrainingJobSettings _job = null!;
     private string _selectedJobPath = "";
@@ -26,6 +32,9 @@ public partial class Training
     private string? _computeProviderId;
     private IReadOnlyList<ComputeAcceleratorInfo> _remoteAccelerators = [];
     private string? _remoteAcceleratorError;
+    private string? _remoteAcceleratorErrorDetail;
+    private string? _dismissedRemoteAcceleratorHostId;
+    private bool _remoteAcceleratorChecking;
 
     private string _convertSource = "";
     private string _convertDestination = "";
@@ -196,7 +205,7 @@ public partial class Training
 
     protected override void OnParametersSet()
     {
-        _tab = TabQuery is "new" or "improve" or "playbooks" or "data" or "runs" or "models"
+        _tab = TabQuery is "new" or "improve" or "playbooks" or "data" or "runs" or "models" or "publish"
             ? TabQuery
             : "new";
         if (_tab == "runs") EnsureCompareSelection();
@@ -304,6 +313,10 @@ public partial class Training
 
     private string ModelListPath(FileInfo file) =>
         InModelsFolder(file) ? file.FullName : Path.Combine(Catalog.Folder, file.Name);
+
+    private void PublishModel(FileInfo file) =>
+        Nav.NavigateTo(
+            $"/training?tab=publish&source={Uri.EscapeDataString(file.FullName)}");
 
     private async Task AddModelClickedAsync(FileInfo file) => await AddModelToCatalogAsync(file);
 
@@ -928,6 +941,21 @@ public partial class Training
            && export.EndsWith(".smm", StringComparison.OrdinalIgnoreCase)
            && File.Exists(export);
 
+    private static bool CanPublishRun(TrainingRunSummary run)
+        => run.Record.Success
+           && run.Record.ExportPath is { } export
+           && File.Exists(export)
+           && (export.EndsWith(".smm", StringComparison.OrdinalIgnoreCase)
+               || export.EndsWith(".gguf", StringComparison.OrdinalIgnoreCase));
+
+    private void PublishRun(TrainingRunSummary run)
+    {
+        if (!CanPublishRun(run)) return;
+        Nav.NavigateTo(
+            $"/training?tab=publish&source={Uri.EscapeDataString(run.Record.ExportPath!)}" +
+            $"&run={Uri.EscapeDataString(run.Record.Id)}");
+    }
+
     private static bool CanExamine(TrainingRunSummary run)
         => run.Record.Success
            && run.Record.ExportPath is { } export
@@ -1404,8 +1432,15 @@ public partial class Training
     {
         _remoteAccelerators = [];
         _remoteAcceleratorError = null;
+        _remoteAcceleratorErrorDetail = null;
+        _remoteAcceleratorChecking = false;
         if (_computeProviderId is null) return;
 
+        // A dismissed warning stays hidden for this host until Retry or a host change.
+        if (string.Equals(_dismissedRemoteAcceleratorHostId, _computeProviderId, StringComparison.Ordinal))
+            return;
+
+        _remoteAcceleratorChecking = true;
         try
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
@@ -1414,10 +1449,39 @@ public partial class Training
         }
         catch (Exception ex)
         {
-            _remoteAcceleratorError = $"Could not read the host's accelerators: {ex.Message}";
+            _remoteAcceleratorErrorDetail = ex.Message;
+            _remoteAcceleratorError = $"{RemoteTargetName} unreachable";
+        }
+        finally
+        {
+            _remoteAcceleratorChecking = false;
         }
 
         await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task RetryRunTargetAsync()
+    {
+        _dismissedRemoteAcceleratorHostId = null;
+        await LoadRunTargetAsync();
+    }
+
+    private void DismissRemoteAcceleratorError()
+    {
+        _dismissedRemoteAcceleratorHostId = _computeProviderId;
+        _remoteAcceleratorError = null;
+        _remoteAcceleratorErrorDetail = null;
+    }
+
+    private string RemoteTargetName
+    {
+        get
+        {
+            if (_computeProviderId is null) return "Host";
+            return Compute.Providers
+                .FirstOrDefault(provider => provider.Id == _computeProviderId)?.Name
+                ?? "Host";
+        }
     }
 
     private async Task RunSelectedJob()

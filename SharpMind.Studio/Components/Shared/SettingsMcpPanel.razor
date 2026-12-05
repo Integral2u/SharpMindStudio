@@ -1,88 +1,286 @@
 @using SharpMind.Studio.Core.Mcp
 @using SharpMind.Studio.Core.Work
 @using SharpMind.Studio.Services
+@implements IDisposable
 @inject McpSettingsStore Store
 @inject McpServerHost Host
 @inject WorkToolService ToolCatalog
 @inject StudioWorkService Work
+@inject McpRuntimeCheckService RuntimeCheck
+@inject McpOAuthService OAuth
 
-<details class="settings-subgroup">
-    <summary class="settings-subgroup-head">
+<details class="panel settings-collapsible">
+    <summary class="panel-head">
         <div>
-            <div class="eyebrow">MCP</div>
-            <h3>Servers</h3>
+            <div class="eyebrow">Tools</div>
+            <h2>MCP servers</h2>
         </div>
         <span class="faint small mono">@Store.Servers.Count configured</span>
     </summary>
     <div class="panel-body stack">
         <p class="small faint">
-            Starting a server needs this project's <strong>Run</strong> permission, because the
-            server is a real process. Its tools appear in the tool list and stay
-            <strong>off</strong> until you enable them. Studio gates the call, not what the server
-            does with it.
+            An MCP server is a local process or an HTTP endpoint that publishes tools. Studio adds
+            them to the project's tool list, so they sit beside the built-in and plugin tools.
+            Adding a server does not start it: <strong>Connect</strong> starts the process or opens
+            the HTTP session and asks for this project's <strong>Run</strong> permission first.
+            Each tool stays <strong>Off</strong> until you allow it below.
         </p>
+
+        @if (Store.Servers.Count == 0)
+        {
+            <div class="small faint">No servers yet. Add one at the bottom of this panel.</div>
+        }
 
         @foreach (McpServerSettings server in Store.Servers)
         {
             bool running = Host.IsRunning(server.Id);
-            int toolCount = running
-                ? Host.Connected.FirstOrDefault(entry =>
-                    entry.ServerId.Equals(server.Id, StringComparison.OrdinalIgnoreCase))?.Tools.Count ?? 0
-                : 0;
+            IReadOnlyList<McpToolInfo> tools = ToolsFor(server.Id);
 
-            <div class="spread" style="align-items:flex-start;gap:1rem;">
-                <div>
-                    <strong>@server.Name</strong>
-                    <div class="small faint mono">@server.Command @string.Join(" ", server.Args)</div>
-                    <div class="small faint">
-                        @(running ? $"connected · {toolCount} tool(s)" : "stopped")
-                        @if (!server.Enabled) { <text> · disabled</text> }
+            <div class="settings-subgroup" style="padding:.7rem;">
+                <div class="spread" style="align-items:flex-start;gap:1rem;">
+                    <div>
+                        <strong>@server.Name</strong>
+                        <div class="small faint mono">
+                            @(server.IsHttp
+                                ? server.Url
+                                : $"{server.Command} {string.Join(" ", server.Args)}")
+                        </div>
+                        <div class="small faint">
+                            @(server.IsHttp ? "HTTP" : "local process") -
+                            @(running ? $"connected - {tools.Count} tool(s)" : "stopped")
+                            @if (!server.Enabled) { <text> - disabled</text> }
+                        </div>
+                        <div class="row" style="margin-top:.4rem;align-items:center;gap:.4rem;">
+                            <label class="small faint" for="mcp-idle-@server.Id">Stop when idle</label>
+                            <select id="mcp-idle-@server.Id" class="input" style="width:auto;"
+                                    title="Studio stops the process or session after the selected idle time. Never keeps it running until Studio exits."
+                                    value="@server.IdleSeconds"
+                                    @onchange="args => SetIdle(server, args)">
+                                @foreach ((int seconds, string label) in IdleOptions)
+                                {
+                                    <option value="@seconds">@label</option>
+                                }
+                            </select>
+                        </div>
+                    </div>
+                    <div class="row">
+                        <button type="button" class="button" @onclick="() => BeginEdit(server)">
+                            Edit
+                        </button>
+                        <button type="button" class="button" @onclick="() => ConnectAsync(server)"
+                                disabled="@running">
+                            Connect
+                        </button>
+                        <button type="button" class="button" @onclick="() => DisconnectAsync(server)"
+                                disabled="@(!running)">
+                            Disconnect
+                        </button>
+                        <button type="button" class="button danger" @onclick="() => RemoveAsync(server)">
+                            Remove
+                        </button>
                     </div>
                 </div>
-                <div class="row">
-                    <button type="button" class="button" @onclick="() => ConnectAsync(server)"
-                            disabled="@running">
-                        Connect
-                    </button>
-                    <button type="button" class="button" @onclick="() => DisconnectAsync(server)"
-                            disabled="@(!running)">
-                        Disconnect
-                    </button>
-                    <button type="button" class="button danger" @onclick="() => RemoveAsync(server)">
-                        Remove
-                    </button>
-                </div>
+
+                @if (running)
+                {
+                    @if (tools.Count == 0)
+                    {
+                        <div class="small faint" style="margin-top:.5rem;">
+                            The server advertised no tools.
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="spread" style="margin:.6rem 0 .3rem;">
+                            <span class="small faint">Tools from this server, for this project</span>
+                            <button type="button" class="button" @onclick="() => AllowAll(server.Id, tools)"
+                                    title="Set every tool from this server to Ask. Each call still asks before it runs.">
+                                Allow all (Ask)
+                            </button>
+                        </div>
+                        <div class="work-tools">
+                            @foreach (McpToolInfo tool in tools)
+                            {
+                                string name = $"mcp__{server.Id}__{tool.Name}";
+                                WorkToolPermission current = Permission(name);
+                                <div class="work-tool-row" title="@tool.Description">
+                                    <span class="work-tool-name">@tool.Name</span>
+                                    <div class="segmented" role="group" aria-label="@name permission">
+                                        @foreach (WorkToolPermission option in ToolOptions)
+                                        {
+                                            <button type="button"
+                                                    class="segmented-option @(current == option ? "active" : "") @Class(option)"
+                                                    title="@Explain(option)"
+                                                    @onclick="() => SetToolPermission(name, option)">
+                                                @Label(option)
+                                            </button>
+                                        }
+                                    </div>
+                                </div>
+                            }
+                        </div>
+                    }
+                }
             </div>
         }
 
         <div class="settings-subgroup" style="padding:.7rem;">
-            <div class="eyebrow">Add a server</div>
+            <div class="eyebrow">@(_editingId is null ? "Add a server" : $"Edit {_name}")</div>
+            <div class="field">
+                <label class="field-label" for="mcp-preset">Start from a preset</label>
+                <select id="mcp-preset" class="input" @bind="_presetId" @bind:after="ApplyPreset">
+                    @foreach (McpServerPreset preset in McpServerPresets.All)
+                    {
+                        <option value="@preset.Id">@preset.Name</option>
+                    }
+                </select>
+                @if (_presetRequires is { Length: > 0 })
+                {
+                    <div class="small faint">
+                        Requires @_presetRequires. Studio does not install it.
+                    </div>
+                }
+            </div>
+            <div class="field">
+                <label class="field-label" for="mcp-transport">Server type</label>
+                <select id="mcp-transport" class="input" @bind="_transport">
+                    <option value="@McpTransports.Stdio">Local process (stdio)</option>
+                    <option value="@McpTransports.Http">HTTP server</option>
+                </select>
+            </div>
             <div class="field">
                 <label class="field-label" for="mcp-id">Id</label>
-                <input id="mcp-id" class="input" @bind="_id" placeholder="files" />
+                <input id="mcp-id" class="input" @bind="_id" placeholder="files"
+                       disabled="@(_editingId is not null)" />
+                @if (_editingId is not null)
+                {
+                    <div class="small faint">The id is fixed once a server exists.</div>
+                }
             </div>
             <div class="field">
                 <label class="field-label" for="mcp-name">Name</label>
                 <input id="mcp-name" class="input" @bind="_name" placeholder="Files" />
             </div>
+
+            @if (!IsHttp)
+            {
+                <div class="field">
+                    <label class="field-label" for="mcp-command">Command</label>
+                    <input id="mcp-command" class="input" @bind="_command" placeholder="npx" />
+                    <SecretInsert OnInsert="InsertCommand" />
+                    <div class="row" style="margin-top:.35rem;align-items:center;gap:.4rem;">
+                        <button type="button" class="button" @onclick="CheckRuntimeAsync"
+                                disabled="@_checkingRuntime"
+                                title="Resolve the command in PATH and read a known runtime's version. Studio does not install anything.">
+                            @(_checkingRuntime ? "Checking..." : "Check runtime")
+                        </button>
+                        <span class="small faint">@_runtimeStatus</span>
+                    </div>
+                </div>
+                <div class="field">
+                    <label class="field-label" for="mcp-args">Arguments, one per line</label>
+                    <textarea id="mcp-args" class="textarea work-textarea" @bind="_args"
+                              placeholder="-y&#10;@@modelcontextprotocol/server-filesystem&#10;C:\work"></textarea>
+                    <SecretInsert OnInsert="InsertArgument" />
+                </div>
+                <div class="field">
+                    <label class="field-label" for="mcp-env">Environment, KEY=value per line</label>
+                    <textarea id="mcp-env" class="textarea work-textarea" @bind="_environment"></textarea>
+                    <SecretInsert EnvMode="true" OnInsert="InsertEnvironment" />
+                    <div class="small faint">
+                        Plain values here are stored in <span class="mono">mcp.json</span>.
+                        Use <span class="mono">%vault:NAME%</span> for anything private.
+                    </div>
+                </div>
+            }
+            else
+            {
+                <div class="field">
+                    <label class="field-label" for="mcp-url">Server URL</label>
+                    <input id="mcp-url" class="input" @bind="_url"
+                           placeholder="https://example.com/mcp" />
+                    <div class="small faint">
+                        Streamable HTTP. Use https unless the endpoint is on this machine.
+                    </div>
+                </div>
+                <div class="field">
+                    <label class="field-label" for="mcp-headers">Headers, Name: value per line</label>
+                    <textarea id="mcp-headers" class="textarea work-textarea" @bind="_headers"
+                              placeholder="Authorization: Bearer %vault:MCP_TOKEN%"></textarea>
+                    <SecretInsert HeaderMode="true" OnInsert="InsertHeader" />
+                    <div class="small faint">
+                        Plain values are stored in <span class="mono">mcp.json</span>. The remote
+                        server receives these headers; use <span class="mono">%vault:NAME%</span>
+                        for a token.
+                    </div>
+                </div>
+                <div class="field">
+                    <label class="field-label" for="mcp-auth">Authentication</label>
+                    <select id="mcp-auth" class="input" @bind="_auth">
+                        <option value="@McpAuth.None">None</option>
+                        <option value="@McpAuth.OAuth">OAuth</option>
+                    </select>
+                </div>
+                @if (IsOAuth)
+                {
+                    <div class="field">
+                        <label class="field-label" for="mcp-oauth-scopes">Scopes (optional)</label>
+                        <input id="mcp-oauth-scopes" class="input" @bind="_oauthScopes"
+                               placeholder="space separated; discovered scopes are used when blank" />
+                    </div>
+                    <div class="field">
+                        <label class="field-label" for="mcp-oauth-client">Client ID (optional)</label>
+                        <input id="mcp-oauth-client" class="input" @bind="_oauthClientId"
+                               placeholder="blank: register automatically when the server allows it" />
+                    </div>
+                    <div class="field">
+                        <label class="field-label" for="mcp-oauth-server">Authorization server (optional)</label>
+                        <input id="mcp-oauth-server" class="input" @bind="_oauthAuthorizationServer"
+                               placeholder="blank: discover from the server URL" />
+                    </div>
+                    <div class="field">
+                        <div class="row" style="align-items:center;gap:.4rem;">
+                            <button type="button" class="button" @onclick="SignInAsync"
+                                    disabled="@(_oauthBusy || _editingId is null || !CanSave)">
+                                @(_oauthBusy ? "Waiting for browser..." : "Sign in")
+                            </button>
+                            <button type="button" class="button danger" @onclick="SignOut"
+                                    disabled="@(!_signedIn)">
+                                Sign out
+                            </button>
+                            <span class="small faint">@_oauthStatus</span>
+                        </div>
+                        @if (_editingId is null)
+                        {
+                            <div class="small faint">Save the server first, then sign in.</div>
+                        }
+                        <div class="small faint">
+                            Redirect URI for a pre-registered client:
+                            <span class="mono">@OAuth.RedirectUri</span>
+                        </div>
+                    </div>
+                }
+            }
+
             <div class="field">
-                <label class="field-label" for="mcp-command">Command</label>
-                <input id="mcp-command" class="input" @bind="_command" placeholder="npx" />
-            </div>
-            <div class="field">
-                <label class="field-label" for="mcp-args">Arguments, one per line</label>
-                <textarea id="mcp-args" class="textarea work-textarea" @bind="_args"
-                          placeholder="-y&#10;@@modelcontextprotocol/server-filesystem&#10;C:\work"></textarea>
-            </div>
-            <div class="field">
-                <label class="field-label" for="mcp-env">Environment, KEY=value per line</label>
-                <textarea id="mcp-env" class="textarea work-textarea" @bind="_environment"></textarea>
+                <label class="field-label" for="mcp-idle-new">Stop when idle</label>
+                <select id="mcp-idle-new" class="input" @bind="_idleSeconds"
+                        title="Studio stops the process or session after this much idle time. Never keeps it running until Studio exits.">
+                    @foreach ((int seconds, string label) in IdleOptions)
+                    {
+                        <option value="@seconds">@label</option>
+                    }
+                </select>
             </div>
             <div class="row" style="margin-top:.5rem;">
-                <button type="button" class="button primary" @onclick="AddAsync"
-                        disabled="@(string.IsNullOrWhiteSpace(_command))">
-                    Add server
+                <button type="button" class="button primary" @onclick="Save"
+                        disabled="@(!CanSave)">
+                    @(_editingId is null ? "Add server" : "Save changes")
                 </button>
+                @if (_editingId is not null)
+                {
+                    <button type="button" class="button" @onclick="CancelEdit">Cancel</button>
+                }
                 <span class="status-line">@_status</span>
             </div>
         </div>
@@ -90,33 +288,119 @@
 </details>
 
 @code {
+    private static readonly WorkToolPermission[] ToolOptions =
+    [
+        WorkToolPermission.Off,
+        WorkToolPermission.Never,
+        WorkToolPermission.Ask,
+        WorkToolPermission.Always,
+    ];
+
+    private static readonly (int Seconds, string Label)[] IdleOptions =
+    [
+        (300, "5 minutes"),
+        (900, "15 minutes"),
+        (1800, "30 minutes"),
+        (3600, "60 minutes"),
+        (0, "Never"),
+    ];
+
     private string _id = "";
     private string _name = "";
+    private string _transport = McpTransports.Stdio;
     private string _command = "";
     private string _args = "";
     private string _environment = "";
+    private string _url = "";
+    private string _headers = "";
+    private string _auth = McpAuth.None;
+    private string _oauthScopes = "";
+    private string _oauthClientId = "";
+    private string _oauthAuthorizationServer = "";
+    private string? _oauthStatus;
+    private bool _oauthBusy;
+    private bool _signedIn;
     private string? _status;
+    private string? _editingId;
+    private string _presetId = McpServerPresets.Custom;
+    private string? _presetRequires;
+    private string? _runtimeStatus;
+    private bool _checkingRuntime;
+    private int _idleSeconds = 300;
 
-    private async Task AddAsync()
+    private bool IsHttp => McpTransports.IsHttp(_transport);
+    private bool IsOAuth => McpAuth.IsOAuth(_auth);
+
+    private bool CanSave => IsHttp
+        ? Uri.TryCreate(_url.Trim(), UriKind.Absolute, out Uri? uri) &&
+          uri.Scheme is "http" or "https"
+        : !string.IsNullOrWhiteSpace(_command);
+
+    protected override void OnInitialized() => ToolCatalog.Changed += OnCatalogChanged;
+
+    private void OnCatalogChanged() => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose() => ToolCatalog.Changed -= OnCatalogChanged;
+
+    private IReadOnlyList<McpToolInfo> ToolsFor(string serverId) =>
+        Host.Connected
+            .FirstOrDefault(entry =>
+                entry.ServerId.Equals(serverId, StringComparison.OrdinalIgnoreCase))
+            ?.Tools ?? [];
+
+    private WorkToolPermission Permission(string name) =>
+        Work.Settings.ToolPermissions.TryTool(name, out WorkToolPermission value)
+            ? value
+            : WorkToolPermission.Off;
+
+    private void SetToolPermission(string name, WorkToolPermission permission)
     {
+        SaveTools(tools => tools[name] = permission);
+        _status = permission == WorkToolPermission.Off
+            ? $"{name}: off."
+            : $"{name}: {Label(permission)}.";
+    }
+
+    private void AllowAll(string serverId, IReadOnlyList<McpToolInfo> tools)
+    {
+        SaveTools(entries =>
+        {
+            foreach (McpToolInfo tool in tools)
+                entries[$"mcp__{serverId}__{tool.Name}"] = WorkToolPermission.Ask;
+        });
+        _status = $"{tools.Count} tool(s) from {serverId} set to Ask.";
+    }
+
+    /// <summary>Writes the project tool layer; this is the consent a session reads.</summary>
+    private void SaveTools(Action<Dictionary<string, WorkToolPermission>> change)
+    {
+        var tools = new Dictionary<string, WorkToolPermission>(
+            Work.Settings.ToolPermissions.Tools, StringComparer.OrdinalIgnoreCase);
+        var groups = new Dictionary<string, WorkToolPermission>(
+            Work.Settings.ToolPermissions.Groups, StringComparer.OrdinalIgnoreCase);
+        change(tools);
+
+        Work.Save(
+            Work.Settings with
+            {
+                ToolPermissions = new ToolPermissionSet { Tools = tools, Groups = groups },
+            },
+            Work.Memory);
+    }
+
+    private void SetIdle(McpServerSettings server, ChangeEventArgs args)
+    {
+        if (!int.TryParse(args.Value?.ToString(), out int seconds)) return;
+
         try
         {
-            string id = string.IsNullOrWhiteSpace(_id) ? Slug(_name.Length > 0 ? _name : _command) : _id.Trim();
-            var server = new McpServerSettings
-            {
-                Id = id,
-                Name = string.IsNullOrWhiteSpace(_name) ? id : _name.Trim(),
-                Command = _command.Trim(),
-                Args = [.. Lines(_args)],
-                Environment = Lines(_environment)
-                    .Select(line => line.Split('=', 2))
-                    .Where(pair => pair.Length == 2)
-                    .ToDictionary(pair => pair[0].Trim(), pair => pair[1], StringComparer.OrdinalIgnoreCase),
-            };
-
-            Store.Save(server);
-            _id = _name = _command = _args = _environment = "";
-            _status = $"Added {server.Name}.";
+            McpServerSettings updated = server with { IdleSeconds = seconds };
+            Store.Save(updated);
+            // A running server keeps its process or session; only the timeout changes.
+            Host.UpdateSettings(updated);
+            _status = seconds == 0
+                ? $"{server.Name} stays running until Studio exits."
+                : $"{server.Name} stops after {IdleLabel(seconds)} idle.";
         }
         catch (Exception ex)
         {
@@ -124,10 +408,242 @@
         }
     }
 
+    private static string IdleLabel(int seconds) =>
+        IdleOptions.FirstOrDefault(option => option.Seconds == seconds).Label ?? $"{seconds} seconds";
+
+    private async Task CheckRuntimeAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_command))
+        {
+            _runtimeStatus = "Enter a command first.";
+            return;
+        }
+
+        _checkingRuntime = true;
+        _runtimeStatus = "Checking...";
+        try
+        {
+            var server = new McpServerSettings
+            {
+                Id = "runtime-check",
+                Name = "Runtime check",
+                Transport = McpTransports.Stdio,
+                Command = _command.Trim(),
+                Environment = ParseEnvironment(_environment),
+            };
+
+            McpRuntimeStatus status = await RuntimeCheck.CheckAsync(server);
+            _runtimeStatus = status.Detail;
+        }
+        catch (Exception ex)
+        {
+            _runtimeStatus = ex.Message;
+        }
+        finally
+        {
+            _checkingRuntime = false;
+        }
+    }
+
+    private void ApplyPreset()
+    {
+        McpServerPreset preset = McpServerPresets.Find(_presetId);
+        _transport = preset.Transport;
+        _command = preset.Command;
+        _args = string.Join("\n", preset.Args);
+        _url = preset.Url;
+        _headers = FormatHeaders(preset.Headers);
+        _environment = FormatEnvironment(preset.Environment);
+        _presetRequires = preset.Requires;
+        _auth = McpAuth.None;
+        _oauthScopes = "";
+        _oauthClientId = "";
+        _oauthAuthorizationServer = "";
+        _oauthStatus = null;
+        _signedIn = false;
+
+        bool presetName = McpServerPresets.All.Any(candidate =>
+            candidate.Name.Equals(_name.Trim(), StringComparison.OrdinalIgnoreCase));
+        if (preset.Id != McpServerPresets.Custom &&
+            (string.IsNullOrWhiteSpace(_name) || presetName))
+        {
+            _name = preset.Name;
+        }
+
+        _status = null;
+        _runtimeStatus = null;
+    }
+
+    private void BeginEdit(McpServerSettings server)
+    {
+        _editingId = server.Id;
+        _id = server.Id;
+        _name = server.Name;
+        _transport = McpTransports.Normalize(server.Transport);
+        _command = server.Command;
+        _args = string.Join("\n", server.Args);
+        _environment = FormatEnvironment(server.Environment);
+        _url = server.Url;
+        _headers = FormatHeaders(server.Headers);
+        _auth = McpAuth.Normalize(server.Auth);
+        _oauthScopes = server.OAuthScopes;
+        _oauthClientId = server.OAuthClientId;
+        _oauthAuthorizationServer = server.OAuthAuthorizationServer;
+        _oauthStatus = null;
+        _signedIn = OAuth.IsSignedIn(server.Id);
+        if (_signedIn) _oauthStatus = "A token is saved.";
+        _presetId = McpServerPresets.Custom;
+        _presetRequires = null;
+        _runtimeStatus = null;
+        _idleSeconds = server.IdleSeconds;
+        _status = $"Editing {server.Name}.";
+    }
+
+    private void CancelEdit()
+    {
+        _editingId = null;
+        ClearForm();
+        _status = null;
+    }
+
+    private void ClearForm()
+    {
+        _id = _name = _command = _args = _environment = _url = _headers = "";
+        _transport = McpTransports.Stdio;
+        _auth = McpAuth.None;
+        _oauthScopes = "";
+        _oauthClientId = "";
+        _oauthAuthorizationServer = "";
+        _oauthStatus = null;
+        _signedIn = false;
+        _presetId = McpServerPresets.Custom;
+        _presetRequires = null;
+        _runtimeStatus = null;
+        _idleSeconds = 300;
+    }
+
+    private void InsertCommand(string reference) =>
+        _command = string.IsNullOrWhiteSpace(_command)
+            ? reference
+            : $"{_command.TrimEnd()} {reference}";
+
+    private void InsertArgument(string reference) =>
+        _args = string.IsNullOrWhiteSpace(_args)
+            ? reference
+            : $"{_args.TrimEnd()}\n{reference}";
+
+    private void InsertEnvironment(string entry) =>
+        _environment = string.IsNullOrWhiteSpace(_environment)
+            ? entry
+            : $"{_environment.TrimEnd()}\n{entry}";
+
+    private void InsertHeader(string entry) =>
+        _headers = string.IsNullOrWhiteSpace(_headers)
+            ? entry
+            : $"{_headers.TrimEnd()}\n{entry}";
+
+    private McpServerSettings BuildServer(string id)
+    {
+        bool http = IsHttp;
+        return new McpServerSettings
+        {
+            Id = id,
+            Name = string.IsNullOrWhiteSpace(_name) ? id : _name.Trim(),
+            Transport = McpTransports.Normalize(_transport),
+            Command = http ? "" : _command.Trim(),
+            Args = http ? [] : [.. Lines(_args)],
+            Environment = http ? [] : ParseEnvironment(_environment),
+            Url = http ? _url.Trim() : "",
+            Headers = http ? ParseHeaders(_headers) : [],
+            Auth = http ? McpAuth.Normalize(_auth) : McpAuth.None,
+            OAuthScopes = http ? _oauthScopes.Trim() : "",
+            OAuthClientId = http ? _oauthClientId.Trim() : "",
+            OAuthAuthorizationServer = http ? _oauthAuthorizationServer.Trim() : "",
+            IdleSeconds = _idleSeconds,
+        };
+    }
+
+    private void Save()
+    {
+        try
+        {
+            bool editing = _editingId is not null;
+            string id = _editingId
+                ?? (string.IsNullOrWhiteSpace(_id) ? Slug(_name.Length > 0 ? _name : _command) : _id.Trim());
+            McpServerSettings server = BuildServer(id);
+
+            bool running = Host.IsRunning(id);
+            Store.Save(server);
+            if (running) Host.UpdateSettings(server);
+
+            _status = editing
+                ? $"Saved {server.Name}." + (running
+                    ? " Disconnect and Connect to apply a changed command, URL, header or environment."
+                    : "")
+                : $"Added {server.Name}. Connect it to see its tools.";
+
+            _editingId = null;
+            ClearForm();
+        }
+        catch (Exception ex)
+        {
+            _status = ex.Message;
+        }
+    }
+
+    private async Task SignInAsync()
+    {
+        if (_editingId is null)
+        {
+            _oauthStatus = "Save the server first, then sign in.";
+            return;
+        }
+
+        _oauthBusy = true;
+        _oauthStatus = "Opening the browser...";
+        try
+        {
+            McpServerSettings server = BuildServer(_editingId);
+            bool running = Host.IsRunning(server.Id);
+            Store.Save(server);
+            if (running) Host.UpdateSettings(server);
+
+            McpOAuthSignInResult result = await OAuth.SignInAsync(server);
+            _signedIn = result.SignedIn;
+            _oauthStatus = result.Detail;
+            _status = running
+                ? "Signed in. Disconnect and Connect to use the new token."
+                : "Signed in. Connect to load tools.";
+        }
+        catch (Exception ex)
+        {
+            _oauthStatus = ex.Message;
+        }
+        finally
+        {
+            _oauthBusy = false;
+        }
+    }
+
+    private void SignOut()
+    {
+        if (_editingId is null) return;
+
+        OAuth.SignOut(_editingId);
+        _signedIn = false;
+        _oauthStatus = "Signed out.";
+    }
+
     private async Task ConnectAsync(McpServerSettings server)
     {
         try
         {
+            if (server.IsHttp && server.UsesOAuth && !OAuth.IsSignedIn(server.Id))
+            {
+                _status = "Sign in first; the server has no saved OAuth token.";
+                return;
+            }
+
             bool allowed = await Work.CheckAccessAsync(new WorkToolAccess(
                 $"mcp:{server.Id}",
                 WorkToolCategory.Execute,
@@ -143,7 +659,9 @@
                 server, () => Task.FromResult(true));
 
             ToolCatalog.RegisterMcpTools(server.Id, server.Name, tools);
-            _status = $"{server.Name}: {tools.Count} tool(s). Enable them in the tool list.";
+            _status = tools.Count == 0
+                ? $"{server.Name}: no tools advertised."
+                : $"{server.Name}: {tools.Count} tool(s). Allow the ones you want below.";
         }
         catch (Exception ex)
         {
@@ -169,11 +687,67 @@
     {
         await DisconnectAsync(server);
         Store.Remove(server.Id);
+        if (_editingId == server.Id) CancelEdit();
         _status = $"{server.Name} removed.";
     }
 
+    private static string Label(WorkToolPermission value) => value switch
+    {
+        WorkToolPermission.Off => "Off",
+        WorkToolPermission.Never => "Never",
+        WorkToolPermission.Ask => "Ask",
+        _ => "Always",
+    };
+
+    private static string Class(WorkToolPermission value) =>
+        "is-" + Label(value).ToLowerInvariant();
+
+    private static string Explain(WorkToolPermission value) => value switch
+    {
+        WorkToolPermission.Off => "Off: the model never sees this tool.",
+        WorkToolPermission.Never => "Never: the tool is visible but every call is refused.",
+        WorkToolPermission.Ask => "Ask: the tool is visible and each call asks first.",
+        _ => "Always: the tool runs without asking.",
+    };
+
     private static IEnumerable<string> Lines(string text) =>
         text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    private static Dictionary<string, string> ParseEnvironment(string text)
+    {
+        var environment = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string line in Lines(text))
+        {
+            int equals = line.IndexOf('=');
+            if (equals <= 0) continue;
+            environment[line[..equals].Trim()] = line[(equals + 1)..];
+        }
+        return environment;
+    }
+
+    private static Dictionary<string, string> ParseHeaders(string text)
+    {
+        var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string line in Lines(text))
+        {
+            int colon = line.IndexOf(':');
+            if (colon <= 0) continue;
+            headers[line[..colon].Trim()] = line[(colon + 1)..].Trim();
+        }
+        return headers;
+    }
+
+    private static string FormatHeaders(IReadOnlyDictionary<string, string> headers) =>
+        string.Join("\n", headers.Select(pair => $"{pair.Key}: {pair.Value}"));
+
+    private static string FormatHeaders(IReadOnlyList<McpPresetPair> headers) =>
+        string.Join("\n", headers.Select(pair => $"{pair.Name}: {pair.Value}"));
+
+    private static string FormatEnvironment(IReadOnlyDictionary<string, string> environment) =>
+        string.Join("\n", environment.Select(pair => $"{pair.Key}={pair.Value}"));
+
+    private static string FormatEnvironment(IReadOnlyList<McpPresetPair> environment) =>
+        string.Join("\n", environment.Select(pair => $"{pair.Name}={pair.Value}"));
 
     private static string Slug(string value)
     {

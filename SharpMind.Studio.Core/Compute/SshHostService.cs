@@ -5,6 +5,22 @@ using Renci.SshNet.Common;
 
 namespace SharpMind.Studio.Core.Compute;
 
+/// <summary>The command surface the agent SSH tools use. Implemented by SSH.NET.</summary>
+public interface ISshCommandRunner
+{
+    Task<SshRunResult> ExecuteAsync(
+        SshCredentials credentials,
+        string command,
+        TimeSpan timeout,
+        CancellationToken cancellationToken = default);
+
+    Task<SshProbe> ProbeAsync(
+        SshCredentials credentials,
+        IProgress<SshProgress>? progress = null,
+        CancellationToken cancellationToken = default,
+        TimeSpan? timeout = null);
+}
+
 /// <summary>
 /// Connects to a Compute host over SSH and performs the one-time setup a cloud
 /// dashboard normally asks you to paste into a terminal: install Docker (and the
@@ -13,7 +29,7 @@ namespace SharpMind.Studio.Core.Compute;
 /// never written to the remote command line in plain text beyond the docker
 /// environment the container itself needs.
 /// </summary>
-public sealed class SshHostService
+public sealed class SshHostService : ISshCommandRunner
 {
     private static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(20);
     private static readonly TimeSpan CommandTimeout = TimeSpan.FromMinutes(60);
@@ -49,7 +65,8 @@ public sealed class SshHostService
     public async Task<SshProbe> ProbeAsync(
         SshCredentials credentials,
         IProgress<SshProgress>? progress = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        TimeSpan? timeout = null)
     {
         ArgumentNullException.ThrowIfNull(credentials);
         using SshClient client = await ConnectAsync(credentials, cancellationToken).ConfigureAwait(false);
@@ -59,8 +76,37 @@ public sealed class SshHostService
             SshSetupScript.Probe(),
             "probe",
             progress,
-            cancellationToken).ConfigureAwait(false);
+            cancellationToken,
+            timeout).ConfigureAwait(false);
         return SshProbe.Parse(result.Output);
+    }
+
+    /// <summary>
+    /// Runs one command for the agent SSH tool. Unlike setup, a non-zero exit is
+    /// returned to the caller instead of thrown, so the model sees the output.
+    /// </summary>
+    public async Task<SshRunResult> ExecuteAsync(
+        SshCredentials credentials,
+        string command,
+        TimeSpan timeout,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(credentials);
+        if (string.IsNullOrWhiteSpace(command))
+            throw new ArgumentException("A command is required.", nameof(command));
+        if (timeout <= TimeSpan.Zero)
+            throw new ArgumentOutOfRangeException(nameof(timeout));
+
+        using SshClient client = await ConnectAsync(credentials, cancellationToken).ConfigureAwait(false);
+        SshCommandResult result = await RunAsync(
+            client,
+            command,
+            "ssh",
+            progress: null,
+            cancellationToken,
+            timeout,
+            throwOnFailure: false).ConfigureAwait(false);
+        return new SshRunResult(result.ExitCode, result.Output, result.Error);
     }
 
     public async Task<SshSetupResult> SetupAsync(
@@ -72,6 +118,12 @@ public sealed class SshHostService
         ArgumentNullException.ThrowIfNull(credentials);
         ArgumentNullException.ThrowIfNull(request);
         Validate(request);
+
+        // The provider's plain Ubuntu image usually has no NVIDIA driver. Install
+        // it and reboot before setup continues, so a GPU host does not fail with
+        // "nvidia-smi is missing" on first use.
+        if (request.UseGpu)
+            await EnsureNvidiaDriverAsync(credentials, progress, cancellationToken).ConfigureAwait(false);
 
         var warnings = new List<string>();
         using SshClient client = await ConnectAsync(credentials, cancellationToken).ConfigureAwait(false);
@@ -225,6 +277,89 @@ public sealed class SshHostService
             null,
             cancellationToken).ConfigureAwait(false);
         return result.Output.Trim();
+    }
+
+    /// <summary>
+    /// Checks for a working NVIDIA driver; if the host has a GPU but no driver,
+    /// installs the recommended driver, reboots, and waits for SSH to return.
+    /// </summary>
+    private async Task EnsureNvidiaDriverAsync(
+        SshCredentials credentials,
+        IProgress<SshProgress>? progress,
+        CancellationToken cancellationToken)
+    {
+        SshProbe probe = await ProbeAsync(
+            credentials, progress, cancellationToken, TimeSpan.FromSeconds(60)).ConfigureAwait(false);
+        if (probe.HasGpu) return;
+
+        Report(progress, "driver", "No NVIDIA driver found. Checking for a GPU and installing the recommended driver...");
+        SshRunResult install = await ExecuteAsync(
+            credentials, SshSetupScript.InstallNvidiaDriver(), TimeSpan.FromMinutes(30), cancellationToken)
+            .ConfigureAwait(false);
+
+        if (install.ExitCode == 3)
+        {
+            throw new InvalidOperationException(
+                "No NVIDIA GPU device was detected on this host. Use a GPU instance, "
+                + "or turn off 'GPU host' in Edit to run on the CPU.");
+        }
+        if (install.ExitCode == 5)
+        {
+            throw new InvalidOperationException(
+                "Automatic NVIDIA driver installation is only supported on Ubuntu/Debian. "
+                + "Install the driver manually, reboot, then run setup again.");
+        }
+        if (install.ExitCode != 0)
+        {
+            string detail = string.IsNullOrWhiteSpace(install.Error) ? install.Output : install.Error;
+            throw new InvalidOperationException(
+                $"The NVIDIA driver install failed (exit {install.ExitCode}): {detail}");
+        }
+
+        Report(progress, "reboot", "NVIDIA driver installed. Rebooting the host to load it...");
+        try
+        {
+            await ExecuteAsync(
+                credentials, SshSetupScript.RebootHost(), TimeSpan.FromSeconds(15), cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch
+        {
+            // The reboot can drop the SSH session before the command replies.
+        }
+
+        DateTimeOffset deadline = DateTimeOffset.UtcNow.AddMinutes(10);
+        while (DateTimeOffset.UtcNow < deadline)
+        {
+            await Task.Delay(TimeSpan.FromSeconds(5), cancellationToken).ConfigureAwait(false);
+            try
+            {
+                SshProbe after = await ProbeAsync(
+                    credentials, null, cancellationToken, TimeSpan.FromSeconds(30)).ConfigureAwait(false);
+                if (after.HasGpu)
+                {
+                    Report(progress, "driver", $"NVIDIA driver ready: {after.Gpu}.");
+                    return;
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch
+            {
+                // SSH is still coming back; keep waiting.
+            }
+        }
+
+        throw new InvalidOperationException(
+            "The host rebooted but nvidia-smi did not come up within 10 minutes. "
+            + "Secure Boot may be enabled, or the driver install did not complete. "
+            + "Run 'nvidia-smi' on the host and install the driver manually if needed.");
     }
 
     private static async Task<SshProbe> ProbeOnAsync(
@@ -450,14 +585,17 @@ public sealed class SshHostService
         string script,
         string stage,
         IProgress<SshProgress>? progress,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        TimeSpan? timeout = null,
+        bool throwOnFailure = true)
     {
         // Base64 keeps the script out of the shell's quoting rules entirely.
         // LF line endings keep bash from reading the CR in CRLF as part of a word.
+        TimeSpan effectiveTimeout = timeout ?? CommandTimeout;
         string encoded = Convert.ToBase64String(
             Encoding.UTF8.GetBytes(SshSetupScript.ToUnixNewlines(script)));
         using SshCommand command = client.CreateCommand($"echo {encoded} | base64 -d | bash");
-        command.CommandTimeout = CommandTimeout;
+        command.CommandTimeout = effectiveTimeout;
 
         var stdout = new StringBuilder();
         var stderr = new StringBuilder();
@@ -487,7 +625,7 @@ public sealed class SshHostService
         catch (SshOperationTimeoutException ex)
         {
             throw new InvalidOperationException(
-                $"The remote command timed out after {CommandTimeout.TotalMinutes:0} minutes.", ex);
+                $"The remote command timed out after {effectiveTimeout.TotalSeconds:0} seconds.", ex);
         }
         finally
         {
@@ -507,7 +645,7 @@ public sealed class SshHostService
         string output = stdout.ToString().TrimEnd();
         string error = stderr.ToString().TrimEnd();
         int exit = command.ExitStatus ?? 0;
-        if (exit != 0)
+        if (throwOnFailure && exit != 0)
         {
             string detail = FailureDetail(output, error);
             if (detail.Length == 0) detail = "no output";

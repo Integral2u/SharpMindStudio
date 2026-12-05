@@ -27,10 +27,10 @@ public sealed record WorkPermissions
     public WorkPermission Web { get; init; } = WorkPermission.Never;
 
     /// <summary>
-    /// Running a program. Never by default: nothing executes in a project until
-    /// someone turns it on for that folder.
+    /// Running a program. Ask by default: the first command prompts, and the
+    /// person can remember that choice for this folder.
     /// </summary>
-    public WorkPermission Execute { get; init; } = WorkPermission.Never;
+    public WorkPermission Execute { get; init; } = WorkPermission.Ask;
 
     public WorkPermission For(WorkToolCategory category) => category switch
     {
@@ -60,6 +60,9 @@ public sealed record WorkContext
     public WorkPermissions Permissions { get; init; } = new();
 }
 
+/// <summary>
+/// Whether the project's command allowlist is enforced. Null inherits System.
+/// </summary>
 public sealed record WorkSettings
 {
     public const string CurrentSchema = "studio-work/1";
@@ -67,6 +70,7 @@ public sealed record WorkSettings
     public string Schema { get; init; } = CurrentSchema;
     public string? SystemPrompt { get; init; }
     public WorkPermissions Permissions { get; init; } = new();
+    public CommandAccessMode? CommandAccess { get; init; }
     public List<string> DisabledSystemSkills { get; init; } = [];
     public List<string> EnabledSystemSkills { get; init; } = [];
     public List<string> DisabledProjectSkills { get; init; } = [];
@@ -74,6 +78,12 @@ public sealed record WorkSettings
     public List<WorkContext> Contexts { get; init; } = [];
     public List<string> DisabledTools { get; init; } = [];
     public List<string> EnabledTools { get; init; } = [];
+
+    /// <summary>Executables the softshell and CLI wrappers may run for this project.</summary>
+    public List<AllowedCommand> AllowedCommands { get; init; } = [];
+
+    /// <summary>Inherited command names this project removes.</summary>
+    public List<string> DisabledCommands { get; init; } = [];
 
     /// <summary>
     /// Per-tool permissions for this project. An empty set inherits the Studio

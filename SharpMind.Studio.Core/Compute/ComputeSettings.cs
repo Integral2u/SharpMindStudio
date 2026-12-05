@@ -1,5 +1,6 @@
 using SharpMind.Studio.Core.Gateway;
 using SharpMind.Studio.Core.Serialization;
+using SharpMind.Studio.Core.Vault;
 
 namespace SharpMind.Studio.Core.Compute;
 
@@ -23,6 +24,9 @@ public sealed class ComputeProviderSettings
     public const string DefaultLocalUrl = "http://127.0.0.1:8080";
 
     public string? TokenProtected { get; set; }
+
+    /// <summary>A Vault secret name. When set it wins over <see cref="TokenProtected"/>.</summary>
+    public string? TokenSecret { get; set; }
 
     /// <summary>Where the combined SharpMind Server serves the Studio web UI.</summary>
     public string? StudioUrl { get; set; }
@@ -53,13 +57,16 @@ public sealed class ComputeProviderSettings
     public string? SshUser { get; set; } = SshTargets.DefaultUser;
     public string? SshKeyPath { get; set; }
     public string? SshPasswordProtected { get; set; }
+    public string? SshPasswordSecret { get; set; }
     public string? SshKeyPassphraseProtected { get; set; }
+    public string? SshKeyPassphraseSecret { get; set; }
     public string? SshContainerName { get; set; }
 
     // --- Runpod helper --------------------------------------------------
     // Optional: lets Studio create and terminate the pod through Runpod's API.
 
     public string? RunpodApiKeyProtected { get; set; }
+    public string? RunpodApiKeySecret { get; set; }
     public string? RunpodImage { get; set; }
     public string? RunpodGpuType { get; set; }
     public int? RunpodDiskGb { get; set; }
@@ -70,6 +77,7 @@ public sealed class ComputeProviderSettings
     // Optional: lets Studio create and destroy a Vultr instance through Vultr's
     // API and then run the existing SSH setup against it.
     public string? VultrApiKeyProtected { get; set; }
+    public string? VultrApiKeySecret { get; set; }
     public string? VultrInstanceId { get; set; }
     public string? VultrInstanceStatus { get; set; }
     public string? VultrPlanId { get; set; }
@@ -81,6 +89,23 @@ public sealed class ComputeProviderSettings
     public DateTimeOffset? VultrCreatedUtc { get; set; }
     public string? VultrFirewallGroupId { get; set; }
     public string? VultrLabel { get; set; }
+
+    // --- Akamai Cloud (Linode) helper -----------------------------------
+    // Optional: lets Studio create and destroy a Linode through the Linode API
+    // and then run the existing SSH setup against it.
+    public string? AkamaiApiKeyProtected { get; set; }
+    public string? AkamaiApiKeySecret { get; set; }
+    public string? AkamaiInstanceId { get; set; }
+    public string? AkamaiInstanceStatus { get; set; }
+    public string? AkamaiTypeId { get; set; }
+    public string? AkamaiRegion { get; set; }
+    public string? AkamaiImageId { get; set; }
+    public string? AkamaiSshKeyId { get; set; }
+    public string? AkamaiSshKeyName { get; set; }
+    public double? AkamaiHourlyCost { get; set; }
+    public DateTimeOffset? AkamaiCreatedUtc { get; set; }
+    public string? AkamaiFirewallId { get; set; }
+    public string? AkamaiLabel { get; set; }
 
     /// <summary>
     /// Minutes of no training or chat before Studio offers to destroy the
@@ -128,6 +153,7 @@ public static class ComputeProviderPrefabs
     public const string LocalDocker = "local-docker";
     public const string Runpod = "runpod";
     public const string Vultr = "vultr";
+    public const string Akamai = "akamai";
     public const string VastAi = "vast-ai";
     public const string MaxCloudOn = "maxcloudon";
     public const string Novita = "novita";
@@ -143,6 +169,10 @@ public static class ComputeProviderPrefabs
         new(Vultr, "Vultr cloud server", ComputeProviderKinds.Remote,
             "A Vultr instance running the SharpMind Server image.", Docker: false, Runpod: false,
             ReferralUrl: "https://www.vultr.com/?ref=9933964"),
+        new(Akamai, "Akamai Cloud (Linode)", ComputeProviderKinds.Remote,
+            "An Akamai Cloud (Linode) instance running the SharpMind Server image. Studio creates and destroys it through the Linode API.",
+            Docker: false, Runpod: false,
+            ReferralUrl: "https://www.akamai.com/cloud"),
         new(VastAi, "Vast.ai GPU", ComputeProviderKinds.Remote,
             "A Vast.ai GPU instance running the SharpMind Server image. Paste its public URL and token.",
             Docker: false, Runpod: false,
@@ -189,7 +219,8 @@ public sealed record ComputeProvider(
     string BaseUrl,
     string Token,
     string? DefaultModel,
-    IReadOnlyList<string> Models)
+    IReadOnlyList<string> Models,
+    string? Prefab = null)
 {
     public bool HasToken => !string.IsNullOrWhiteSpace(Token);
 
@@ -202,14 +233,19 @@ public sealed class ComputeSettingsStore
 {
     private readonly object _gate = new();
     private readonly string _keyFile;
+    private readonly ISecretResolver _secrets;
     private ComputeSettingsDocument _document;
 
-    public ComputeSettingsStore(string settingsPath, string keyFile)
+    public ComputeSettingsStore(
+        string settingsPath,
+        string keyFile,
+        ISecretResolver? secrets = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(settingsPath);
         ArgumentException.ThrowIfNullOrWhiteSpace(keyFile);
         Path = System.IO.Path.GetFullPath(settingsPath);
         _keyFile = System.IO.Path.GetFullPath(keyFile);
+        _secrets = secrets ?? NullSecretResolver.Instance;
         _document = Load();
     }
 
@@ -259,7 +295,7 @@ public sealed class ComputeSettingsStore
         ComputeProviderSettings? provider = Find(id);
         if (provider is null) return null;
         lock (_gate)
-            return GatewaySecretBox.Unprotect(provider.TokenProtected, _keyFile);
+            return ResolveSecret(provider.TokenSecret, provider.TokenProtected);
     }
 
     public ComputeProvider? Resolve(string? id)
@@ -269,7 +305,7 @@ public sealed class ComputeSettingsStore
 
         string token;
         lock (_gate)
-            token = GatewaySecretBox.Unprotect(provider.TokenProtected, _keyFile) ?? "";
+            token = ResolveSecret(provider.TokenSecret, provider.TokenProtected) ?? "";
 
         return new ComputeProvider(
             provider.Id,
@@ -278,7 +314,8 @@ public sealed class ComputeSettingsStore
             provider.BaseUrl,
             token,
             provider.DefaultModel,
-            [.. provider.Models]);
+            [.. provider.Models],
+            provider.Prefab);
     }
 
     public ComputeProviderSettings Add(
@@ -352,6 +389,7 @@ public sealed class ComputeSettingsStore
 
             if (token is not null)
             {
+                provider.TokenSecret = null;
                 provider.TokenProtected = string.IsNullOrWhiteSpace(token)
                     ? null
                     : GatewaySecretBox.Protect(token.Trim(), _keyFile);
@@ -484,9 +522,28 @@ public sealed class ComputeSettingsStore
                 value.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
             if (provider is null) return false;
 
+            provider.TokenSecret = null;
             provider.TokenProtected = string.IsNullOrWhiteSpace(token)
                 ? null
                 : GatewaySecretBox.Protect(token.Trim(), _keyFile);
+            SaveLocked();
+            return true;
+        }
+    }
+
+    /// <summary>Uses a named Vault secret for the host token, dropping the inline value.</summary>
+    public bool SetTokenSecret(string id, string? secretName)
+    {
+        lock (_gate)
+        {
+            ComputeProviderSettings? provider = _document.Providers.FirstOrDefault(value =>
+                value.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
+            if (provider is null) return false;
+
+            provider.TokenSecret = string.IsNullOrWhiteSpace(secretName)
+                ? null
+                : secretName.Trim();
+            provider.TokenProtected = null;
             SaveLocked();
             return true;
         }
@@ -518,7 +575,25 @@ public sealed class ComputeSettingsStore
                 value.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
             return provider is null
                 ? null
-                : GatewaySecretBox.Unprotect(provider.RunpodApiKeyProtected, _keyFile);
+                : ResolveSecret(provider.RunpodApiKeySecret, provider.RunpodApiKeyProtected);
+        }
+    }
+
+    /// <summary>Uses a named Vault secret for the Runpod key, dropping the inline value.</summary>
+    public bool SetRunpodApiKeySecret(string id, string? secretName)
+    {
+        lock (_gate)
+        {
+            ComputeProviderSettings? provider = _document.Providers.FirstOrDefault(value =>
+                value.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
+            if (provider is null) return false;
+
+            provider.RunpodApiKeySecret = string.IsNullOrWhiteSpace(secretName)
+                ? null
+                : secretName.Trim();
+            provider.RunpodApiKeyProtected = null;
+            SaveLocked();
+            return true;
         }
     }
 
@@ -538,6 +613,7 @@ public sealed class ComputeSettingsStore
 
             if (apiKey is not null)
             {
+                provider.RunpodApiKeySecret = null;
                 provider.RunpodApiKeyProtected = string.IsNullOrWhiteSpace(apiKey)
                     ? null
                     : GatewaySecretBox.Protect(apiKey.Trim(), _keyFile);
@@ -575,7 +651,25 @@ public sealed class ComputeSettingsStore
                 value.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
             return provider is null
                 ? null
-                : GatewaySecretBox.Unprotect(provider.VultrApiKeyProtected, _keyFile);
+                : ResolveSecret(provider.VultrApiKeySecret, provider.VultrApiKeyProtected);
+        }
+    }
+
+    /// <summary>Uses a named Vault secret for the Vultr key, dropping the inline value.</summary>
+    public bool SetVultrApiKeySecret(string id, string? secretName)
+    {
+        lock (_gate)
+        {
+            ComputeProviderSettings? provider = _document.Providers.FirstOrDefault(value =>
+                value.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
+            if (provider is null) return false;
+
+            provider.VultrApiKeySecret = string.IsNullOrWhiteSpace(secretName)
+                ? null
+                : secretName.Trim();
+            provider.VultrApiKeyProtected = null;
+            SaveLocked();
+            return true;
         }
     }
 
@@ -598,6 +692,7 @@ public sealed class ComputeSettingsStore
 
             if (apiKey is not null)
             {
+                provider.VultrApiKeySecret = null;
                 provider.VultrApiKeyProtected = string.IsNullOrWhiteSpace(apiKey)
                     ? null
                     : GatewaySecretBox.Protect(apiKey.Trim(), _keyFile);
@@ -635,6 +730,99 @@ public sealed class ComputeSettingsStore
             provider.VultrFirewallGroupId = string.IsNullOrWhiteSpace(firewallGroupId)
                 ? null
                 : firewallGroupId.Trim();
+            SaveLocked();
+            return true;
+        }
+    }
+
+    /// <summary>The decrypted Akamai Cloud (Linode) API key, or null when none is saved.</summary>
+    public string? AkamaiApiKey(string id)
+    {
+        lock (_gate)
+        {
+            ComputeProviderSettings? provider = _document.Providers.FirstOrDefault(value =>
+                value.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
+            return provider is null
+                ? null
+                : ResolveSecret(provider.AkamaiApiKeySecret, provider.AkamaiApiKeyProtected);
+        }
+    }
+
+    /// <summary>Uses a named Vault secret for the Akamai key, dropping the inline value.</summary>
+    public bool SetAkamaiApiKeySecret(string id, string? secretName)
+    {
+        lock (_gate)
+        {
+            ComputeProviderSettings? provider = _document.Providers.FirstOrDefault(value =>
+                value.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
+            if (provider is null) return false;
+
+            provider.AkamaiApiKeySecret = string.IsNullOrWhiteSpace(secretName)
+                ? null
+                : secretName.Trim();
+            provider.AkamaiApiKeyProtected = null;
+            SaveLocked();
+            return true;
+        }
+    }
+
+    /// <summary>Stores the Akamai deployment defaults. A null key keeps the current one.</summary>
+    public bool SetAkamai(
+        string id,
+        string? apiKey,
+        string? typeId,
+        string? region,
+        string? imageId,
+        string? sshKeyId,
+        string? sshKeyName,
+        double? hourlyCost)
+    {
+        lock (_gate)
+        {
+            ComputeProviderSettings? provider = _document.Providers.FirstOrDefault(value =>
+                value.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
+            if (provider is null) return false;
+
+            if (apiKey is not null)
+            {
+                provider.AkamaiApiKeySecret = null;
+                provider.AkamaiApiKeyProtected = string.IsNullOrWhiteSpace(apiKey)
+                    ? null
+                    : GatewaySecretBox.Protect(apiKey.Trim(), _keyFile);
+            }
+
+            if (!string.IsNullOrWhiteSpace(typeId)) provider.AkamaiTypeId = typeId.Trim();
+            if (!string.IsNullOrWhiteSpace(region)) provider.AkamaiRegion = region.Trim();
+            if (!string.IsNullOrWhiteSpace(imageId)) provider.AkamaiImageId = imageId.Trim();
+            if (!string.IsNullOrWhiteSpace(sshKeyId)) provider.AkamaiSshKeyId = sshKeyId.Trim();
+            if (!string.IsNullOrWhiteSpace(sshKeyName)) provider.AkamaiSshKeyName = sshKeyName.Trim();
+            if (hourlyCost is > 0) provider.AkamaiHourlyCost = hourlyCost;
+            SaveLocked();
+            return true;
+        }
+    }
+
+    public bool SetAkamaiInstance(
+        string id,
+        string? instanceId,
+        string? status,
+        string? label,
+        DateTimeOffset? createdUtc,
+        string? firewallId)
+    {
+        lock (_gate)
+        {
+            ComputeProviderSettings? provider = _document.Providers.FirstOrDefault(value =>
+                value.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
+            if (provider is null) return false;
+
+            provider.AkamaiInstanceId = string.IsNullOrWhiteSpace(instanceId) ? null : instanceId.Trim();
+            provider.AkamaiInstanceStatus = string.IsNullOrWhiteSpace(status) ? null : status.Trim();
+            provider.AkamaiLabel = string.IsNullOrWhiteSpace(label) ? null : label.Trim();
+            provider.AkamaiCreatedUtc = instanceId is null ? null : createdUtc;
+            provider.AkamaiFirewallId = string.IsNullOrWhiteSpace(firewallId)
+                ? null
+                : firewallId.Trim();
             SaveLocked();
             return true;
         }
@@ -688,6 +876,7 @@ public sealed class ComputeSettingsStore
 
             if (password is not null)
             {
+                provider.SshPasswordSecret = null;
                 provider.SshPasswordProtected = string.IsNullOrWhiteSpace(password)
                     ? null
                     : GatewaySecretBox.Protect(password, _keyFile);
@@ -695,6 +884,7 @@ public sealed class ComputeSettingsStore
 
             if (passphrase is not null)
             {
+                provider.SshKeyPassphraseSecret = null;
                 provider.SshKeyPassphraseProtected = string.IsNullOrWhiteSpace(passphrase)
                     ? null
                     : GatewaySecretBox.Protect(passphrase, _keyFile);
@@ -714,7 +904,25 @@ public sealed class ComputeSettingsStore
                 value.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
             return provider is null
                 ? null
-                : GatewaySecretBox.Unprotect(provider.SshPasswordProtected, _keyFile);
+                : ResolveSecret(provider.SshPasswordSecret, provider.SshPasswordProtected);
+        }
+    }
+
+    /// <summary>Uses a named Vault secret for the SSH password, dropping the inline value.</summary>
+    public bool SetSshPasswordSecret(string id, string? secretName)
+    {
+        lock (_gate)
+        {
+            ComputeProviderSettings? provider = _document.Providers.FirstOrDefault(value =>
+                value.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
+            if (provider is null) return false;
+
+            provider.SshPasswordSecret = string.IsNullOrWhiteSpace(secretName)
+                ? null
+                : secretName.Trim();
+            provider.SshPasswordProtected = null;
+            SaveLocked();
+            return true;
         }
     }
 
@@ -727,7 +935,27 @@ public sealed class ComputeSettingsStore
                 value.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
             return provider is null
                 ? null
-                : GatewaySecretBox.Unprotect(provider.SshKeyPassphraseProtected, _keyFile);
+                : ResolveSecret(
+                    provider.SshKeyPassphraseSecret,
+                    provider.SshKeyPassphraseProtected);
+        }
+    }
+
+    /// <summary>Uses a named Vault secret for the SSH passphrase, dropping the inline value.</summary>
+    public bool SetSshKeyPassphraseSecret(string id, string? secretName)
+    {
+        lock (_gate)
+        {
+            ComputeProviderSettings? provider = _document.Providers.FirstOrDefault(value =>
+                value.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
+            if (provider is null) return false;
+
+            provider.SshKeyPassphraseSecret = string.IsNullOrWhiteSpace(secretName)
+                ? null
+                : secretName.Trim();
+            provider.SshKeyPassphraseProtected = null;
+            SaveLocked();
+            return true;
         }
     }
 
@@ -826,6 +1054,11 @@ public sealed class ComputeSettingsStore
             value = value[..^3].TrimEnd('/');
         return value;
     }
+
+    private string? ResolveSecret(string? secretName, string? protectedValue) =>
+        !string.IsNullOrWhiteSpace(secretName)
+            ? _secrets.Resolve(secretName)
+            : GatewaySecretBox.Unprotect(protectedValue, _keyFile);
 
     private ComputeSettingsDocument Load()
     {

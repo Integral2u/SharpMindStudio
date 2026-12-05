@@ -9,6 +9,8 @@
 </head>
 <body>
 <div class="top-links">
+    <a class="account" href="https://app.integral2u.com/account">Sign in</a>
+    <a class="account" href="https://app.integral2u.com/register">Sign up</a>
     <a href="https://github.com/Integral2u/SharpMind" target="_blank" rel="noopener">Powered by SharpMind</a>
     <a class="sponsor" href="https://github.com/sponsors/Integral2u" target="_blank" rel="noopener">&#9829; Sponsor</a>
 </div>
@@ -20,11 +22,13 @@
     <nav class="nav">
         <a href="../index.html"><span class="nav-index">01</span> Home</a>
         <a class="active" href="index.html"><span class="nav-index">02</span> Wiki</a>
+        <a href="pricing.html">Pricing</a>
         <span class="nav-group">Set up</span>
         <a href="providers.html">Providers</a>
         <a href="local-docker.html">Local Docker</a>
         <a href="runpod.html">Runpod</a>
         <a href="vultr.html">Vultr + SSH</a>
+        <a href="akamai.html">Akamai Cloud</a>
         <span class="nav-group">Use</span>
         <a class="active" href="training.html">Training</a>
         <a href="inference.html">Models &amp; chat</a>
@@ -38,7 +42,7 @@
         <a href="privacy.html">Privacy</a>
     </nav>
     <div class="sidebar-foot">
-        <span class="pill"><span class="dot"></span> 1.1.2</span>
+        <span class="pill"><span class="dot"></span> 1.1.3</span>
         <span>Local-first.<br />GPU when you need it.</span>
         <a class="github-link" href="https://github.com/Integral2u/SharpMindStudio">github.com/Integral2u/SharpMindStudio</a>
     </div>
@@ -216,7 +220,8 @@ Retrying on the CPU. Set SHARPMIND_ACCELERATOR_FALLBACK=false to fail instead.</
             <ul class="checklist">
                 <li>A GPU run needs a <span class="mono">vcg-</span> plan and the host's
                     <strong>GPU host</strong> checkbox ticked; a <span class="mono">vc2-</span> plan
-                    runs on the CPU. See <a href="vultr.html">Vultr + SSH</a>.</li>
+                    runs on the CPU. See <a href="vultr.html">Vultr + SSH</a>
+        <a href="akamai.html">Akamai Cloud</a>.</li>
                 <li>If the base is large, upload time dominates the first poll; the card logs progress in 25% steps.</li>
                 <li>The export is written under the host's <span class="mono">/data/SharpMind/Training/jobs/…</span>, then downloaded.</li>
                 <li><strong>Rehearse 30 steps</strong> runs locally and estimates step time; it is not the remote job.</li>
@@ -277,6 +282,31 @@ Retrying on the CPU. Set SHARPMIND_ACCELERATOR_FALLBACK=false to fail instead.</
                 the Models folder only shows <strong>Chat</strong>.
             </p>
 
+            <h2 id="publish">Publish to HuggingFace</h2>
+            <p>
+                The <strong>Publish</strong> tab turns an exported <span class="mono">.smm</span>
+                into a GGUF and uploads it with a generated model card, LFS attributes and a
+                <span class="mono">sharp-mind.json</span> sidecar. Choose F16, Q8_0, Q6_K,
+                Q5_K, Q4_K, Q4_0 or Q2_K; the default file name carries the suffix, for
+                example <span class="mono">mymodel_Q8_0.gguf</span>.
+            </p>
+            <ul class="checklist">
+                <li>Repositories are private by default. Public is an explicit choice.</li>
+                <li>A HuggingFace token with write access is required in Settings &gt; HuggingFace.</li>
+                <li>The optional <span class="mono">.smm</span> source upload is off by default. If the container carries plugins, skills or a system prompt, Studio warns first and requires confirmation.</li>
+                <li><strong>Publish</strong> on a finished run, a run-history row or a model row opens this tab with that file selected.</li>
+                <li>The GGUF is converted and quantized in a temporary folder and removed after the commit; publish the <span class="mono">.smm</span> too if you want to keep the SharpMind package in the repository.</li>
+                <li>Use <strong>Check</strong> beside the repository name to see whether it exists and whether it is public or private. A private repository is not visible anonymously and its page returns 404 until you sign in as its owner.</li>
+                <li>Successful publishes are kept in <span class="mono">Training/publish-history.json</span>. The Publish tab shows the last repository and commit with direct links, and a longer history below it, so the commit URL is not lost after a tab switch or restart.</li>
+                <li>To publish another quantization, keep the same owner and repository name and change the quantization and GGUF file name. The previous files stay and the refreshed model card lists them.</li>
+            </ul>
+            <p>
+                A token that can read and download models is not necessarily allowed to create
+                repositories. Use a token with write access, or create the repository on
+                huggingface.co first; publishing to an existing repository then only needs
+                write access to that repository.
+            </p>
+
             <h2 id="errors">Accelerator errors</h2>
             <table>
                 <thead><tr><th>Message</th><th>Meaning</th></tr></thead>
@@ -299,7 +329,7 @@ Retrying on the CPU. Set SHARPMIND_ACCELERATOR_FALLBACK=false to fail instead.</
 
     <footer>
         <div class="wrap">
-            <span>SharpMind Studio · 1.1.2</span>
+            <span>SharpMind Studio · 1.1.3</span>
             <span><a href="index.html">Wiki</a> · <a href="providers.html">Providers</a> · <a href="privacy.html">Privacy</a> · <a href="../index.html">Home</a></span>
         </div>
     </footer>

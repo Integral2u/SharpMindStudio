@@ -1,5 +1,6 @@
 using SharpMind.Studio.Core.Compute;
 using SharpMind.Studio.Core.Storage;
+using SharpMind.Studio.Core.Vault;
 
 namespace SharpMind.Studio.Services;
 
@@ -14,12 +15,18 @@ public sealed class ComputeProviderService
     private readonly ComputeClient _client;
     private readonly ComputeActivityService _activity;
 
-    public ComputeProviderService(ComputeClient client, ComputeActivityService activity)
+    public ComputeProviderService(
+        ComputeClient client,
+        ComputeActivityService activity,
+        ISecretResolver secrets)
     {
         _client = client ?? throw new ArgumentNullException(nameof(client));
         _activity = activity ?? throw new ArgumentNullException(nameof(activity));
         StudioPaths.EnsureCreated();
-        _store = new ComputeSettingsStore(StudioPaths.ComputeFile, StudioPaths.ComputeKeyFile);
+        _store = new ComputeSettingsStore(
+            StudioPaths.ComputeFile,
+            StudioPaths.ComputeKeyFile,
+            secrets);
     }
 
     public event Action? Changed;
@@ -110,6 +117,12 @@ public sealed class ComputeProviderService
         if (_store.SetToken(id, token)) Changed?.Invoke();
     }
 
+    /// <summary>Uses a named Vault secret for the host token instead of an inline value.</summary>
+    public void SetTokenSecret(string id, string? secretName)
+    {
+        if (_store.SetTokenSecret(id, secretName)) Changed?.Invoke();
+    }
+
     /// <summary>Returns the saved token, or creates and saves one so the local container and Studio match.</summary>
     public string EnsureToken(string id)
     {
@@ -145,6 +158,11 @@ public sealed class ComputeProviderService
         if (_store.SetRunpod(id, apiKey, image, gpuType, diskGb)) Changed?.Invoke();
     }
 
+    public void SetRunpodApiKeySecret(string id, string? secretName)
+    {
+        if (_store.SetRunpodApiKeySecret(id, secretName)) Changed?.Invoke();
+    }
+
     public void SetRunpodPod(string id, string? podId, string? status)
     {
         if (_store.SetRunpodPod(id, podId, status)) Changed?.Invoke();
@@ -168,6 +186,11 @@ public sealed class ComputeProviderService
             Changed?.Invoke();
     }
 
+    public void SetVultrApiKeySecret(string id, string? secretName)
+    {
+        if (_store.SetVultrApiKeySecret(id, secretName)) Changed?.Invoke();
+    }
+
     public void SetVultrInstance(
         string id,
         string? instanceId,
@@ -186,6 +209,53 @@ public sealed class ComputeProviderService
             Changed?.Invoke();
     }
 
+    public string? AkamaiApiKey(string id) => _store.AkamaiApiKey(id);
+
+    public bool HasAkamaiApiKey(string id) =>
+        !string.IsNullOrWhiteSpace(_store.AkamaiApiKey(id));
+
+    public void SetAkamai(
+        string id,
+        string? apiKey,
+        string? typeId,
+        string? region,
+        string? imageId,
+        string? sshKeyId,
+        string? sshKeyName,
+        double? hourlyCost)
+    {
+        if (_store.SetAkamai(
+            id, apiKey, typeId, region, imageId, sshKeyId, sshKeyName, hourlyCost))
+        {
+            Changed?.Invoke();
+        }
+    }
+
+    public void SetAkamaiApiKeySecret(string id, string? secretName)
+    {
+        if (_store.SetAkamaiApiKeySecret(id, secretName)) Changed?.Invoke();
+    }
+
+    public void SetAkamaiInstance(
+        string id,
+        string? instanceId,
+        string? status,
+        string? label,
+        DateTimeOffset? createdUtc,
+        string? firewallId)
+    {
+        if (_store.SetAkamaiInstance(
+            id, instanceId, status, label, createdUtc, firewallId))
+        {
+            Changed?.Invoke();
+        }
+    }
+
+    public void SetAkamaiIdle(string id, int minutes)
+    {
+        if (_store.SetVultrIdle(id, minutes)) Changed?.Invoke();
+    }
+
     public void SetSsh(
         string id,
         string? host,
@@ -199,6 +269,16 @@ public sealed class ComputeProviderService
     {
         if (_store.SetSsh(id, host, port, user, keyPath, password, passphrase, containerName, useGpu))
             Changed?.Invoke();
+    }
+
+    public void SetSshPasswordSecret(string id, string? secretName)
+    {
+        if (_store.SetSshPasswordSecret(id, secretName)) Changed?.Invoke();
+    }
+
+    public void SetSshKeyPassphraseSecret(string id, string? secretName)
+    {
+        if (_store.SetSshKeyPassphraseSecret(id, secretName)) Changed?.Invoke();
     }
 
     public void SetImage(string id, string? image)

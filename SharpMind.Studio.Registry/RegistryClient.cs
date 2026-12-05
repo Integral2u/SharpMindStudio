@@ -1,0 +1,338 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+using SharpMind.Studio.Contracts.Auth;
+using SharpMind.Studio.Contracts.Billing;
+using SharpMind.Studio.Contracts.Contexts;
+using SharpMind.Studio.Contracts.Errors;
+using SharpMind.Studio.Contracts.Guests;
+using SharpMind.Studio.Contracts.Instances;
+using SharpMind.Studio.Contracts.Invitations;
+
+namespace SharpMind.Studio.Registry;
+
+/// <summary>Typed client for the account service. One instance per process is fine.</summary>
+public sealed class RegistryClient
+{
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    private readonly HttpClient _http;
+    private readonly ITokenStore _tokens;
+
+    /// <summary>Create the client.</summary>
+    public RegistryClient(HttpClient http, RegistryOptions options, ITokenStore tokens)
+    {
+        _http = http;
+        _tokens = tokens;
+        _http.BaseAddress = new Uri(options.BaseUrl.TrimEnd('/') + "/");
+        _http.Timeout = TimeSpan.FromSeconds(20);
+    }
+
+    /// <summary>Sign in with email and password. Throws <see cref="RegistryException"/> on failure.</summary>
+    public async Task<TokenResponse> LoginAsync(string email, string password, CancellationToken cancellationToken = default)
+    {
+        using HttpResponseMessage response = await _http
+            .PostAsJsonAsync("v1/auth/login", new LoginRequest(email, password), Json, cancellationToken)
+            .ConfigureAwait(false);
+
+        TokenResponse tokens = await ReadAsync<TokenResponse>(response, cancellationToken).ConfigureAwait(false);
+        _tokens.Save(tokens.AccessToken, tokens.RefreshToken);
+        return tokens;
+    }
+
+    /// <summary>Exchange the refresh token. Returns false when the session is over.</summary>
+    public async Task<bool> TryRefreshAsync(CancellationToken cancellationToken = default)
+    {
+        string? refresh = _tokens.RefreshToken;
+        if (string.IsNullOrEmpty(refresh))
+            return false;
+
+        using HttpResponseMessage response = await _http
+            .PostAsJsonAsync("v1/auth/refresh", new RefreshRequest(refresh), Json, cancellationToken)
+            .ConfigureAwait(false);
+
+        if (!response.IsSuccessStatusCode)
+        {
+            _tokens.Clear();
+            return false;
+        }
+
+        TokenResponse tokens = (await ReadAsync<TokenResponse>(response, cancellationToken).ConfigureAwait(false))!;
+        _tokens.Save(tokens.AccessToken, tokens.RefreshToken);
+        return true;
+    }
+
+    /// <summary>Sign out on the server and forget the tokens locally.</summary>
+    public async Task SignOutAsync(CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            using HttpResponseMessage response = await SendAsync(HttpMethod.Post, "v1/auth/logout", null, cancellationToken)
+                .ConfigureAwait(false);
+
+            _ = response.IsSuccessStatusCode;
+        }
+        finally
+        {
+            _tokens.Clear();
+        }
+    }
+
+    /// <summary>Current account, or null when not signed in.</summary>
+    public Task<AccountSummary?> GetMeAsync(CancellationToken cancellationToken = default) =>
+        GetAsync<AccountSummary>("v1/me", cancellationToken);
+
+    /// <summary>Plan and usage for the signed-in account.</summary>
+    public Task<PlanSummary?> GetPlanAsync(CancellationToken cancellationToken = default) =>
+        GetAsync<PlanSummary>("v1/me/plan", cancellationToken);
+
+    /// <summary>Personal plus guest contexts.</summary>
+    public Task<ContextsResponse?> GetContextsAsync(CancellationToken cancellationToken = default) =>
+        GetAsync<ContextsResponse>("v1/contexts", cancellationToken);
+
+    /// <summary>Register this machine as an instance. Idempotent by public key.</summary>
+    public async Task<InstanceSummary?> RegisterInstanceAsync(
+        string label,
+        string platform,
+        string publicKey,
+        CancellationToken cancellationToken = default)
+    {
+        using HttpResponseMessage response = await SendAsync(
+            HttpMethod.Post,
+            "v1/instances",
+            new InstanceRegistration(label, platform, publicKey),
+            cancellationToken).ConfigureAwait(false);
+
+        return response.IsSuccessStatusCode
+            ? await response.Content.ReadFromJsonAsync<InstanceSummary>(Json, cancellationToken).ConfigureAwait(false)
+            : null;
+    }
+
+    /// <summary>Instances on this account, with the plan ceiling.</summary>
+    public Task<InstancesResponse?> GetInstancesAsync(CancellationToken cancellationToken = default) =>
+        GetAsync<InstancesResponse>("v1/instances", cancellationToken);
+
+    /// <summary>Revoke an instance, freeing its plan slot. Returns false when it is already gone.</summary>
+    public async Task<bool> RevokeInstanceAsync(string id, CancellationToken cancellationToken = default)
+    {
+        using HttpResponseMessage response = await SendAsync(
+            HttpMethod.Delete,
+            "v1/instances/" + Uri.EscapeDataString(id),
+            null,
+            cancellationToken).ConfigureAwait(false);
+
+        return response.IsSuccessStatusCode;
+    }
+
+    /// <summary>Guests on this owner's account, including revoked ones.</summary>
+    public Task<List<GuestSummary>?> GetGuestsAsync(CancellationToken cancellationToken = default) =>
+        GetAsync<List<GuestSummary>>("v1/owner/guests", cancellationToken);
+
+    /// <summary>Invite a guest and return the one-time link (also emailed).</summary>
+    public async Task<InvitationCreated?> InviteGuestAsync(
+        string guestHandle,
+        string email,
+        string role,
+        int expiresInHours = 72,
+        CancellationToken cancellationToken = default)
+    {
+        using HttpResponseMessage response = await SendAsync(
+            HttpMethod.Post,
+            "v1/owner/invitations",
+            new CreateInvitationRequest(guestHandle, email, role, expiresInHours),
+            cancellationToken).ConfigureAwait(false);
+
+        return await ReadAsync<InvitationCreated>(response, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Revoke a guest credential by its id.</summary>
+    public async Task<bool> RevokeGuestAsync(string guestId, CancellationToken cancellationToken = default)
+    {
+        using HttpResponseMessage response = await SendAsync(
+            HttpMethod.Delete,
+            "v1/owner/guests/" + Uri.EscapeDataString(guestId),
+            null,
+            cancellationToken).ConfigureAwait(false);
+
+        return response.IsSuccessStatusCode;
+    }
+
+    /// <summary>Change an active guest's role; editor may create Work chats.</summary>
+    public async Task<bool> UpdateGuestRoleAsync(
+        string guestId,
+        string role,
+        CancellationToken cancellationToken = default)
+    {
+        using HttpResponseMessage response = await SendAsync(
+            HttpMethod.Patch,
+            "v1/owner/guests/" + Uri.EscapeDataString(guestId),
+            new UpdateGuestRequest(role),
+            cancellationToken).ConfigureAwait(false);
+
+        return response.IsSuccessStatusCode;
+    }
+
+    /// <summary>Read a guest's invitation opt-out preference.</summary>
+    public Task<InvitationPreference?> GetGuestInvitationPreferenceAsync(
+        string guestId,
+        CancellationToken cancellationToken = default) =>
+        GetAsync<InvitationPreference>(
+            "v1/owner/guests/" + Uri.EscapeDataString(guestId) + "/invitation-opt-out",
+            cancellationToken);
+
+    /// <summary>Set a guest's invitation opt-out preference.</summary>
+    public async Task<bool> SetGuestInvitationPreferenceAsync(
+        string guestId,
+        bool optOut,
+        CancellationToken cancellationToken = default)
+    {
+        using HttpResponseMessage response = await SendAsync(
+            HttpMethod.Post,
+            "v1/owner/guests/" + Uri.EscapeDataString(guestId) + "/invitation-opt-out",
+            new InvitationPreference(optOut),
+            cancellationToken).ConfigureAwait(false);
+
+        return response.IsSuccessStatusCode;
+    }
+
+    /// <summary>Feature map, hidden entries already omitted by the server.</summary>
+    public async Task<Dictionary<string, Contracts.Features.FeatureState>> GetFeaturesAsync(
+        CancellationToken cancellationToken = default)
+    {
+        Contracts.Features.FeaturesResponse? payload =
+            await GetAsync<Contracts.Features.FeaturesResponse>("v1/features", cancellationToken).ConfigureAwait(false);
+
+        return payload is null
+            ? new Dictionary<string, Contracts.Features.FeatureState>(StringComparer.Ordinal)
+            : new Dictionary<string, Contracts.Features.FeatureState>(payload.Features, StringComparer.Ordinal);
+    }
+
+    /// <summary>Start a Stripe checkout; returns the URL to open.</summary>
+    public Task<string?> CreateCheckoutAsync(CancellationToken cancellationToken = default) =>
+        PostForUrlAsync("v1/billing/checkout", cancellationToken);
+
+    /// <summary>Open the billing portal; returns the URL to open.</summary>
+    public Task<string?> CreatePortalAsync(CancellationToken cancellationToken = default) =>
+        PostForUrlAsync("v1/billing/portal", cancellationToken);
+
+    private async Task<string?> PostForUrlAsync(string path, CancellationToken cancellationToken)
+    {
+        using HttpResponseMessage response = await SendAsync(HttpMethod.Post, path, null, cancellationToken)
+            .ConfigureAwait(false);
+
+        if (!response.IsSuccessStatusCode)
+            return null;
+
+        CheckoutResponse? payload = await response.Content
+            .ReadFromJsonAsync<CheckoutResponse>(Json, cancellationToken)
+            .ConfigureAwait(false);
+
+        // The portal endpoint returns PortalResponse; both carry a url field, so read it loosely.
+        if (payload?.Url is { Length: > 0 } url)
+            return url;
+
+        PortalResponse? portal = await response.Content
+            .ReadFromJsonAsync<PortalResponse>(Json, cancellationToken)
+            .ConfigureAwait(false);
+
+        return portal?.Url;
+    }
+
+    private async Task<T?> GetAsync<T>(string path, CancellationToken cancellationToken) where T : class
+    {
+        using HttpResponseMessage response = await SendAsync(HttpMethod.Get, path, null, cancellationToken)
+            .ConfigureAwait(false);
+
+        if (response.StatusCode == HttpStatusCode.Unauthorized && await TryRefreshAsync(cancellationToken).ConfigureAwait(false))
+        {
+            using HttpResponseMessage retry = await SendAsync(HttpMethod.Get, path, null, cancellationToken).ConfigureAwait(false);
+            return retry.IsSuccessStatusCode
+                ? await retry.Content.ReadFromJsonAsync<T>(Json, cancellationToken).ConfigureAwait(false)
+                : null;
+        }
+
+        return response.IsSuccessStatusCode
+            ? await response.Content.ReadFromJsonAsync<T>(Json, cancellationToken).ConfigureAwait(false)
+            : null;
+    }
+
+    private async Task<HttpResponseMessage> SendAsync(
+        HttpMethod method,
+        string path,
+        object? body,
+        CancellationToken cancellationToken)
+    {
+        var request = new HttpRequestMessage(method, path);
+
+        if (_tokens.AccessToken is { Length: > 0 } access)
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", access);
+
+        if (body is not null)
+            request.Content = JsonContent.Create(body, options: Json);
+
+        HttpResponseMessage response = await _http.SendAsync(request, cancellationToken).ConfigureAwait(false);
+
+        // One transparent refresh for expired access tokens.
+        if (response.StatusCode == HttpStatusCode.Unauthorized && _tokens.RefreshToken is { Length: > 0 })
+        {
+            response.Dispose();
+
+            if (!await TryRefreshAsync(cancellationToken).ConfigureAwait(false))
+                return new HttpResponseMessage(HttpStatusCode.Unauthorized);
+
+            var retry = new HttpRequestMessage(method, path);
+            retry.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _tokens.AccessToken);
+
+            if (body is not null)
+                retry.Content = JsonContent.Create(body, options: Json);
+
+            return await _http.SendAsync(retry, cancellationToken).ConfigureAwait(false);
+        }
+
+        return response;
+    }
+
+    private static async Task<T> ReadAsync<T>(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        if (response.IsSuccessStatusCode)
+        {
+            return await response.Content.ReadFromJsonAsync<T>(Json, cancellationToken).ConfigureAwait(false)
+                   ?? throw new RegistryException("empty_response", "The server returned no data.", response.StatusCode);
+        }
+
+        ApiError? error = null;
+
+        try
+        {
+            error = await response.Content.ReadFromJsonAsync<ApiError>(Json, cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            // Non-JSON error bodies are fine; fall back to the status code.
+        }
+
+        throw new RegistryException(
+            error?.Code ?? "http_" + (int)response.StatusCode,
+            error?.Message ?? "The request failed.",
+            response.StatusCode);
+    }
+}
+
+/// <summary>A failed registry call with the server's stable error code.</summary>
+public sealed class RegistryException : Exception
+{
+    /// <summary>Create the exception.</summary>
+    public RegistryException(string code, string message, HttpStatusCode status)
+        : base(message)
+    {
+        Code = code;
+        Status = status;
+    }
+
+    /// <summary>Machine-readable code, e.g. <c>invalid_credentials</c>.</summary>
+    public string Code { get; }
+
+    /// <summary>HTTP status.</summary>
+    public HttpStatusCode Status { get; }
+}

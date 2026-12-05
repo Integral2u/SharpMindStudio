@@ -259,6 +259,35 @@ details.panel.settings-collapsible > summary.panel-head:hover {
     padding: .35rem .6rem;
 }
 
+.agent-chain {
+    display: flex;
+    flex-direction: column;
+    gap: .3rem;
+}
+
+.agent-chain-row {
+    display: flex;
+    align-items: center;
+    gap: .35rem;
+    flex-wrap: wrap;
+}
+
+.agent-chain-row > .input {
+    flex: 1 1 9rem;
+    min-width: 7rem;
+    padding: .35rem .5rem;
+}
+
+.agent-chain-row .button {
+    padding: .35rem .55rem;
+}
+
+.agent-chain-order {
+    flex: 0 0 1.4rem;
+    color: var(--faint);
+    text-align: center;
+}
+
 .settings-subgroup {
     border: 1px solid var(--line);
     border-radius: .7rem;
@@ -483,6 +512,14 @@ details.panel.settings-collapsible > summary.panel-head:hover {
     color: var(--bad);
 }
 
+.button.compact {
+    min-height: 1.45rem;
+    padding: .1rem .45rem;
+    font-size: .62rem;
+    letter-spacing: .04em;
+    white-space: nowrap;
+}
+
 .table .button {
     min-height: 1.8rem;
     padding: .25rem .6rem;
@@ -612,6 +649,11 @@ details.panel.settings-collapsible > summary.panel-head:hover {
         min-width: 8rem;
     }
 
+    .runs-filters .input {
+        height: 2.65rem;
+        box-sizing: border-box;
+    }
+
 .runs-group .table td {
     vertical-align: middle;
 }
@@ -648,6 +690,13 @@ details.panel.settings-collapsible > summary.panel-head:hover {
     color: var(--bad);
     font-family: var(--mono);
     font-size: .74rem;
+}
+
+.remote-host-error {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .35rem;
 }
 
 .probe {
@@ -894,6 +943,11 @@ details.panel.settings-collapsible > summary.panel-head:hover {
 .canary-dot.running {
     background: var(--warn);
     box-shadow: 0 0 0 .15rem rgba(251, 191, 36, .16);
+}
+
+.canary-dot.skipped {
+    background: transparent;
+    box-shadow: inset 0 0 0 1px var(--muted);
 }
 
 .canary-dot.idle {

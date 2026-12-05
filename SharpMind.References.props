@@ -6,7 +6,7 @@
     <SharpMindSource Condition="'$(SharpMindSource)' == ''">package</SharpMindSource>
   </PropertyGroup>
 
-  <!-- The published 1.1.2 packages carry the audio, analysis and vision APIs,
+  <!-- The published 1.1.3 packages carry the audio, analysis and vision APIs,
        so both a local engine checkout and the packages expose the full Studio
        feature set. -->
   <PropertyGroup>

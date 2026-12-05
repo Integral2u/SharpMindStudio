@@ -6,15 +6,332 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.1.3.0] - 2026-12-05
+
 ### Added
+
+- **Akamai Cloud (Linode) Compute hosts.** Settings > Providers > Compute adds an
+  **Akamai Cloud (Linode)** host type. With a Linode API token, Studio reads the
+  account, regions, types, images and profile SSH keys, creates a cloud firewall
+  for TCP 22/8080/5117, deploys a Linode with an existing SSH key, attaches the
+  firewall, waits for the public IPv4 address, and runs the normal Docker/NVIDIA
+  SSH setup. The host card can refresh or destroy the instance, and the idle
+  teardown countdown now covers Akamai as well as Vultr. Akamai instances appear
+  on the Compute page and in the left menu beside Vultr instances, with hourly
+  and spent totals. GPU types are shown only in regions that advertise GPU
+  Linodes. The wiki has a new Akamai guide and the provider comparison lists the
+  new host type.
+
+- **Native Work search and opt-in SSH tools.** The built-in `SearchFiles` tool now
+  supports regular expressions, case-sensitive matching and an `include` glob,
+  respects `.gitignore`, skips build folders and binary files, streams lines and
+  limits each expression in time. It needs no `rg` executable. A new
+  **Remote · SSH** tool group adds `ssh_profiles`, `ssh_run` and `ssh_probe` for
+  Compute hosts that already have an SSH address and saved credentials. The tools
+  run in-process through SSH.NET, never accept a host or key from the model, cap
+  output and command time, and start **Off**; enable the group in
+  Settings > System > Tools or per project. No Compute deployment path changed.
+
+- **Publish trained models to HuggingFace.** Training has a new **Publish** tab.
+  It converts an `.smm` export to GGUF, quantizes it (F16, Q8_0, Q6_K, Q5_K,
+  Q4_K, Q4_0 or Q2_K), and uploads it under a configurable name such as
+  `model_Q8_0.gguf`. The commit also contains a generated model card, a
+  `sharp-mind.json` metadata sidecar and a `.gitattributes` with LFS rules.
+  Repositories are private by default with public as an option. The optional
+  source `.smm` upload is off by default and requires an explicit confirmation
+  when it contains plugins, skills or a system prompt. Publishing a second
+  quantization to the same repository adds the new GGUF, keeps the previous
+  files, and lists them in the refreshed model card. A token that cannot create
+  repositories can still publish to an existing repository; the error otherwise
+  explains the missing Write/create permission. Publish buttons on finished
+  runs and model rows open the tab with the export preselected. Successful
+  publishes are recorded in `Training/publish-history.json`, so the last
+  repository and commit links remain visible after a restart; **Check** reports
+  whether a repository exists and whether it is public or private, with a direct
+  visibility-settings link.
+
+- **Voice selection in Chat and Work.** A local speech model now shows a voice selector
+  beside the model picker, with the full voice list from the projector, and the
+  Session options keep the language, frame cap, temperature, top-k and seed.
+  The Home landing page and the Chat/Work welcome composer show the same picker
+  before the first message, so a new ZONOS3 chat starts with its named voices and
+  an LFM3 chat starts with female/male; the chosen voice is stored in the new
+  session. Projectors must match the backbone architecture, so an LFM3 chat no
+  longer lists ZONOS3 voices (or the reverse), and a non-speech model such as
+  TinyLlama no longer shows a voice picker at all. Provider, model, voice (or
+  reasoning) and session stay on one row at desktop widths.
+  Speech models synthesize automatically in Work as well as Chat. ZONOS3 loads the
+  float-resident backbone path used by the engine TTS probe instead of the quantized
+  resident path, which could collapse speech into a low tonal output. Interrupt
+  stops a speech run promptly, even during a long frame or codec pass, and a new
+  speech run waits for any abandoned pass to finish.
+
+- **Reasoning effort for remote models.** Remote chats now offer a **Reasoning**
+  picker with only the efforts the selected model advertises (for example
+  Default / None / Medium / High, or Default / Low / High / Max). The selector is
+  on the Home landing page, the Chat/Work welcome composer and the chat header.
+  Both catalog shapes are read: OpenRouter's `reasoning.supported_efforts` and
+  OpenCode's `capabilities.reasoning.effort`. The catalog is cached per app
+  session and fetched without a key first, so a stale key cannot hide the menu.
+  Requests send `reasoning: { effort }` on OpenRouter and
+  `reasoning_effort` on OpenCode. Switching to a model that does not support the
+  saved effort clears it instead of sending an invalid value.
+
+- **Per-agent voice.** An agent with a local speech model in its chain now has a
+  **Voice for spoken replies** picker directly under the model-chain rows in
+  Labs > Agents. When that same speech model is the loaded chat model, a
+  delegated turn also attaches a WAV copy of the agent's answer to the chat.
+  Agents with no speech model keep the previous text-only behaviour.
+
+- **CPU repack controls and faster first token.** Full local loads now prebuild the
+  wide kernel repacks before the first token and show `Repacking weights x%` in the
+  load progress; Streaming loads skip the prebuild. The inference editor adds
+  **Prebuild wide repacks** (on by default), **Evict raw after repack** (off; full
+  loads only, one transformer per weights), and on the System profile the
+  process-wide **Byte Q4_K kernel** (off) and **Repack budget** (4 GiB default,
+  shared by cached models). The model cache key includes the new layout options.
+  The engine also moved top-p threshold selection to quickselect and releases
+  repack budget when a transformer is disposed.
+
+- **A2UI interfaces.** Google's declarative agent-to-UI protocol is on by default
+  in Chat and Work. A model can emit a fenced `a2ui` block; Studio validates it,
+  keeps the JSON in a chat artifact and renders native Text, Column, Row, Card,
+  Divider, List, Button, TextField, CheckBox and ChoicePicker components. Fields
+  bind with JSON Pointer, buttons produce events rather than executing tools, and
+  reopening a chat restores the surface. MCP tools can also return
+  `application/a2ui+json` resources with `_meta.ui.resourceUri`; Studio caches the
+  template, applies `updateDataModel` and routes button events to the server's
+  `a2ui_action` tool. Payload size, nesting, component count and data model size
+  are capped. Custom catalogs, scripts, HTML, external media and direct
+  `callMcpTool` actions are not accepted. Settings > UI & Appearance has an
+  **Agent interfaces** switch; the old Labs playground remains in the source for
+  development but is not linked.
 
 - **Microsoft Store availability.** SharpMind Studio is now listed in the
   Microsoft Store. The site, wiki and README point there for the primary
   download; the MSI and ZIP remain on GitHub Releases for direct and offline
   installs, and the in-app version link opens the Store listing.
 
+- **Settings layout for the new harness.** Window behaviour now lives under
+  **UI & Appearance**; the appearance and MCP panels are collapsible. System
+  tools uses the same four-state controls and badges as the project editor, and
+  the System command line is inside the System tools group.
+
+- **Canary runs are steerable, and the Tests list can be pruned.** While a
+  canary run is going, **Skip current** stops the active model, marks it skipped
+  and leaves the rest for **Continue**; **Clear results** empties the current
+  canary table without deleting saved runs. The Tests page has a cleanup policy,
+  **Keep fastest (per model)** or **Keep last (per model)**, and every family has
+  its own **Clean up** button so one family is pruned without touching the
+  others. Linked tool-probe runs are removed with their benchmark.
+
+- **Chat commands.** Typing `/` in the composer opens the command list.
+  `/new`, `/model`, `/system`, `/rename`, `/delete` and `/stop` run locally and
+  are never sent to the model; an unknown command is refused instead of becoming
+  a prompt. Partial commands accept the highlighted item, while a fully typed
+  command runs as written. The landing composer and a new Chat/Work conversation
+  support `/chat`, `/work`, `/model`, `/new` and `/clear`. `/help` and `/options`
+  were removed: `/` shows the list, and the Options button opens the panel where
+  it exists.
+
+- **Context references in chat.** Typing `@` adds a readable file, and in Work a
+  folder, the project memory or an enabled skill, as a composer chip. Work paths
+  go through the same context read permission as its file tools; folder context is
+  capped by file count and size, and a remote chat says that the context will
+  leave the machine. Context can be removed before sending, and a context-only
+  turn sends a short default prompt. The landing page and the new-conversation
+  composer use the same `@` choices, swap them when Chat/Work changes, and drop
+  context that no longer belongs to the selected mode. `@skill` is always visible
+  in Work; with no configured skills it opens a markdown file picker and attaches
+  the chosen file as skill context, while a configured skill can be picked from
+  the list or added from a file. The separate **@ Context** button was removed.
+
+- **Compact file controls in chat.** Every message bubble has a copy button that
+  appears on hover. Created files and generated artifacts appear as 24 px themed
+  icons at the top left of the bubble; the first four are shown and a `▼` opens
+  the rest. Each file has a menu for **Preview**, **Save as**, **Open** and
+  **Open folder**, with a native save picker for the chosen path.
+
+- **Model fallback chains for specialist agents.** A custom agent's model is now
+  an ordered chain of **Inherit**, **Local**, **Remote** and **Compute** targets.
+  New agents start with Inherit; missing local files fall through to the next
+  target instead of making the agent unavailable. The Labs → Agents editor can
+  add, remove and reorder targets, and the table shows the effective chain. Each
+  agent also chooses whether it is available in Chat, Work or both, and its tool
+  permissions use the same Inherit/Off/Never/Ask/Always editor as Settings →
+  Family and Settings → Model. The Project tools panel uses that same editor for
+  the project layer, so a tool can be inherited, hidden, refused, prompted or
+  allowed without the old enable/disable checkboxes. The page now frames the work
+  agent as the delegate between you and the specialists.
+
+- **Archive and recover Work projects.** Work projects stay in the sidebar even
+  with no sessions. The project actions dialog offers Archive and Delete
+  permanently; Archive moves the whole folder to Settings → System → Archived
+  projects, where it can be recovered or deleted. A session's move arrow sends it
+  to another Work project; Chat sessions are promoted to Work, Work sessions
+  cannot move to Chat, and an existing target session id is refused rather than
+  overwritten. Creating a project with the same name as an archive offers
+  recovery, or a fresh project that removes the archive.
+
+- **Multi-step tool work is no longer cut off at ten calls.** The main session
+  and remote turns keep going until the model finishes. A saved agent has a
+  **Max tool calls** setting (0 = unrestricted), and `spawn_agent` accepts an
+  optional `max_tool_calls` budget, so a session can still restrict a specialist
+  it creates.
+
+- **Medusa head calibration and persistence.** Selecting the Medusa generator
+  can now load a calibrated head sidecar: chat sessions pass the head count,
+  path and model fingerprint through to the builder. `studio medusacal <model>`
+  trains heads as a cancellable run with per-epoch progress and writes the
+  sidecar where chat looks for it, so a session does not recalibrate.
+
+- **OAuth for HTTP MCP servers.** An HTTP server can sign in with OAuth 2.1:
+  protected-resource and authorization-server discovery, dynamic client
+  registration, authorization code with PKCE in the system browser, a loopback
+  redirect, encrypted token storage and refresh. A pre-registered client can
+  supply its ID and use the displayed redirect URI.
+- **MCP runtime check.** **Check runtime** resolves the command through PATH and
+  PATHEXT and reads a known runtime's version, so a missing Node or uv is a clear
+  message. It never installs a runtime and never executes an arbitrary server
+  just to probe it.
+- **HTTP MCP servers, and a transport layer that can grow.** MCP servers can now
+  be a local stdio process or a Streamable HTTP endpoint. The client, JSON-RPC
+  session and transport are separate, so a server is no longer tied to a child
+  process. HTTP headers accept `%vault:NAME%`, and the project's Run permission
+  is still the connection gate for both types.
+- **MCP presets.** The add form can start from Filesystem (Node), Git (uv),
+  Remote HTTP or Custom. The preset fills the command, arguments and headers and
+  says which runtime it needs; Studio never installs it or connects on its own.
+- **Softshell and a project command allowlist.** Work can now run CLI tools from a
+  familiar shell command line. Studio parses the command itself, supports pipes,
+  `> >> < 2> 2>&1`, `&& || ;`, `cd`, `pwd`, `echo`, `mkdir`, `rmdir`,
+  `rename`, inline `NAME=value` and
+  `%vault:NAME%`, and starts each program directly. It never launches PowerShell,
+  cmd or bash; command substitution, backticks, here-docs, background jobs and
+  globbing are refused. Commands and redirection targets stay inside the project
+  contexts, pipes are buffered, and one timeout bounds the whole command. A layer
+  allowlist adds or removes executables and aliases with fixed arguments; shells
+  are never allowed and interpreters need an explicit flag. Typed wrappers
+  (`git_status`, `git_diff`, `git_log`, `dotnet_build`, `dotnet_test`,
+  `rg_search`) are registered ahead of the generic shell when the matching
+  executable is allowed. `cd` persists across calls in a Work session; a new
+  session or project starts at the root. Wrappers and `RunProcess` start in that
+  directory unless the call overrides it. Command access is **Restricted** by
+  default at System: an empty effective allowlist refuses every external command,
+  and `RunProcess` must resolve through the policy. **Unrestricted** is an
+  explicit layer choice that ignores the allowlist for `RunProcess`; the
+  softshell stays off, while installed wrappers remain available and can be
+  disabled individually under Enabled tools.
+- **Layered command access.** Command mode and the allowlist now follow
+  System → Project → Family → Model → Session. Each layer can inherit, restrict
+  or widen; commands flow down, lower layers can add local commands or disable
+  inherited ones, and the nearest definition wins. A command disabled above
+  cannot be re-enabled below.
+- **Vault for named secrets.** Settings → Vault keeps API keys, host tokens,
+  SSH passwords, passphrases and Docker Hub tokens under a name. Values are
+  encrypted on this PC for your Windows account and are write-only after saving.
+  A provider or compute field can use a secret from the Vault instead of an
+  inline value, and the Vault lists what references each name before you delete
+  it.
+- **Commands can use a secret without seeing it.** A RunProcess command, an MCP
+  server command/argument/environment value, or an MCP tool argument can contain
+  `%vault:NAME%`. Studio expands it once, just before the process or request
+  starts, and removes the value from captured output and tool results. A missing
+  name refuses to run instead of passing the literal reference.
+- **MCP servers stop when idle.** Each server has a **Stop when idle** choice
+  (5, 15, 30 or 60 minutes, or **Never**), both when adding it and in its row
+  in Settings. A background sweep stops the process once the timeout passes;
+  **Never** keeps it running until Studio exits.
+- **Training parameters explain themselves.** Hovering a field in Training now
+  says what it does: FFN width, KV heads, grad accumulation, LoRA alpha, the
+  validation and exam splits, checkpoint retention, and the rest of the model,
+  data, optimisation, precision and output fields.
+
 ### Fixed
 
+- **Artifact popovers close on an outside click.** The per-message artifact menu
+  now closes when the prompt input, header or any other control is clicked, and
+  the click still reaches that control, so the composer focuses on the first try.
+- **OpenRouter chats are no longer mistaken for Compute chats.** The computed
+  provider id is exposed only for Compute sessions; an existing remote chat now
+  keeps its provider model picker, welcome composer and reasoning options.
+- **Provider switches bind to state.** Home and the Chat/Work welcome composer
+  now render the provider picker from one value instead of per-option
+  `selected` attributes, so choosing Local, a remote router or a Compute host
+  updates the model list instead of snapping back to the previous source.
+- **An open chat can change source.** Chat and Work now have a source picker in
+  the header beside the model. Switching Local, a remote router or a Compute
+  host keeps the transcript, system prompt and session settings; speech voice
+  overrides survive the round trip.
+- **A missing Vault reference in a shell builtin is refused.** `echo
+  %vault:NAME%` now reports the missing secret instead of printing the literal
+  placeholder; the same check already guarded external commands.
+- **Process warnings stop following a finished process.** A process that starts
+  under Studio while a tool runs no longer leaves a permanent banner: the
+  warning closes itself when the process exits. It now offers
+  **Disable / Ask / Allow / Allow always**, and Allow always keeps the originating
+  tool quiet for the rest of the app session.
+- **Command rows have the same permission choices.** An inherited or local
+  command can be set to **Inherit / Disable / Ask / Allow / Allow always**.
+  Inherit follows the parent definition, Ask prompts, Allow skips prompts for
+  the app session, Allow always persists, and Disable removes the command.
+- **Stray folders under `runs` no longer break Home, Test or startup.** The run
+  catalog now lists only directories that contain `events.jsonl`; a folder made
+  by a shell test or by hand is ignored instead of throwing a missing event
+  stream. This was why the desktop shell could report that Studio did not become
+  ready while the server log showed a `/test` exception.
+- **New Work projects prompt for Run instead of silently refusing.** The default
+  context starts with Execute = Ask, so the first command shows the normal
+  Deny/Allow/Allow always prompt. Existing projects keep their saved Run setting,
+  and the Command line panel offers a one-click Ask setup when a tool or the
+  context is still blocked.
+- **Image attachments use a maintained decoder.** SixLabors.ImageSharp 3.1.7
+  carried several high-severity decoder advisories, and the patched 3.x release
+  requires a build-time Six Labors licence key. Image decoding and resizing now
+  use SkiaSharp, which is MIT-licensed and keeps WebP, JPEG, PNG, GIF and BMP
+  support. The native library adds about 12 MB to the package.
+- **Bench throughput was reported per streamed fragment.** A generator can emit
+  two tokens from one forward, so the next fragment arrived with ~0 ms and the
+  chart spiked past 1000 tok/s while the real rate was under 1. Steps now report
+  the cumulative rate since the measurement window opened. A bench also warms
+  the decode loop before the measured window, so tier-0 JIT is not counted.
+
+- **Performance presets preferred the slower int8 cache.** Cache selection now
+  prefers float KV whenever it fits, falls back to int8 only when that keeps the
+  requested context, and switches to Streaming when the weights themselves
+  exceed the budget. Existing system defaults of Speculative + Int8 are migrated
+  once to Standard + float KV; a later explicit choice is left alone.
+
+- **The Speculative option forced greedy decoding.** It now uses the engine's
+  Standard path, so temperature, top-p, MTP and prompt-lookup drafting behave
+  like the standard generator.
+
+- **Windows `.cmd` and `.bat` MCP launchers could not start.** `npx`, `dnx` and
+  other command-script shims need `cmd.exe`; launching them directly with
+  redirected stdio failed. Studio now resolves the shim and wraps it correctly,
+  including paths with spaces.
+- **Stopping an MCP server left its tools in the list.** An idle stop disposed
+  the process or session but did not remove the registered tools, so the model
+  could call a tool belonging to a server that was no longer running. A stop now
+  clears that server's tools.
+- **MCP tools ignored Never and Ask.** Only Off was honoured; a tool set to
+  Never still ran and one set to Ask never prompted. MCP calls now go through
+  the same permission gate as built-in tools, using the project's Run
+  permission.
+- **MCP was buried and its tools were hard to allow.** The server panel sat at the
+  bottom of Settings, under Inference and System defaults, and connecting a server
+  did not refresh the tool list until a reload. MCP now has its own Settings panel:
+  add a server, Connect, then set each tool to Off, Never, Ask or Always right
+  there. Connecting still needs the project's Run permission, and the same
+  permissions are visible in Work under Tool permissions.
+- **Delegated agents did not receive MCP tools.** A specialist got the file,
+  web, process and plugin tools but not the MCP tools its parent had. Agents
+  now inherit the ones you enabled, subject to the agent's own allow list; an
+  agent still cannot grant itself a server tool.
+- **An enabled MCP tool could fail on the second turn.** The tool schema cached
+  from the server was registered with the model builder directly, and a JSON
+  node can only have one parent, so registering the same tool again threw. The
+  schema is now cloned for each builder.
 - **The model pickers in Training and conversion were unordered and truncated.**
   They listed the 50 most recently written files, newest first, and only the top
   level of `Models`, so an older model — or one inside a subfolder — could not be

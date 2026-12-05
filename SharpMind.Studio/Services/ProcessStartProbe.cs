@@ -3,7 +3,12 @@ using System.Runtime.InteropServices;
 
 namespace SharpMind.Studio.Services;
 
-public sealed record ProcessStartAlert(int ProcessId, string Name, string? Plugin, DateTimeOffset At);
+public sealed record ProcessStartAlert(
+    int ProcessId,
+    string Name,
+    string? Plugin,
+    DateTimeOffset At,
+    string? Tool = null);
 
 /// <summary>
 /// Watches for processes started underneath Studio while a tool runs. It polls
@@ -71,6 +76,19 @@ public sealed class ProcessStartProbe : IDisposable
         catch (Exception ex)
         {
             error = ex.GetBaseException().Message;
+            return false;
+        }
+    }
+
+    public static bool IsAlive(int processId)
+    {
+        try
+        {
+            using Process process = Process.GetProcessById(processId);
+            return !process.HasExited;
+        }
+        catch
+        {
             return false;
         }
     }

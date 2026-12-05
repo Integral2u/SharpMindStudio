@@ -9,6 +9,8 @@
 </head>
 <body>
 <div class="top-links">
+    <a class="account" href="https://app.integral2u.com/account">Sign in</a>
+    <a class="account" href="https://app.integral2u.com/register">Sign up</a>
     <a href="https://github.com/Integral2u/SharpMind" target="_blank" rel="noopener">Powered by SharpMind</a>
     <a class="sponsor" href="https://github.com/sponsors/Integral2u" target="_blank" rel="noopener">&#9829; Sponsor</a>
 </div>
@@ -20,11 +22,13 @@
     <nav class="nav">
         <a href="../index.html"><span class="nav-index">01</span> Home</a>
         <a class="active" href="index.html"><span class="nav-index">02</span> Wiki</a>
+        <a href="pricing.html">Pricing</a>
         <span class="nav-group">Set up</span>
         <a href="providers.html">Providers</a>
         <a href="local-docker.html">Local Docker</a>
         <a href="runpod.html">Runpod</a>
         <a href="vultr.html">Vultr + SSH</a>
+        <a href="akamai.html">Akamai Cloud</a>
         <span class="nav-group">Use</span>
         <a href="training.html">Training</a>
         <a href="inference.html">Models &amp; chat</a>
@@ -38,7 +42,7 @@
         <a href="privacy.html">Privacy</a>
     </nav>
     <div class="sidebar-foot">
-        <span class="pill"><span class="dot"></span> 1.1.2</span>
+        <span class="pill"><span class="dot"></span> 1.1.3</span>
         <span>Local-first.<br />GPU when you need it.</span>
         <a class="github-link" href="https://github.com/Integral2u/SharpMindStudio">github.com/Integral2u/SharpMindStudio</a>
     </div>
@@ -53,8 +57,10 @@
             <a href="#sessions">Sessions and names</a>
             <a href="#context">Context and permissions</a>
             <a href="#tools">Tool permissions</a>
+            <a href="#command-line">Command line</a>
             <a href="#skills">Skills</a>
             <a href="#loop">The work loop</a>
+            <a href="#interfaces">A2UI interfaces</a>
             <a href="#providers">Model providers</a>
             <a href="#safety">Safety</a>
             <a href="#problems">Problems</a>
@@ -65,9 +71,11 @@
             <span class="eyebrow">Projects</span>
             <h1>Work mode</h1>
             <p class="lead">
-                Work gives a model project context and a small set of scoped tools. The model
-                can read, search and edit only what the project allows, and every permission is
-                explicit.
+                Work gives a model project context and a small set of scoped tools. It is a
+                full code harness: file and web tools, a shell-shaped command line with typed
+                git/dotnet/rg wrappers, Vault-backed secrets, project memory and skills. The
+                model can read, search and edit only what the project allows, and every
+                permission is explicit.
             </p>
 
             <h2 id="what">What Work is</h2>
@@ -87,6 +95,19 @@
                 <li><strong>Add context.</strong> Point at the folders and files the project actually needs. Start read-only.</li>
                 <li><strong>Enable write/delete only after a read run.</strong> The permission is per location, not global.</li>
             </ol>
+            <p>
+                Work projects stay in the sidebar even when their last session is deleted.
+                The project actions button beside a Work group opens a dialog with
+                <strong>Archive</strong> and <strong>Delete permanently</strong>. Archive moves
+                the whole folder to Settings → System → Archived projects, where it can be
+                recovered or deleted. Delete removes every file under the project root after a
+                confirmation. Session moves are separate: the arrow beside a saved session moves
+                it to another Work project. Chat sessions can be promoted to a Work project that
+                way; Work sessions cannot be moved back to Chat. A target that already has the
+                same session id is refused instead of overwritten. Creating a new project with the
+                same name as an archive offers to recover it instead; choosing a fresh project
+                permanently deletes the archive.
+            </p>
 
             <h2 id="sessions">Sessions and names</h2>
             <p>
@@ -125,6 +146,14 @@
                 Paths outside the declared context are not reachable through the project tools.
                 The project folder itself is not a substitute for an explicit context location.
             </p>
+            <p>
+                In the Work composer, <span class="mono">@file</span>,
+                <span class="mono">@folder</span> and <span class="mono">@memory</span> add
+                explicit context for the next turn. File and folder reads use the same
+                <strong>Read</strong> permission as the project tools; a folder is capped by
+                file count and size. Remote models receive the selected context with the
+                message, so remove a chip before sending if it should stay local.
+            </p>
 
             <h3 id="tools">Tool permissions</h3>
             <p>
@@ -137,7 +166,10 @@
             </p>
             <p>
                 A tool inherits from the model, family, project and Studio defaults, and each
-                layer can override the one above it. A folder set to
+                layer can override the one above it. Project, family, model and session also offer
+                <strong>Inherit</strong>, which clears that layer's override and lets the next
+                layer decide. Studio defaults have no layer above them, so they offer only the
+                four values. A folder set to
                 <span class="mono">Never</span> is a hard boundary and refuses the call whatever
                 the tool says; otherwise the tool's own state decides, so
                 <strong>Always</strong> is not silently downgraded by a folder that only asks.
@@ -148,6 +180,151 @@
                 Project settings save as you change them, and sending a prompt hides the panel so
                 the conversation is what you see. A new project starts with a default context at
                 its root, so the file tools work before the settings have ever been opened.
+            </p>
+
+            <h2 id="command-line">Command line</h2>
+            <p>
+                Work can run CLI tools through typed wrappers and a small, shell-shaped
+                command line called the <strong>softshell</strong>. Both use the same
+                project allowlist in <strong>Work project → Command line</strong>: add an
+                executable such as <span class="mono">git</span>,
+                <span class="mono">dotnet</span>, <span class="mono">rg</span> or
+                <span class="mono">curl</span>, or start
+                from a preset. An entry can also be a friendly alias with fixed leading
+                arguments. Removing the entry removes the capability; an empty list leaves
+                both the softshell and the wrappers unregistered.
+            </p>
+            <p>
+                The softshell parses familiar syntax itself and starts each program directly:
+                pipes (<span class="mono">|</span>), output and input redirection
+                (<span class="mono">&gt;</span>, <span class="mono">&gt;&gt;</span>,
+                <span class="mono">&lt;</span>, <span class="mono">2&gt;</span>,
+                <span class="mono">2&gt;&amp;1</span>), <span class="mono">&amp;&amp;</span>,
+                <span class="mono">||</span>, <span class="mono">;</span>,
+                <span class="mono">cd</span>, <span class="mono">pwd</span>,
+                <span class="mono">echo</span>, <span class="mono">mkdir</span>,
+                <span class="mono">rmdir</span>, <span class="mono">rename</span>, inline
+                <span class="mono">NAME=value</span>
+                and <span class="mono">$VAR</span>. It never starts PowerShell, cmd or bash.
+                Command substitution, backticks, here-docs, background jobs and globbing are
+                refused with a readable message rather than approximated; quote an argument
+                to pass <span class="mono">*</span>, <span class="mono">?</span> or
+                <span class="mono">[</span> literally. Shells are never
+                allowed, and an interpreter such as Python or Node needs the
+                <strong>interpreter</strong> flag on its entry. Windows
+                <span class="mono">.cmd</span>, <span class="mono">.bat</span> and
+                <span class="mono">.ps1</span> shims are refused as well, because launching
+                them would start cmd or PowerShell; allow the native executable instead.
+            </p>
+            <p>
+                Pipes are buffered between stages, so a later stage starts with the complete
+                output of the previous one. Redirection targets must stay inside the project
+                contexts and go through the Read or Write gate. A redirect outside those
+                locations is refused. The whole command shares one timeout, and a timeout
+                kills the process tree.
+            </p>
+            <p>
+                <span class="mono">mkdir</span> (with <span class="mono">-p</span>),
+                <span class="mono">rmdir</span> and <span class="mono">rename</span> manage
+                directories without starting a program. <span class="mono">mkdir</span> needs
+                <strong>Write</strong>; <span class="mono">rmdir</span> needs
+                <strong>Delete</strong>; <span class="mono">rename</span> needs
+                <strong>Delete</strong> on the source and <strong>Write</strong> on the
+                destination. <span class="mono">rmdir</span> only removes an empty directory,
+                and <span class="mono">rename</span> only moves directories.
+            </p>
+            <p>
+                The working directory belongs to the Work session. <span class="mono">cd</span>
+                persists across <span class="mono">RunShell</span> calls, a new session or a new
+                project starts at the project root, and deleting the directory falls back to the
+                root. The Command line panel shows the shell directory and offers
+                <strong>Reset</strong>. Wrappers and <span class="mono">RunProcess</span> start in
+                that directory too, unless the call names another
+                <span class="mono">workingDirectory</span>; that override applies to one call and
+                does not replace the session directory.
+            </p>
+            <p>
+                <strong>Command access is layered:</strong> System → Project → Family → Model →
+                Session. System chooses <strong>Restricted</strong> or
+                <strong>Unrestricted</strong>; every layer below can inherit the parent, or choose
+                either mode. The nearest layer wins, so a lower layer may widen or narrow the
+                parent. <strong>Restricted</strong> runs only the effective allowlist, and an empty
+                list refuses every external command, including <span class="mono">RunProcess</span>.
+                <strong>Unrestricted</strong> ignores the allowlist and lets
+                <span class="mono">RunProcess</span> start any program. The softshell stays off in
+                Unrestricted because its boundary is the allowlist; the CLI wrappers remain
+                available when installed, and each one can still be turned off under
+                <strong>Enabled tools</strong>. Switching to Unrestricted asks for confirmation.
+                Unrestricted removes the allowlist only: the RunProcess tool permission and the
+                context's <strong>Run</strong> permission still apply.
+            </p>
+            <p>
+                Allowlists inherit down the same chain. A lower layer can add commands for its own
+                scope and disable commands it inherited, but a command disabled above cannot be
+                re-enabled below. When the same name appears more than once, the nearest definition
+                wins. Each command row has <strong>Disable</strong>, <strong>Ask</strong>,
+                <strong>Allow</strong> and <strong>Allow Always</strong>: Ask prompts on every run,
+                Allow skips prompts for the rest of the app session, Allow Always persists, and
+                Disable removes the command. A non-system row also has <strong>Inherit</strong>,
+                which follows the parent definition and is active when no local override exists.
+                The editors live in Settings → System, the project Command line panel, the Family
+                and Model tabs, and the session tool panel.
+            </p>
+            <p>
+                An allowlist entry alone is not enough: <span class="mono">RunShell</span> and the
+                wrappers also need the context's <strong>Run</strong> permission and a tool
+                permission of <strong>Ask</strong> or <strong>Always</strong>. If either is
+                <strong>Never</strong>, the call is refused before the program starts. The Project
+                Command line panel warns when a gate is blocking and offers
+                <strong>Set command tools and Run to Ask</strong>. New projects start with
+                Run = <strong>Ask</strong> on the default context, so the first command prompts
+                instead of being refused.
+            </p>
+            <p>
+                Curated wrappers take precedence over the generic shell when the matching
+                executable is allowed: <span class="mono">git_status</span>,
+                <span class="mono">git_diff</span>, <span class="mono">git_log</span>,
+                <span class="mono">dotnet_build</span>, <span class="mono">dotnet_test</span>
+                and <span class="mono">rg_search</span>. They use argv rather than the parser
+                and are the better choice for routine repository, build and search work.
+                <span class="mono">RunProcess</span> follows the same mode: Restricted requires
+                an allowlist entry, while Unrestricted can start any program.
+            </p>
+            <p>
+                <span class="mono">SearchFiles</span> is the native search tool and needs no
+                external program. It accepts <span class="mono">regex</span>,
+                <span class="mono">caseSensitive</span> and an <span class="mono">include</span>
+                glob, respects <span class="mono">.gitignore</span>, skips build folders and
+                binary files, and applies a time limit to each expression.
+            </p>
+            <p>
+                The <strong>Remote · SSH</strong> group adds
+                <span class="mono">ssh_profiles</span>, <span class="mono">ssh_run</span> and
+                <span class="mono">ssh_probe</span>. They only reach Compute hosts that already
+                have an SSH address and saved credentials, and they run in-process through the
+                same SSH library as Compute setup. The group starts <strong>Off</strong>; enable
+                it in Settings → System → Tools or per project. Every call is a real remote
+                command, so <strong>Ask</strong> is the sensible default once it is enabled.
+            </p>
+
+            <h3 id="secrets">Secrets in commands</h3>
+            <p>
+                A command can use a named secret from
+                <a href="settings.html#vault">Settings &gt; Vault</a> as
+                <span class="mono">%vault:NAME%</span>. This works in
+                <span class="mono">RunProcess</span>, the softshell, a CLI wrapper, an MCP
+                server command, argument or environment value, and an MCP tool argument.
+                Studio expands it after the arguments are split and before the process or
+                request starts, so a value with spaces stays one argument. The permission
+                prompt shows the reference and the secret name, never the value. A missing
+                name refuses the command instead of passing the literal reference, and the
+                value is removed from stdout, stderr and a timeout message.
+            </p>
+            <p>
+                Redaction is best effort: a program that encodes, splits or transforms the value
+                can defeat it. The permission gate is the real control, so use
+                <strong>Ask</strong> for anything that can reach the network, and do not give an
+                untrusted model or plugin <strong>Always</strong>.
             </p>
 
             <h2 id="skills">Skills</h2>
@@ -179,8 +356,26 @@
                 allowed folder once that folder's <strong>Run</strong> permission is Ask or Always;
                 it is Never by default, passes arguments without a shell, and kills the tree on
                 timeout. It runs real code with your account's permissions, so Studio gates the
-                command, not everything the program touches.
+                command, not everything the program touches. Keep Command access on
+                <strong>Restricted</strong> unless you deliberately need to run unlisted programs.
             </div>
+
+            <h2 id="interfaces">A2UI interfaces</h2>
+            <p>
+                A2UI is on by default in both Chat and Work. An agent can return a small
+                declarative interface instead of only prose: a form, a choice card or a
+                structured result. Studio renders it with native widgets and keeps the JSON in
+                the chat artifact. Fields use JSON Pointer bindings, and a button sends an event
+                back to the agent as a normal user turn; it never executes a tool by itself.
+            </p>
+            <p>
+                MCP tools that return <span class="mono">application/a2ui+json</span> resources are
+                rendered too, with the server name shown above the surface. Buttons call the
+                server's <span class="mono">a2ui_action</span> tool when it exists, otherwise the
+                action becomes an agent turn. The integration uses the basic catalog subset;
+                unsupported components appear as a placeholder. Turn interfaces off in
+                <strong>Settings &gt; UI &amp; Appearance &gt; Agent interfaces</strong>.
+            </p>
 
             <h2 id="providers">Model providers</h2>
             <div class="table-wrap">
@@ -212,6 +407,7 @@
                 <li>Start with read-only context. Add write after the model has shown it understands the project.</li>
                 <li>Leave delete off for source trees, model folders and anything under version control.</li>
                 <li>Keep secrets out of context locations; the model can read every file it is given.</li>
+                <li>Keep Command access on <strong>Restricted</strong>. Unrestricted lets <span class="mono">RunProcess</span> start any program with your account permissions.</li>
                 <li>The send gate exists to stop a broken tool probe from becoming a silent failure. Fix the probe rather than bypassing it.</li>
                 <li>Review remote-model prompts: OpenRouter sees the conversation and any tool output you send.</li>
             </ul>
@@ -239,7 +435,7 @@
 
     <footer>
         <div class="wrap">
-            <span>SharpMind Studio · 1.1.2</span>
+            <span>SharpMind Studio · 1.1.3</span>
             <span><a href="index.html">Wiki</a> · <a href="providers.html">Providers</a> · <a href="privacy.html">Privacy</a> · <a href="../index.html">Home</a></span>
         </div>
     </footer>

@@ -4,18 +4,20 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageVersion Include="coverlet.collector" Version="6.0.4" />
+    <PackageVersion Include="Microsoft.Extensions.Hosting.Abstractions" Version="11.0.0" />
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
     <PackageVersion Include="HtmlSanitizer" Version="9.2.1039" />
     <PackageVersion Include="Markdig" Version="1.5.0" />
-    <PackageVersion Include="SharpMind.Core" Version="1.1.2" />
-    <PackageVersion Include="SharpMind.Data" Version="1.1.2" />
-    <PackageVersion Include="SharpMind.Inference" Version="1.1.2" />
-    <PackageVersion Include="SharpMind.Model" Version="1.1.2" />
-    <PackageVersion Include="SharpMind.Tokenization" Version="1.1.2" />
-    <PackageVersion Include="SharpMind.Training" Version="1.1.2" />
+    <PackageVersion Include="SharpMind.Core" Version="1.1.3" />
+    <PackageVersion Include="SharpMind.Data" Version="1.1.3" />
+    <PackageVersion Include="SharpMind.Inference" Version="1.1.3" />
+    <PackageVersion Include="SharpMind.Model" Version="1.1.3" />
+    <PackageVersion Include="SharpMind.Tokenization" Version="1.1.3" />
+    <PackageVersion Include="SharpMind.Training" Version="1.1.3" />
     <PackageVersion Include="Microsoft.Web.WebView2" Version="1.0.4314.35" />
     <PackageVersion Include="QRCoder" Version="1.8.1" />
-    <PackageVersion Include="SixLabors.ImageSharp" Version="3.1.7" />
+    <PackageVersion Include="SkiaSharp" Version="3.119.4" />
+    <PackageVersion Include="SkiaSharp.NativeAssets.Win32" Version="3.119.4" />
     <PackageVersion Include="SSH.NET" Version="2026.0.0" />
     <PackageVersion Include="System.Security.Cryptography.ProtectedData" Version="10.0.0" />
     <PackageVersion Include="System.Reflection.MetadataLoadContext" Version="10.0.0" />

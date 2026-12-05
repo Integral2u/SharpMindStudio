@@ -1,7 +1,10 @@
 using System.Text.Json.Nodes;
 using SharpMind.Inference.Agent;
 using SharpMind.Studio.Core.Agents;
+using SharpMind.Studio.Core.A2ui;
+using SharpMind.Studio.Core.Compute;
 using SharpMind.Studio.Core.Mcp;
+using SharpMind.Studio.Core.Vault;
 using SharpMind.Studio.Core.Work;
 
 namespace SharpMind.Studio.Services;
@@ -69,7 +72,14 @@ public sealed class StudioWorkService : IDisposable
     private readonly StudioAgentService _agents;
     private readonly InferenceSettingsService _inference;
     private readonly SharpMind.Studio.Core.Mcp.McpServerHost _mcp;
+    private readonly ComputeProviderService? _compute;
+    private readonly SshHostService? _ssh;
+    private readonly StudioA2uiService? _a2ui;
+    private readonly ISecretResolver _secrets;
+    private readonly StudioSafetyService? _safety;
     private readonly Lock _gate = new();
+    private readonly WorkShellDirectoryStore _shells = new();
+    private readonly HashSet<string> _sessionAllowedCommands = new(StringComparer.OrdinalIgnoreCase);
     private WorkSettingsStore _store;
     private WorkSettings _settings;
     private string _memory = "";
@@ -86,7 +96,7 @@ public sealed class StudioWorkService : IDisposable
     /// <summary>The tool-call gate for the running turn, inherited by delegated agents.</summary>
     private IToolCallFilter? _activeFilter;
 
-    public StudioWorkService(StudioWorkspaceService workspace, SystemWorkSkillsService systemSkills, WorkToolService tools, StudioDeviceAccess device, StudioAgentService agents, InferenceSettingsService inference, SharpMind.Studio.Core.Mcp.McpServerHost mcp)
+    public StudioWorkService(StudioWorkspaceService workspace, SystemWorkSkillsService systemSkills, WorkToolService tools, StudioDeviceAccess device, StudioAgentService agents, InferenceSettingsService inference, SharpMind.Studio.Core.Mcp.McpServerHost mcp, ISecretResolver secrets, ComputeProviderService? compute = null, SshHostService? ssh = null, StudioSafetyService? safety = null, StudioA2uiService? a2ui = null)
     {
         _workspace = workspace;
         _systemSkills = systemSkills;
@@ -95,6 +105,11 @@ public sealed class StudioWorkService : IDisposable
         _agents = agents;
         _inference = inference;
         _mcp = mcp;
+        _compute = compute;
+        _ssh = ssh;
+        _a2ui = a2ui;
+        _secrets = secrets ?? NullSecretResolver.Instance;
+        _safety = safety;
         _store = new WorkSettingsStore(workspace.Project.Root);
         _settings = _store.Load();
         _memory = _store.ReadMemory();
@@ -115,6 +130,31 @@ public sealed class StudioWorkService : IDisposable
     public string ProjectRoot => _store.ProjectRoot;
     public string MemoryFile => _store.MemoryFile;
     public IReadOnlyList<WorkSkill> SystemSkills => _systemSkills.Skills;
+
+    /// <summary>The persisted softshell directory for one Work session.</summary>
+    public string GetShellDirectory(string? sessionId)
+    {
+        var paths = new WorkPathPolicy(_workspace.Project.Root, AllowedRoots());
+        return new WorkShellDirectory(_shells, sessionId, paths).Current;
+    }
+
+    public void ResetShellDirectory(string? sessionId) => _shells.Reset(sessionId);
+
+    public void AllowCommandThisSession(string name)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        lock (_gate) _sessionAllowedCommands.Add(name);
+    }
+
+    public bool IsCommandAllowedThisSession(string name)
+    {
+        lock (_gate) return _sessionAllowedCommands.Contains(name);
+    }
+
+    public void RevokeCommandThisSession(string name)
+    {
+        lock (_gate) _sessionAllowedCommands.Remove(name);
+    }
 
     public WorkSettings Settings => _settings;
     public IReadOnlyList<WorkSkill> ProjectSkills => _settings.Skills;
@@ -165,16 +205,108 @@ public sealed class StudioWorkService : IDisposable
         _memory = _store.ReadMemory();
     }
 
+    public void SaveProjectCommandLine(CommandAccessLayer layer)
+    {
+        ArgumentNullException.ThrowIfNull(layer);
+        layer = layer.Normalize();
+        Save(_settings with
+        {
+            CommandAccess = layer.Mode,
+            AllowedCommands = [.. layer.Commands],
+            DisabledCommands = [.. layer.DisabledCommands],
+        }, _memory);
+        Notify();
+    }
+
+    /// <summary>
+    /// One explicit setup action for the command tools: keep explicit Off
+    /// choices, turn Never into Ask, and grant Ask on contexts that are Never.
+    /// </summary>
+    public void GrantCommandRunForProject()
+    {
+        string[] commandTools =
+        [
+            "RunShell", "RunProcess",
+            "git_status", "git_diff", "git_log",
+            "dotnet_build", "dotnet_test", "rg_search",
+        ];
+
+        var tools = new Dictionary<string, WorkToolPermission>(
+            _settings.ToolPermissions.Tools, StringComparer.OrdinalIgnoreCase);
+        foreach (string name in commandTools)
+        {
+            if (!tools.TryGetValue(name, out WorkToolPermission current))
+                tools[name] = WorkToolPermission.Ask;
+            else if (current == WorkToolPermission.Never)
+                tools[name] = WorkToolPermission.Ask;
+        }
+
+        var contexts = _settings.Contexts
+            .Select(context => context with
+            {
+                Permissions = context.Permissions with
+                {
+                    Execute = context.Permissions.Execute == WorkPermission.Never
+                        ? WorkPermission.Ask
+                        : context.Permissions.Execute,
+                },
+            })
+            .ToList();
+
+        Save(_settings with
+        {
+            Contexts = contexts,
+            ToolPermissions = new ToolPermissionSet
+            {
+                Tools = tools,
+                Groups = new Dictionary<string, WorkToolPermission>(
+                    _settings.ToolPermissions.Groups, StringComparer.OrdinalIgnoreCase),
+            },
+        }, _memory);
+        Notify();
+    }
+
+    private SshAgentTools? CreateSshTools() =>
+        _ssh is null ? null : new SshAgentTools(SshProfiles, ResolveSshProfile, _ssh);
+
+    private IReadOnlyList<SshToolProfile> SshProfiles()
+    {
+        if (_compute is null) return [];
+        var profiles = new List<SshToolProfile>();
+        foreach (ComputeProviderSettings provider in _compute.Providers)
+        {
+            SshTarget? target = _compute.SshTargetFor(provider.Id);
+            if (target is null) continue;
+            profiles.Add(new SshToolProfile(provider.Id, provider.Name, target.Display));
+        }
+
+        return profiles;
+    }
+
+    private SshCredentials? ResolveSshProfile(string profile)
+    {
+        if (_compute is null) return null;
+        ComputeProviderSettings? host = _compute.Providers.FirstOrDefault(value =>
+            string.Equals(value.Id, profile, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(value.Name, profile, StringComparison.OrdinalIgnoreCase));
+        return host is null ? null : _compute.SshCredentials(host.Id);
+    }
+
     public IAgentBuilder? CreateAgent(
         string mode,
         float? temperature = null,
         ToolPermissionProfile? profile = null,
         IToolCallFilter? filter = null,
         IReadOnlyList<object>? embeddedTools = null,
-        IReadOnlyList<string>? embeddedDisabled = null)
+        IReadOnlyList<string>? embeddedDisabled = null,
+        string? sessionId = null,
+        string? familyId = null,
+        string? modelPath = null,
+        CommandAccessLayer? sessionCommands = null)
     {
         bool work = string.Equals(mode, "work", StringComparison.OrdinalIgnoreCase);
-        IReadOnlyList<SharpMind.Studio.Core.Agents.StudioAgentDefinition> agents = _agents.EnabledAgents;
+        IReadOnlyList<SharpMind.Studio.Core.Agents.StudioAgentDefinition> agents = [.. _agents.EnabledAgents
+            .Where(agent => work ? agent.AvailableInWork : agent.AvailableInChat)];
 
         // Remember the profile so a delegated agent created by the runner picks
         // up the same session and model layers.
@@ -194,53 +326,86 @@ public sealed class StudioWorkService : IDisposable
         builder.ToolCallFilter = filter;
         if (embeddedDisabled is { Count: > 0 })
             builder.DisabledTools.UnionWith(embeddedDisabled);
+        CommandPolicy? commandPolicy = null;
+        var availableWrappers = new List<string>();
+        EffectiveCommandAccess commandAccess = ResolveCommandAccess(
+            familyId, modelPath, sessionCommands);
+        bool unrestricted = commandAccess.IsUnrestricted;
         if (work && !_device.IsMobile)
         {
+            var pathPolicy = new WorkPathPolicy(_workspace.Project.Root, AllowedRoots());
+            var shell = new WorkShellDirectory(_shells, sessionId, pathPolicy);
+            if (!unrestricted)
+                commandPolicy = new CommandPolicy(commandAccess.Commands, _workspace.Project.Root);
+
+            var commandRunner = new WorkCommandRunner(
+                commandPolicy,
+                pathPolicy,
+                access => CheckAccessAsync(access, profile: effective),
+                _secrets,
+                () => shell.Current,
+                IsCommandAllowedThisSession);
+            var cliRunner = new CliToolRunner(commandRunner);
+
+            bool Available(string name) => unrestricted
+                ? SharpMind.Studio.Core.Mcp.McpCommandResolver.Resolve(name) is not null
+                : commandPolicy?.Contains(name) == true;
+
+            // Wrappers first: the tool list is registration-ordered, and the
+            // model should see the typed repository/build/search tools before
+            // the generic built-ins and the shell. Unrestricted keeps them
+            // available because they use fixed argv; the user can still turn
+            // each one off under Enabled tools.
+            if (Available("git"))
+            {
+                builder.WithTools(new GitCliTools(cliRunner));
+                availableWrappers.Add("git_*");
+            }
+            if (Available("dotnet"))
+            {
+                builder.WithTools(new DotnetCliTools(cliRunner));
+                availableWrappers.Add("dotnet_*");
+            }
+            if (Available("rg"))
+            {
+                builder.WithTools(new RipgrepCliTools(cliRunner));
+                availableWrappers.Add("rg_*");
+            }
+
             builder.WithTools(new WorkFileTools(
                 _workspace.Project.Root,
                 AllowedRoots(),
                 access => CheckAccessAsync(access, profile: effective)));
+            if (CreateSshTools() is { } sshTools)
+                builder.WithTools(sshTools);
             builder.WithTools(new WorkWebTools(access => CheckAccessAsync(access, profile: effective)));
             builder.WithTools(new WorkProcessTools(
                 _workspace.Project.Root,
                 AllowedRoots(),
-                access => CheckAccessAsync(access, profile: effective)));
+                access => CheckAccessAsync(access, profile: effective),
+                _secrets,
+                commandPolicy,
+                () => shell.Current));
             builder.WithTools(new WorkUiTools(RequestChoiceAsync));
             if (_tools.PluginTools.Count > 0)
                 builder.WithTools([.. _tools.PluginTools]);
             if (embeddedTools is { Count: > 0 })
                 builder.WithTools([.. embeddedTools]);
 
-            // MCP tools are off unless the user has chosen a value for them: there
-            // is no way to gate a server's own code, so consent is explicit.
-            foreach (WorkToolInfo tool in _tools.Tools.Where(tool => tool.IsMcp))
+            AddMcpTools(
+                builder,
+                effective,
+                access => CheckAccessAsync(access, profile: effective));
+
+            if (commandPolicy is { IsEmpty: false })
             {
-                ToolPermissionValue permission = effective.For(tool.Name, tool.Group);
-                if (permission.Permission == WorkToolPermission.Off ||
-                    permission.Source == ToolPermissionResolver.DefaultSource)
-                {
-                    continue;
-                }
-
-                if (!TrySplitMcpName(tool.Name, out string serverId, out string mcpTool)) continue;
-
-                McpToolInfo? info = _mcp.Connected
-                    .FirstOrDefault(server =>
-                        server.ServerId.Equals(serverId, StringComparison.OrdinalIgnoreCase))
-                    ?.Tools.FirstOrDefault(candidate => candidate.Name == mcpTool);
-                if (info is null) continue;
-
-                var schema = info.InputSchema as JsonObject ?? new JsonObject
-                {
-                    ["type"] = "object",
-                    ["properties"] = new JsonObject(),
-                };
-
-                builder.WithTool(
-                    tool.Name,
-                    info.Description,
-                    schema,
-                    arguments => CallMcpToolAsync(serverId, mcpTool, arguments));
+                builder.WithTools(new SoftShellTools(new SoftShellRunner(
+                    pathPolicy,
+                    commandPolicy,
+                    access => CheckAccessAsync(access, profile: effective),
+                    _secrets,
+                    shell,
+                    IsCommandAllowedThisSession)));
             }
         }
         if (work)
@@ -249,6 +414,31 @@ public sealed class StudioWorkService : IDisposable
                 "You are working inside one local project. File tools are limited to the configured context locations. " +
                 "Use relative paths from the project root, or an absolute path inside a context. " +
                 "Never claim a file was read, created, changed or deleted unless the tool result says it succeeded.");
+            if (commandPolicy is { IsEmpty: false })
+            {
+                string wrapperHint = availableWrappers.Count > 0
+                    ? "Prefer an enabled CLI wrapper (" + string.Join(", ", availableWrappers)
+                        + ") over a generic shell or built-in tool when it fits. "
+                    : "";
+                builder.WithCustomRule(
+                    wrapperHint
+                    + "Use the file tools for reading and editing files. Allowed shell commands: "
+                    + commandPolicy.AllowedNames + ".");
+            }
+            else if (unrestricted)
+            {
+                builder.WithCustomRule(
+                    "Command access is Unrestricted: RunProcess may start any program with the user's permissions. "
+                    + "The softshell is off because it requires an allowlist. CLI wrappers remain available when their "
+                    + "executable is installed, and the user can turn each one off under Enabled tools. Prefer the "
+                    + "file tools and the typed wrappers for routine work.");
+            }
+            else
+            {
+                builder.WithCustomRule(
+                    "No external commands are allowed in this project. Use the file tools, and do not claim a "
+                    + "program ran unless a tool result says it did.");
+            }
             foreach (WorkSkill skill in WorkSkillResolver.Resolve(
                          _systemSkills.Skills,
                          IsSystemSkillEnabled,
@@ -267,6 +457,9 @@ public sealed class StudioWorkService : IDisposable
         // The delegation rules belong in the prompt, not only in the tool schema:
         // the model needs to know when to hand off and what the specialist sees.
         builder.WithAdditionalSystemPrompt(AgentPromptText.Parent(agents));
+
+        if (_a2ui?.Enabled == true)
+            builder.WithAdditionalSystemPrompt(A2uiPrompt.Text);
 
         if (agents.Count > 0)
         {
@@ -309,7 +502,7 @@ public sealed class StudioWorkService : IDisposable
         // the nested run gets the agent tools, not this tool again.
         builder.WithTool(
             "spawn_agent",
-            "Creates a temporary specialist for one self-contained task. Nothing is saved: name, rules, optional model and optional tool list come from this call. Use it when no defined agent fits. The specialist inherits the enabled project tools and its file/web permissions default to Ask.",
+            "Creates a temporary specialist for one self-contained task. Nothing is saved: name, rules, optional model, optional tool list and optional tool-call budget come from this call. Use it when no defined agent fits. The specialist inherits the enabled project tools and its file/web permissions default to Ask.",
             new JsonObject
             {
                 ["type"] = "object",
@@ -341,6 +534,13 @@ public sealed class StudioWorkService : IDisposable
                         ["items"] = new JsonObject { ["type"] = "string" },
                         ["description"] = "Optional tool names; omit to inherit the enabled tools.",
                     },
+                    ["max_tool_calls"] = new JsonObject
+                    {
+                        ["type"] = "integer",
+                        ["minimum"] = 0,
+                        ["maximum"] = 1000,
+                        ["description"] = "Optional tool-call budget for this specialist; 0 means unrestricted. Defaults to 10.",
+                    },
                     ["task"] = new JsonObject
                     {
                         ["type"] = "string",
@@ -354,6 +554,67 @@ public sealed class StudioWorkService : IDisposable
         return builder;
     }
 
+    /// <summary>
+    /// Adds the MCP tools the user has explicitly allowed to a builder. A
+    /// server's own code cannot be gated per call, so consent is an explicit
+    /// project (or session) entry: a default inherited value keeps the tool out
+    /// of the prompt. <paramref name="permission"/> is the same gate the built-in
+    /// tools use, so Never refuses and Ask prompts. <paramref name="allowed"/>
+    /// lets an agent narrow the set with its own allow list; it can never widen
+    /// it.
+    /// </summary>
+    private void AddMcpTools(
+        AgentBuilder builder,
+        ToolPermissionProfile effective,
+        Func<WorkToolAccess, Task<bool>> permission,
+        IReadOnlySet<string>? allowed = null)
+    {
+        foreach (WorkToolInfo tool in _tools.Tools.Where(tool => tool.IsMcp))
+        {
+            if (allowed is not null && !allowed.Contains(tool.Name)) continue;
+
+            ToolPermissionValue permissionValue = effective.For(tool.Name, tool.Group);
+            if (permissionValue.Permission == WorkToolPermission.Off) continue;
+
+            // Consent lives below the agent layer. An agent that asks for an MCP
+            // tool the user never granted must not get it, so resolve the chain
+            // without the agent's own entry.
+            ToolPermissionValue inherited = (effective with { Agent = null })
+                .For(tool.Name, tool.Group);
+            if (inherited.Permission == WorkToolPermission.Off ||
+                inherited.Source == ToolPermissionResolver.DefaultSource)
+            {
+                continue;
+            }
+
+            if (!TrySplitMcpName(tool.Name, out string serverId, out string mcpTool)) continue;
+
+            McpToolInfo? info = _mcp.Connected
+                .FirstOrDefault(server =>
+                    server.ServerId.Equals(serverId, StringComparison.OrdinalIgnoreCase))
+                ?.Tools.FirstOrDefault(candidate => candidate.Name == mcpTool);
+            if (info is null) continue;
+
+            // The schema is cached with the connected server and shared by every
+            // builder. A JsonNode can only have one parent, so hand the builder a
+            // clone; without this the second chat turn throws while registering.
+            var schema = info.InputSchema is JsonObject input
+                ? (JsonObject)input.DeepClone()
+                : new JsonObject
+                {
+                    ["type"] = "object",
+                    ["properties"] = new JsonObject(),
+                };
+
+            builder.WithTool(
+                tool.Name,
+                info.Description,
+                schema,
+                arguments => CallMcpToolAsync(
+                    serverId, mcpTool, tool.Name, info.Meta, arguments, permission));
+        }
+    }
+
     private static bool TrySplitMcpName(string name, out string serverId, out string tool)
     {
         serverId = tool = "";
@@ -365,13 +626,61 @@ public sealed class StudioWorkService : IDisposable
         return serverId.Length > 0 && tool.Length > 0;
     }
 
-    private async Task<string> CallMcpToolAsync(string serverId, string tool, JsonObject arguments)
+    private async Task<string> CallMcpToolAsync(
+        string serverId,
+        string tool,
+        string toolName,
+        JsonNode? toolMeta,
+        JsonObject arguments,
+        Func<WorkToolAccess, Task<bool>> permission)
     {
-        McpToolResult result = await _mcp
-            .CallAsync(serverId, tool, arguments)
-            .ConfigureAwait(false);
+        IReadOnlyList<string> secretNames = SecretTemplate.Names(arguments);
+        string detail = $"{serverId}/{tool}";
+        if (secretNames.Count > 0)
+            detail += $" (uses secret: {string.Join(", ", secretNames)})";
 
-        return result.IsError ? $"MCP error: {result.Text}" : result.Text;
+        var access = new WorkToolAccess(
+            toolName,
+            WorkToolCategory.Execute,
+            _workspace.Project.Root)
+        {
+            Detail = detail,
+        };
+
+        if (!await permission(access).ConfigureAwait(false))
+            return "Permission denied for this MCP tool.";
+
+        try
+        {
+            McpToolResult result = await _mcp
+                .CallAsync(serverId, tool, arguments)
+                .ConfigureAwait(false);
+
+            if (result.IsError)
+                return $"MCP error: {result.Text}";
+
+            if (_a2ui is not null && _a2ui.Enabled)
+            {
+                try
+                {
+                    string? summary = await _a2ui
+                        .AcceptMcpResultAsync(serverId, result, toolMeta)
+                        .ConfigureAwait(false);
+                    if (summary is not null) return summary;
+                }
+                catch (Exception)
+                {
+                    // A malformed surface must not break the tool call; fall back
+                    // to the server's text.
+                }
+            }
+
+            return result.Text;
+        }
+        catch (SecretMissingException ex)
+        {
+            return ex.Message;
+        }
     }
 
     private Task<string> InvokeAgentToolAsync(string toolName, JsonObject arguments)    {
@@ -383,11 +692,9 @@ public sealed class StudioWorkService : IDisposable
 
     public bool IsToolEnabled(string name)
     {
-        if (_settings.ToolPermissions.TryTool(name, out WorkToolPermission value))
-            return value != WorkToolPermission.Off;
         if (_settings.DisabledTools.Contains(name, StringComparer.OrdinalIgnoreCase)) return false;
-        return _tools.IsDefaultEnabled(name) ||
-               _settings.EnabledTools.Contains(name, StringComparer.OrdinalIgnoreCase);
+        if (_settings.EnabledTools.Contains(name, StringComparer.OrdinalIgnoreCase)) return true;
+        return ResolveProfile(null).For(name, _tools.GroupFor(name)).IsVisible;
     }
 
     /// <summary>
@@ -445,12 +752,61 @@ public sealed class StudioWorkService : IDisposable
         return layer;
     }
 
+    public CommandAccessLayer ProjectCommandLayer() => new()
+    {
+        Mode = _settings.CommandAccess,
+        Commands = [.. _settings.AllowedCommands],
+        DisabledCommands = [.. _settings.DisabledCommands],
+    };
+
     /// <summary>
-    /// The project-and-system value for a tool, for the settings panel. Session,
-    /// model, family and agent overrides are deliberately not included.
+    /// Resolves the command layers for one session. The project layer is read
+    /// live, so a settings change applies to the next turn.
     /// </summary>
+    public EffectiveCommandAccess ResolveCommandAccess(
+        string? familyId,
+        string? modelPath,
+        CommandAccessLayer? session)
+    {
+        return CommandAccessResolver.Resolve(
+            _inference.SystemCommands,
+            ProjectCommandLayer(),
+            _inference.FamilyCommands(familyId),
+            _inference.ModelCommands(modelPath),
+            session);
+    }
+
+    /// <summary>The inherited command layer for one settings editor.</summary>
+    public EffectiveCommandAccess InheritedCommandAccess(
+        string scope,
+        string? familyId = null,
+        string? modelPath = null)
+    {
+        CommandAccessLayer project = ProjectCommandLayer();
+        CommandAccessLayer? family = _inference.FamilyCommands(familyId);
+        CommandAccessLayer? model = _inference.ModelCommands(modelPath);
+        return scope switch
+        {
+            "system" => CommandAccessResolver.Resolve(null),
+            "project" => CommandAccessResolver.Resolve(_inference.SystemCommands),
+            "family" => CommandAccessResolver.Resolve(
+                _inference.SystemCommands, project),
+            "model" => CommandAccessResolver.Resolve(
+                _inference.SystemCommands, project, family),
+            "session" => CommandAccessResolver.Resolve(
+                _inference.SystemCommands, project, family, model),
+            _ => CommandAccessResolver.Resolve(
+                _inference.SystemCommands, project, family, model),
+        };
+    }
+
+    /// <summary>The project-and-system value for a tool, for the settings panel. Session, model, family and agent overrides are deliberately not included.</summary>
     public WorkToolPermission ProjectToolPermission(string name) =>
         ResolveProfile(null).For(name, _tools.GroupFor(name)).Permission;
+
+    /// <summary>What a project override would inherit from: the Studio system layer.</summary>
+    public ToolPermissionValue SystemToolPermission(string tool, string? group) =>
+        ToolPermissionResolver.Resolve(tool, group, system: _inference.SystemTools);
     public void SetToolEnabled(string name, bool enabled)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
@@ -484,7 +840,11 @@ public sealed class StudioWorkService : IDisposable
     /// </summary>
     public IAgentBuilder? CreateAgentTools(
         SharpMind.Studio.Core.Agents.StudioAgentDefinition agent,
-        ToolPermissionProfile? profile = null)
+        ToolPermissionProfile? profile = null,
+        string? sessionId = null,
+        string? familyId = null,
+        string? modelPath = null,
+        CommandAccessLayer? sessionCommands = null)
     {
         if (_device.IsMobile) return null;
         if (!agent.InheritTools && agent.AllowedTools.Count == 0) return null;
@@ -498,17 +858,66 @@ public sealed class StudioWorkService : IDisposable
         Task<bool> Permission(WorkToolAccess access) =>
             CheckAccessAsync(access, agent.Permissions, effective);
 
+        EffectiveCommandAccess commandAccess = ResolveCommandAccess(
+            familyId, modelPath, sessionCommands);
+        bool unrestricted = commandAccess.IsUnrestricted;
+        CommandPolicy? commandPolicy = null;
+        var pathPolicy = new WorkPathPolicy(_workspace.Project.Root, AllowedRoots());
+        var shell = new WorkShellDirectory(_shells, sessionId, pathPolicy);
+        if (!unrestricted)
+            commandPolicy = new CommandPolicy(commandAccess.Commands, _workspace.Project.Root);
+
+        var commandRunner = new WorkCommandRunner(
+            commandPolicy, pathPolicy, Permission, _secrets, () => shell.Current,
+            IsCommandAllowedThisSession);
+        var cliRunner = new CliToolRunner(commandRunner);
+
+        bool Available(string name) => unrestricted
+            ? SharpMind.Studio.Core.Mcp.McpCommandResolver.Resolve(name) is not null
+            : commandPolicy?.Contains(name) == true;
+
+        var wrapperTools = new List<object>();
+        var availableWrappers = new List<string>();
+        if (Available("git"))
+        {
+            wrapperTools.Add(new GitCliTools(cliRunner));
+            availableWrappers.Add("git_*");
+        }
+        if (Available("dotnet"))
+        {
+            wrapperTools.Add(new DotnetCliTools(cliRunner));
+            availableWrappers.Add("dotnet_*");
+        }
+        if (Available("rg"))
+        {
+            wrapperTools.Add(new RipgrepCliTools(cliRunner));
+            availableWrappers.Add("rg_*");
+        }
+        if (commandPolicy is { IsEmpty: false })
+        {
+            wrapperTools.Add(new SoftShellTools(new SoftShellRunner(
+                pathPolicy, commandPolicy, Permission, _secrets, shell,
+                IsCommandAllowedThisSession)));
+        }
+
         // AgentBuilder filters DisabledTools while it reflects the tool objects, so
         // discover the names first and set the filter before the real registration.
-        object[] toolObjects =
-        [
+        var toolObjects = new List<object>(wrapperTools)
+        {
             new WorkFileTools(_workspace.Project.Root, AllowedRoots(), Permission),
             new WorkWebTools(Permission),
-            new WorkProcessTools(_workspace.Project.Root, AllowedRoots(), Permission),
-            .. _tools.PluginTools,
-        ];
+            new WorkProcessTools(
+                _workspace.Project.Root,
+                AllowedRoots(),
+                Permission,
+                _secrets,
+                commandPolicy,
+                () => shell.Current),
+        };
+        if (CreateSshTools() is { } sshTools) toolObjects.Add(sshTools);
+        toolObjects.AddRange(_tools.PluginTools);
         var probe = new AgentBuilder(agent.Name);
-        probe.WithTools(toolObjects);
+        probe.WithTools([.. toolObjects]);
         var allowed = agent.AllowedTools.Count > 0
             ? new HashSet<string>(agent.AllowedTools, StringComparer.OrdinalIgnoreCase)
             : null;
@@ -520,11 +929,42 @@ public sealed class StudioWorkService : IDisposable
                 !effective.For(name, _tools.GroupFor(name)).IsVisible)],
             ToolCallFilter = _activeFilter,
         };
-        builder.WithTools(toolObjects);
+        builder.WithTools([.. toolObjects]);
+        // MCP is a process, so the project's Run permission is the consent gate,
+        // the same check Connect uses. The agent's own tool layer and allow list
+        // still narrow which servers and tools it can reach.
+        AddMcpTools(
+            builder,
+            effective,
+            access => CheckAccessAsync(access, profile: effective),
+            allowed);
         string rules = string.IsNullOrWhiteSpace(agent.Rules)
             ? $"You are {agent.Name}. {agent.Description}".Trim()
             : agent.Rules.Trim();
         builder.WithCustomRule(rules);
+        if (commandPolicy is { IsEmpty: false })
+        {
+            string wrapperHint = availableWrappers.Count > 0
+                ? "Prefer an enabled CLI wrapper (" + string.Join(", ", availableWrappers)
+                    + ") over the generic shell or a built-in tool when it fits. "
+                : "";
+            builder.WithCustomRule(
+                wrapperHint
+                + "Use the file tools for reading and editing files. Allowed shell commands: "
+                + commandPolicy.AllowedNames + ".");
+        }
+        else if (unrestricted)
+        {
+            builder.WithCustomRule(
+                "Command access is Unrestricted: RunProcess may start any program with the user's permissions. "
+                + "The softshell is off because it requires an allowlist. CLI wrappers remain available when installed. "
+                + "Prefer the file tools and the typed wrappers for routine work.");
+        }
+        else
+        {
+            builder.WithCustomRule(
+                "No external commands are allowed in this project. Use the file tools.");
+        }
         return builder;
     }
 
@@ -555,6 +995,7 @@ public sealed class StudioWorkService : IDisposable
         ToolPermissionProfile? profile = null,
         ToolPermissionSet? agentTools = null)
     {
+        _safety?.SetActiveTool(access.Tool);
         if (agentTools is not null)
             profile = (profile ?? new ToolPermissionProfile()) with { Agent = agentTools };
 
@@ -723,6 +1164,45 @@ public sealed class StudioWorkService : IDisposable
     public string ResolveContextPath(WorkContext context)
         => WorkContextValidation.Resolve(context, _store.ProjectRoot);
 
+    /// <summary>
+    /// Whether an explicitly chosen path may be read as chat context. The
+    /// selection itself is the user's consent, so Ask is enough; Never still
+    /// refuses. Paths outside every context are refused.
+    /// </summary>
+    public bool CanAttachContextPath(string path, out string? reason)
+    {
+        try
+        {
+            string full = Path.GetFullPath(path);
+            WorkContext? context = FindContext(full);
+            if (context is null)
+            {
+                if (IsUnder(full, _store.ProjectRoot))
+                {
+                    reason = null;
+                    return true;
+                }
+
+                reason = "The path is outside the project contexts.";
+                return false;
+            }
+
+            if (context.Permissions.Read == WorkPermission.Never)
+            {
+                reason = $"Reading is disabled for {context.Path}.";
+                return false;
+            }
+
+            reason = null;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            reason = ex.Message;
+            return false;
+        }
+    }
+
     private List<string> AllowedRoots()
     {
         var roots = _settings.Contexts
@@ -847,6 +1327,8 @@ public sealed class StudioWorkService : IDisposable
 
     private void OnProjectChanged()
     {
+        _shells.Clear();
+        lock (_gate) _sessionAllowedCommands.Clear();
         Reload();
         Notify();
     }

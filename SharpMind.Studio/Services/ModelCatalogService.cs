@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Options;
 using SharpMind.Studio.Core.Inference;
 
 namespace SharpMind.Studio.Services;
@@ -9,9 +10,9 @@ public sealed class ModelCatalogService
     private readonly SemaphoreSlim _gate = new(1, 1);
     private IReadOnlyList<ModelDescriptor> _models = [];
 
-    public ModelCatalogService(StudioWorkspaceService workspace)
+    public ModelCatalogService(IOptions<StudioOptions> options)
     {
-        _folder = Path.GetFullPath(workspace.ModelsFolder);
+        _folder = Path.GetFullPath(options.Value.ResolvedModelsFolder);
         _catalog = new ModelCatalog(_folder);
     }
 

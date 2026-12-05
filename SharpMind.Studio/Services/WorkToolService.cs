@@ -1,9 +1,11 @@
 ﻿using System.Reflection;
+using Microsoft.Extensions.Options;
 using SharpMind.Core;
 using SharpMind.Studio.Core.Mcp;
 using SharpMind.Studio.Core.Safety;
 using SharpMind.Studio.Core.Serialization;
 using SharpMind.Studio.Core.Storage;
+using SharpMind.Studio.Core.Work;
 
 namespace SharpMind.Studio.Services;
 
@@ -46,7 +48,17 @@ public sealed class WorkToolService
         ("CreateFile", "Files · write"),
         ("DeleteFile", "Files · delete"),
         ("RunProcess", "Execution"),
+        ("RunShell", "Execution"),
+        ("git_status", "CLI · git"),
+        ("git_diff", "CLI · git"),
+        ("git_log", "CLI · git"),
+        ("dotnet_build", "CLI · .NET"),
+        ("dotnet_test", "CLI · .NET"),
+        ("rg_search", "CLI · search"),
         ("FetchUrl", "Web"),
+        ("ssh_profiles", SshAgentTools.Group),
+        ("ssh_run", SshAgentTools.Group),
+        ("ssh_probe", SshAgentTools.Group),
         ("UIShowOptionSelection", "Interface"),
         ("UIGetFreeMemory", "System"),
         ("UIGetSystemSpecs", "System"),
@@ -56,7 +68,7 @@ public sealed class WorkToolService
         ("spawn_agent", "Agents"),
     ];
 
-    private readonly StudioWorkspaceService _workspace;
+    private readonly string _folder;
     private readonly Lock _gate = new();
     private List<WorkToolInfo> _tools = [];
     private List<WorkToolInfo> _mcpTools = [];
@@ -64,16 +76,17 @@ public sealed class WorkToolService
     private HashSet<string> _disabledByDefault = new(StringComparer.OrdinalIgnoreCase);
     private List<string> _warnings = [];
 
-    public WorkToolService(StudioWorkspaceService workspace)
+    public WorkToolService(IOptions<StudioOptions> options, McpServerHost? mcp = null)
     {
-        _workspace = workspace;
+        _folder = options.Value.ResolvedPluginsFolder;
         LoadDefaults();
         Reload();
+        if (mcp is not null) mcp.Stopped += ClearMcpTools;
     }
 
     public event Action? Changed;
 
-    public string Folder => _workspace.PluginsFolder;
+    public string Folder => _folder;
     public IReadOnlyList<WorkToolInfo> Tools
     {
         get { lock (_gate) return [.. _tools, .. _mcpTools]; }
@@ -90,7 +103,7 @@ public sealed class WorkToolService
         var warnings = new List<string>();
         var names = new HashSet<string>(BuiltInTools.Select(entry => entry.Name), StringComparer.OrdinalIgnoreCase);
 
-        string folder = _workspace.PluginsFolder;
+        string folder = _folder;
         if (Directory.Exists(folder))
         {
             PluginAssemblyResolver.RegisterDirectory(folder);

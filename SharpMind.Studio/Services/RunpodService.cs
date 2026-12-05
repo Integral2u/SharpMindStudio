@@ -33,6 +33,13 @@ public sealed class RunpodService
     {
         ComputeProviderSettings provider = _compute.Find(providerId)
             ?? throw new RunpodException("The Compute host was not found.");
+        if (HasLivePod(provider))
+        {
+            throw new RunpodException(
+                $"This host already tracks Runpod pod {provider.RunpodPodId} "
+                + $"({provider.RunpodPodStatus ?? "unknown"}). Terminate it first, or duplicate "
+                + "this host entry to run another pod.");
+        }
 
         string apiKey = _compute.RunpodApiKey(providerId)
             ?? throw new RunpodException("Add a Runpod API key first.");
@@ -135,6 +142,10 @@ public sealed class RunpodService
         _compute.Update(providerId, provider.Name, ComputeProviderKinds.Remote, api, token: null);
         _compute.SetStudioUrl(providerId, $"https://{podId}-5117.proxy.runpod.net");
     }
+
+    private static bool HasLivePod(ComputeProviderSettings provider) =>
+        !string.IsNullOrWhiteSpace(provider.RunpodPodId)
+        && !string.Equals(provider.RunpodPodStatus, "TERMINATED", StringComparison.OrdinalIgnoreCase);
 
     private static bool LooksLikeRegistryImage(string image) =>
         image.Contains('/', StringComparison.Ordinal);

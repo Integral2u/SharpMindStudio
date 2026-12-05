@@ -9,6 +9,8 @@
 </head>
 <body>
 <div class="top-links">
+    <a class="account" href="https://app.integral2u.com/account">Sign in</a>
+    <a class="account" href="https://app.integral2u.com/register">Sign up</a>
     <a href="https://github.com/Integral2u/SharpMind" target="_blank" rel="noopener">Powered by SharpMind</a>
     <a class="sponsor" href="https://github.com/sponsors/Integral2u" target="_blank" rel="noopener">&#9829; Sponsor</a>
 </div>
@@ -20,11 +22,13 @@
     <nav class="nav">
         <a href="../index.html"><span class="nav-index">01</span> Home</a>
         <a class="active" href="index.html"><span class="nav-index">02</span> Wiki</a>
+        <a href="pricing.html">Pricing</a>
         <span class="nav-group">Set up</span>
         <a href="providers.html">Providers</a>
         <a href="local-docker.html">Local Docker</a>
         <a href="runpod.html">Runpod</a>
         <a href="vultr.html">Vultr + SSH</a>
+        <a href="akamai.html">Akamai Cloud</a>
         <span class="nav-group">Use</span>
         <a href="training.html">Training</a>
         <a class="active" href="inference.html">Models &amp; chat</a>
@@ -38,7 +42,7 @@
         <a href="privacy.html">Privacy</a>
     </nav>
     <div class="sidebar-foot">
-        <span class="pill"><span class="dot"></span> 1.1.2</span>
+        <span class="pill"><span class="dot"></span> 1.1.3</span>
         <span>Local-first.<br />GPU when you need it.</span>
         <a class="github-link" href="https://github.com/Integral2u/SharpMindStudio">github.com/Integral2u/SharpMindStudio</a>
     </div>
@@ -51,6 +55,7 @@
             <a href="#formats">Model formats</a>
             <a href="#add">Add a model</a>
             <a href="#chat">Local chat</a>
+            <a href="#commands">Chat commands</a>
             <a href="#compaction">Context compaction</a>
             <a href="#tuning">Inference tuning</a>
             <a href="#gpu">GPU inference</a>
@@ -138,6 +143,55 @@
                 temperature picks <span class="mono">Alpha</span> to
                 <span class="mono">Epsilon</span>, with <span class="mono">Delta</span> when no
                 temperature is set.
+            </p>
+
+            <h3 id="commands">Chat commands</h3>
+            <p>
+                Type <span class="mono">/</span> at the start of the composer to open the command
+                list. Commands are handled locally and are never sent to the model. A partial
+                command accepts the highlighted item; a fully typed command runs as written.
+                The landing page understands <span class="mono">/chat</span>,
+                <span class="mono">/work</span>, <span class="mono">/model</span>,
+                <span class="mono">/new</span> and <span class="mono">/clear</span>; the
+                active chat adds the full set below. The same landing and new-conversation
+                composer is used by the Work route, so typing <span class="mono">/</span>
+                there opens the same palette.
+            </p>
+            <ul class="checklist">
+                <li><span class="mono">/new</span> — start a new chat with the same model.</li>
+                <li><span class="mono">/model &lt;name&gt;</span> — switch model; with no name it shows the current one.</li>
+                <li><span class="mono">/system [text|clear]</span> — show, set or clear the system prompt.</li>
+                <li><span class="mono">/rename [name]</span> - rename the current chat.</li>
+                <li><span class="mono">/delete</span> - delete the current chat after confirmation.</li>
+                <li><span class="mono">/stop</span> - stop the current reply.</li>
+            </ul>
+            <p>
+                An unknown command is refused instead of being sent as a prompt. Typing
+                <span class="mono">//</span> starts ordinary text, so paths such as
+                <span class="mono">//server/share</span> are unaffected.
+            </p>
+            <p>
+                Type <span class="mono">@</span> to add readable project context:
+                <span class="mono">@file</span> in Chat, and <span class="mono">@file</span>,
+                <span class="mono">@folder</span>, <span class="mono">@memory</span> or
+                <span class="mono">@skill</span> in Work. The landing page and an open chat use
+                the same choices, and switching between Chat and Work swaps them and removes
+                context that does not belong to the new mode. <span class="mono">@skill</span>
+                lists enabled skills; with none configured it opens a markdown file picker and
+                attaches the chosen file as skill context. Context is attached as a normal
+                composer chip, so it can be removed before sending. Work reads through the same
+                context permissions as its file tools, and folder context is capped so a large
+                tree cannot flood the prompt. When the chat uses a remote provider, Studio says
+                that the context will leave the machine.
+            </p>
+            <p>
+                Message bubbles carry a copy button on hover. Files and generated artifacts
+                appear as 24 px accent-themed icons at the top left of the bubble; the first
+                four are visible and a <span class="mono">▼</span> opens the rest. Each file's
+                menu offers <strong>Preview</strong>, <strong>Save as</strong>,
+                <strong>Open</strong> and <strong>Open folder</strong>. Open and Open folder
+                materialize the bytes under the local SharpMind folder first, so a chat artifact
+                always has a real file to hand to the operating system.
             </p>
 
             <h2 id="compaction">Context compaction</h2>
@@ -260,7 +314,7 @@ POST /v1/training/jobs</code></pre>
 
     <footer>
         <div class="wrap">
-            <span>SharpMind Studio · 1.1.2</span>
+            <span>SharpMind Studio · 1.1.3</span>
             <span><a href="index.html">Wiki</a> · <a href="providers.html">Providers</a> · <a href="privacy.html">Privacy</a> · <a href="../index.html">Home</a></span>
         </div>
     </footer>

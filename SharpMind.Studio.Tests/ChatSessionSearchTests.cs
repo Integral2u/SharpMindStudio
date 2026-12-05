@@ -43,6 +43,20 @@ public sealed class ChatSessionSearchTests
     }
 
     [Fact]
+    public void Create_RecordsTheGuestThatStartedTheChat()
+    {
+        using var temp = new TempDirectory();
+        var store = new ChatSessionStore(temp.Path);
+
+        ChatSessionDocument document = store.Create(
+            "models/a.gguf", null, null, null, null,
+            mode: "work", createdByGuestId: "guest-a");
+
+        Assert.Equal("guest-a", store.Open(document.Id).CreatedByGuestId);
+        Assert.Equal("guest-a", Assert.Single(store.List()).CreatedByGuestId);
+    }
+
+    [Fact]
     public void Search_ReturnsNoHitsForAnUnknownTerm()
     {
         using var temp = new TempDirectory();

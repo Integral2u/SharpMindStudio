@@ -114,6 +114,14 @@
                     <option value="N/A">N/A</option>
                 </select>
             </div>
+            <div class="field">
+                <label class="field-label" for="runs-retention"
+                       title="The policy used by Clean up in each family">Cleanup policy</label>
+                <select id="runs-retention" class="input" @bind="_retentionPolicy">
+                    <option value="FastestPerModel">Keep fastest (per model)</option>
+                    <option value="LastPerModel">Keep last (per model)</option>
+                </select>
+            </div>
         </div>
 
         <div class="status-line">@_statusMessage</div>
@@ -189,6 +197,14 @@ else
                     @if (_tuning)
                     {
                         <span class="spinner-ring" title="Tuning"></span>
+                    }
+                    @if (_groupMode == RunGroupMode.Family)
+                    {
+                        <button type="button" class="button" @onclick="() => CleanupFamilyAsync(group)"
+                                disabled="@(Canary.IsRunning || _tuning)"
+                                title="@($"Delete older runs in this family, keeping the {RetentionLabel}")">
+                            Clean up
+                        </button>
                     }
                     <button type="button" class="button" @onclick="() => TuneGroupAsync(group)"
                             disabled="@(Canary.IsRunning || _tuning)" title="Tune every model in this group">
@@ -281,6 +297,7 @@ else
     private string _search = "";
     private string _status = "";
     private string _tool = "";
+    private RunRetentionPolicy _retentionPolicy = RunRetentionPolicy.FastestPerModel;
     private string _statusMessage = "Ready.";
     private string? _error;
     private bool _wasRunning;
@@ -301,6 +318,10 @@ else
         RunGroupMode.Model => "Model",
         _ => "Run type",
     };
+
+    private string RetentionLabel => _retentionPolicy == RunRetentionPolicy.FastestPerModel
+        ? "fastest run per model"
+        : "latest run per model";
 
     private IReadOnlyList<RunSummary> FilteredRuns
     {
@@ -396,6 +417,78 @@ else
             Workspace.Runs.Delete(run.RunId);
             await ReloadAsync();
             _statusMessage = $"Deleted run {ShortRun(run.RunId)}.";
+        }
+        catch (Exception ex)
+        {
+            _error = $"{ex.GetType().Name}: {ex.Message}";
+        }
+    }
+
+    private async Task CleanupFamilyAsync(RunGroup group)
+    {
+        if (Canary.IsRunning || _tuning) return;
+
+        try
+        {
+            RunSummary[] benchmarks =
+            [
+                .. _runs.Where(run =>
+                    string.Equals(run.Kind, ModelBenchJob.Kind, StringComparison.OrdinalIgnoreCase) &&
+                    string.Equals(
+                        RunGrouping.Identify(run, RunGroupMode.Family).Key,
+                        group.Key,
+                        StringComparison.OrdinalIgnoreCase))
+            ];
+            if (benchmarks.Length == 0)
+            {
+                _statusMessage = $"No model runs in {group.Title} to clean up.";
+                return;
+            }
+
+            IReadOnlyList<RunRetentionPlan> plans = RunRetention.Plan(benchmarks, _retentionPolicy);
+            var keep = new HashSet<string>(
+                plans.Select(plan => plan.Keep.RunId), StringComparer.OrdinalIgnoreCase);
+            RunSummary[] victims = [.. benchmarks.Where(run => !keep.Contains(run.RunId))];
+            if (victims.Length == 0)
+            {
+                _statusMessage =
+                    $"Nothing to clean up in {group.Title}; one run per model is already kept.";
+                return;
+            }
+
+            int linked = victims.Count(run => !string.IsNullOrWhiteSpace(run.ToolRunId));
+            string extra = linked > 0
+                ? $" Their {linked} linked tool-probe run(s) are deleted too."
+                : "";
+            bool confirmed = await JS.InvokeAsync<bool>(
+                "confirm",
+                $"Delete {victims.Length} run(s) from {group.Title}, keeping the " +
+                $"{RetentionLabel} across {plans.Count} model(s)?" + extra +
+                " Other families are not touched. This cannot be undone.");
+            if (!confirmed) return;
+
+            var deleteIds = new HashSet<string>(
+                victims.Select(run => run.RunId), StringComparer.OrdinalIgnoreCase);
+            foreach (RunSummary victim in victims)
+            {
+                if (!string.IsNullOrWhiteSpace(victim.ToolRunId))
+                    deleteIds.Add(victim.ToolRunId!);
+            }
+
+            var existing = new HashSet<string>(
+                Workspace.Runs.List().Select(handle => handle.RunId), StringComparer.OrdinalIgnoreCase);
+            int deleted = 0;
+            foreach (string runId in deleteIds)
+            {
+                if (!existing.Contains(runId)) continue;
+                Workspace.Runs.Delete(runId);
+                deleted++;
+            }
+
+            await ReloadAsync();
+            _statusMessage =
+                $"Deleted {deleted} run(s) from {group.Title}; kept the {RetentionLabel} " +
+                $"for {plans.Count} model(s).";
         }
         catch (Exception ex)
         {

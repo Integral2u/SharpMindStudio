@@ -87,6 +87,7 @@ public sealed class ChatSessionStore
             Provider = document.Provider ?? "local",
             RemoteModel = document.RemoteModel,
             Mode = document.Mode,
+            CreatedByGuestId = document.CreatedByGuestId,
             TunePreset = document.TunePreset,
             UpdatedUtc = document.UpdatedUtc,
             MessageCount = document.Messages.Count,
@@ -110,7 +111,7 @@ public sealed class ChatSessionStore
         return null;
     }
 
-    public ChatSessionDocument Create(string modelPath, string? familyId, string? familyName, string? inferenceVersion, string? systemPrompt, string mode = "chat", string? tunePreset = null, string? tuneTarget = null)
+    public ChatSessionDocument Create(string modelPath, string? familyId, string? familyName, string? inferenceVersion, string? systemPrompt, string mode = "chat", string? tunePreset = null, string? tuneTarget = null, string? createdByGuestId = null)
     {
         string id = $"{DateTimeOffset.UtcNow:yyyyMMdd-HHmmss}-{Guid.NewGuid().ToString("n")[..8]}";
         string name = $"{Path.GetFileNameWithoutExtension(modelPath)} chat";
@@ -124,6 +125,7 @@ public sealed class ChatSessionStore
             FamilyName = familyName,
             InferenceVersion = inferenceVersion,
             Mode = mode,
+            CreatedByGuestId = createdByGuestId,
             TunePreset = tunePreset,
             TuneTarget = tuneTarget,
             SystemPrompt = systemPrompt,
@@ -146,7 +148,8 @@ public sealed class ChatSessionStore
         string modelId,
         string? systemPrompt,
         string mode = "chat",
-        string? providerId = null)
+        string? providerId = null,
+        string? createdByGuestId = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(modelId);
         RemoteProviderPreset preset = RemoteProviders.Find(providerId);
@@ -164,6 +167,7 @@ public sealed class ChatSessionStore
             FamilyName = preset.Name,
             InferenceVersion = typeof(IChatSession).Assembly.GetName().Version?.ToString(),
             Mode = mode,
+            CreatedByGuestId = createdByGuestId,
             SystemPrompt = systemPrompt,
             Messages = [],
         };
@@ -181,7 +185,8 @@ public sealed class ChatSessionStore
         string providerName,
         string modelId,
         string? systemPrompt,
-        string mode = "chat")
+        string mode = "chat",
+        string? createdByGuestId = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(providerId);
         ArgumentException.ThrowIfNullOrWhiteSpace(modelId);
@@ -199,6 +204,7 @@ public sealed class ChatSessionStore
             FamilyName = providerName,
             InferenceVersion = typeof(IChatSession).Assembly.GetName().Version?.ToString(),
             Mode = mode,
+            CreatedByGuestId = createdByGuestId,
             SystemPrompt = systemPrompt,
             Messages = [],
         };

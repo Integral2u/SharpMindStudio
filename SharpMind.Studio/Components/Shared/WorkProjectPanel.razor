@@ -1,4 +1,6 @@
-﻿@using SharpMind.Studio.Services
+@using SharpMind.Studio.Services
+@using SharpMind.Studio.Core.Mcp
+@using SharpMind.Studio.Core.Sharing
 @using SharpMind.Studio.Core.Work
 @implements IDisposable
 @inject StudioWorkspaceService Workspace
@@ -7,6 +9,7 @@
 @inject SystemWorkSkillsService Repo
 @inject WorkToolService ToolCatalog
 @inject StudioDeviceAccess DeviceAccess
+@inject ShareService Shares
 @inject NavigationManager Nav
 @inject IJSRuntime JS
 @inject PathPickerService Picker
@@ -16,7 +19,17 @@
         <div class="work-project-identity">
             <div class="eyebrow">Work project</div>
             <strong>@Workspace.Project.Document.Name</strong>
-            <span class="mono">@Workspace.Project.Root</span>
+            @if (!Workspace.IsDefaultProject
+                && Shares.IsShared(ShareKinds.WorkProject, Workspace.ProjectId))
+            {
+                <span class="nav-shared" title="Guests with access">
+                    shared with @Shares.Count(ShareKinds.WorkProject, Workspace.ProjectId)
+                </span>
+            }
+            @if (!DeviceAccess.IsGuest)
+            {
+                <span class="mono">@Workspace.Project.Root</span>
+            }
             @if (!string.IsNullOrWhiteSpace(_status))
             {
                 <span class="small faint work-project-status">@_status</span>
@@ -27,25 +40,46 @@
             <div class="work-project-actions">
                 <select class="input work-project-select" value="@_projectPath" @onchange="SwitchProjectAsync"
                         title="Switch project">
+                    @if (DeviceAccess.IsGuest
+                        && !_projects.Any(project => string.Equals(project.Path, Workspace.Project.Root, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        <option value="@Workspace.Project.Root">Current project (not shared)</option>
+                    }
                     @foreach (var project in _projects)
                     {
-                        <option value="@project.Path">@project.Name@(project.IsDefault ? " (default)" : "")</option>
+                        <option value="@project.Path">@project.Name@(project.IsDefault ? " (default)" : "")@(Shares.IsShared(ShareKinds.WorkProject, project.Id) ? " · shared" : "")</option>
                     }
                 </select>
-                <button type="button" class="button" @onclick="CreateProjectAsync">New project</button>
-                <button type="button" class="button" @onclick="NewChatAsync"
-                        disabled="@(ChatService.IsStreaming || ChatService.IsLoading)">
-                    New chat
-                </button>
-                <button type="button" class="button @(_showSettings ? "primary" : "")" @onclick="ToggleSettings">
-                    @(_showSettings ? "Hide settings" : "Project settings")
-                </button>
+                @if (!DeviceAccess.IsGuest)
+                {
+                    <button type="button" class="button" @onclick="CreateProjectAsync">New project</button>
+                }
+                @if (CanStartWorkChat)
+                {
+                    <button type="button" class="button" @onclick="NewChatAsync"
+                            disabled="@(ChatService.IsStreaming || ChatService.IsLoading)">
+                        New chat
+                    </button>
+                }
+                @if (!DeviceAccess.IsGuest)
+                {
+                    <button type="button" class="button @(_showSettings ? "primary" : "")" @onclick="ToggleSettings">
+                        @(_showSettings ? "Hide settings" : "Project settings")
+                    </button>
+                    @if (!Workspace.IsDefaultProject)
+                    {
+                        <button type="button" class="button @(_shareOpen ? "primary" : "")"
+                                @onclick="ToggleShare">
+                            @(_shareOpen ? "Sharing" : "Share project")
+                        </button>
+                    }
+                }
                 <WikiGuideLink Page="work" Label="Work guide" />
             </div>
         }
     </div>
 
-    @if (_showSettings && !DeviceAccess.IsMobile)
+    @if (_showSettings && !DeviceAccess.IsMobile && !DeviceAccess.IsGuest)
     {
         <div class="work-project-body" @onchange="AutoSaveAsync">
             <div class="work-project-grid">
@@ -236,6 +270,8 @@
                 <div class="small faint">Web access applies to the whole project and is separate from file contexts.</div>
             </div>
 
+            <CommandAccessEditor Scope="project" ShowShellDirectory="true" />
+
             <div class="work-settings-section">
                 <div class="spread">
                     <div>
@@ -249,9 +285,25 @@
                     <strong>Off</strong> hides a tool from the model, <strong>Never</strong> keeps it visible but
                     refuses every call, <strong>Ask</strong> prompts, and <strong>Always</strong> permits.
                     A context folder set to <strong>Never</strong> still refuses whatever the tool says.
+                    Unset tools inherit from System; choose <strong>Inherit</strong> to clear an override.
                     Changes save automatically.
                 </p>
-                <ToolPermissionEditor Value="_toolPermissions" ValueChanged="OnToolPermissionsChanged" />
+                <ToolPermissionEditor Value="_toolPermissions" ValueChanged="OnToolPermissionsChanged"
+                                      AllowInherit="true" Effective="ProjectToolsEffective" />
+                @if (AnyCommandToolIsNever)
+                {
+                    <div class="note">
+                        <strong>One or more command tools are set to Never.</strong> Set RunShell,
+                        RunProcess and the wrappers to Ask or Always here; the context's Run
+                        permission alone will not enable them.
+                        <div style="margin-top:.4rem;">
+                            <button type="button" class="button"
+                                    @onclick="() => Work.GrantCommandRunForProject()">
+                                Set command tools and Run to Ask
+                            </button>
+                        </div>
+                    </div>
+                }
                 <p class="small faint">
                     <strong>Internal</strong> tools ship with Studio and honour the project gate.
                     <strong>Plugin</strong> tools run their own code: Studio can hide them and can
@@ -266,6 +318,14 @@
     }
 </div>
 
+@if (_shareOpen && !Workspace.IsDefaultProject)
+{
+    <SharePanel Kind="@ShareKinds.WorkProject"
+                ResourceId="@Workspace.ProjectId"
+                Title="@Workspace.Project.Document.Name"
+                OnClose="CloseShare" />
+}
+
 @code {
     private sealed class ContextDraft
     {
@@ -274,7 +334,7 @@
         public WorkPermission Read { get; set; } = WorkPermission.Ask;
         public WorkPermission Write { get; set; } = WorkPermission.Ask;
         public WorkPermission Delete { get; set; } = WorkPermission.Never;
-        public WorkPermission Execute { get; set; } = WorkPermission.Never;
+        public WorkPermission Execute { get; set; } = WorkPermission.Ask;
     }
 
     private sealed class ProjectSkillDraft
@@ -286,8 +346,16 @@
     }
 
     private IReadOnlyList<StudioProjectInfo> _projects = [];
+    private bool IsCurrentProjectShared =>
+        !DeviceAccess.IsGuest ||
+        Shares.IsShared(ShareKinds.WorkProject, Workspace.ProjectId);
+
+    private bool CanStartWorkChat =>
+        !DeviceAccess.IsGuest || (DeviceAccess.AllowWorkCreate && IsCurrentProjectShared);
+
     private string _projectPath = "";
     private bool _showSettings;
+    private bool _shareOpen;
     private bool _saving;
     private string _status = "";
     private string _systemPrompt = "";
@@ -308,6 +376,7 @@
         Workspace.ProjectChanged += OnProjectChanged;
         Work.Changed += OnWorkChanged;
         ChatService.Changed += OnChatChanged;
+        Shares.Changed += OnSharesChanged;
         LoadFields();
     }
 
@@ -316,7 +385,15 @@
         Workspace.ProjectChanged -= OnProjectChanged;
         Work.Changed -= OnWorkChanged;
         ChatService.Changed -= OnChatChanged;
+        Shares.Changed -= OnSharesChanged;
     }
+
+    private void OnSharesChanged() => _ = InvokeAsync(() =>
+    {
+        if (!DeviceAccess.IsGuest) return;
+        LoadFields();
+        StateHasChanged();
+    });
 
     /// <summary>
     /// Sending a prompt should show the conversation, not the settings form.
@@ -354,7 +431,9 @@
 
     private void LoadFields()
     {
-        _projects = Workspace.Projects;
+        _projects = DeviceAccess.IsGuest
+            ? [.. Workspace.Projects.Where(project => Shares.IsShared(ShareKinds.WorkProject, project.Id))]
+            : Workspace.Projects;
         _projectPath = Workspace.Project.Root;
         _systemPrompt = Work.Settings.SystemPrompt ?? "";
         _memory = Work.Memory;
@@ -396,6 +475,10 @@
         if (_showSettings) LoadFields();
     }
 
+    private void ToggleShare() => _shareOpen = !_shareOpen;
+
+    private void CloseShare() => _shareOpen = false;
+
     private async Task SwitchProjectAsync(ChangeEventArgs args)
     {
         string path = args.Value?.ToString() ?? "";
@@ -416,7 +499,7 @@
         try
         {
             await ChatService.CloseAsync();
-            Workspace.SwitchProject(path);
+            Workspace.SwitchProject(path, persist: !DeviceAccess.IsGuest);
             await ChatService.UseProjectAsync();
             Work.Reload();
             LoadFields();
@@ -432,6 +515,7 @@
 
     private async Task NewChatAsync()
     {
+        if (!CanStartWorkChat) return;
         if (ChatService.IsStreaming || ChatService.IsLoading) return;
         ChatService.Stop();
         await ChatService.CloseAsync();
@@ -445,6 +529,40 @@
 
         try
         {
+            StudioProjectInfo? archived = Workspace.FindArchivedProject(name);
+            if (archived is not null)
+            {
+                string? choice = await JS.InvokeAsync<string?>(
+                    "prompt",
+                    $"An archived project named '{archived.Name}' exists.\n\n"
+                    + "Type 'recover' to restore it, 'fresh' to create a new project and "
+                    + "permanently delete the archive, or cancel.",
+                    "recover");
+                if (string.IsNullOrWhiteSpace(choice)) return;
+
+                if (choice.Equals("recover", StringComparison.OrdinalIgnoreCase))
+                {
+                    await ChatService.CloseAsync();
+                    var restored = Workspace.RestoreArchivedProject(archived.Path);
+                    Workspace.SwitchProject(restored.Root);
+                    await ChatService.UseProjectAsync();
+                    Work.Reload();
+                    LoadFields();
+                    _showSettings = true;
+                    _status = $"Recovered {restored.Document.Name}.";
+                    Nav.NavigateTo("/work");
+                    return;
+                }
+
+                if (!choice.Equals("fresh", StringComparison.OrdinalIgnoreCase))
+                {
+                    _status = "Project creation canceled.";
+                    return;
+                }
+
+                Workspace.DeleteArchivedProject(archived.Path);
+            }
+
             await ChatService.CloseAsync();
             var project = Workspace.CreateProject(name);
             Workspace.SwitchProject(project.Root);
@@ -466,6 +584,17 @@
         _toolPermissions = permissions;
         _ = AutoSaveAsync();
     }
+
+    private ToolPermissionValue ProjectToolsEffective(string tool, string? group) =>
+        Work.SystemToolPermission(tool, group);
+
+    private bool AnyCommandToolIsNever =>
+        new[]
+        {
+            "RunShell", "RunProcess",
+            "git_status", "git_diff", "git_log",
+            "dotnet_build", "dotnet_test", "rg_search",
+        }.Any(name => Work.ProjectToolPermission(name) == WorkToolPermission.Never);
 
     private IReadOnlyList<WorkSkill> FilteredSkills
     {

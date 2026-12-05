@@ -155,6 +155,74 @@ public sealed class WorkFileToolsTests
         Assert.Contains("src/a.txt:2", result);
         Assert.DoesNotContain("bin/b.txt", result);
     }
+
+    [Fact]
+    public async Task Search_SupportsRegexAndCaseSensitivity()
+    {
+        using var temp = new TempDirectory();
+        await File.WriteAllTextAsync(
+            temp.Combine("a.cs"),
+            "var name = \"Alpha\";\nvar other = \"beta\";\n");
+
+        var tools = new WorkFileTools(temp.Path, _ => Task.FromResult(true));
+        string insensitive = await tools.SearchFiles("alpha", regex: true);
+        string sensitive = await tools.SearchFiles("Alpha", regex: true, caseSensitive: true);
+        string lowerSensitive = await tools.SearchFiles("alpha", regex: true, caseSensitive: true);
+        string pattern = await tools.SearchFiles(@"name\s*=\s*""(?<value>\w+)""", regex: true);
+
+        Assert.Contains("a.cs:1", insensitive);
+        Assert.Contains("a.cs:1", sensitive);
+        Assert.DoesNotContain("a.cs", lowerSensitive);
+        Assert.Contains("a.cs:1", pattern);
+    }
+
+    [Fact]
+    public async Task Search_AppliesIncludeGlob()
+    {
+        using var temp = new TempDirectory();
+        await File.WriteAllTextAsync(temp.Combine("a.cs"), "needle");
+        await File.WriteAllTextAsync(temp.Combine("b.txt"), "needle");
+
+        var tools = new WorkFileTools(temp.Path, _ => Task.FromResult(true));
+        string result = await tools.SearchFiles("needle", include: "*.cs");
+
+        Assert.Contains("a.cs", result);
+        Assert.DoesNotContain("b.txt", result);
+    }
+
+    [Fact]
+    public async Task Search_RespectsGitIgnoreAndSkipsBinaries()
+    {
+        using var temp = new TempDirectory();
+        Directory.CreateDirectory(temp.Combine("generated"));
+        await File.WriteAllTextAsync(temp.Combine(".gitignore"), "generated/\n*.log\n");
+        await File.WriteAllTextAsync(temp.Combine("keep.txt"), "needle");
+        await File.WriteAllTextAsync(temp.Combine("generated", "out.txt"), "needle");
+        await File.WriteAllTextAsync(temp.Combine("trace.log"), "needle");
+        await File.WriteAllBytesAsync(
+            temp.Combine("blob.dat"),
+            [0x6E, 0x65, 0x65, 0x64, 0x6C, 0x65, 0x00, 0x01]);
+
+        var tools = new WorkFileTools(temp.Path, _ => Task.FromResult(true));
+        string result = await tools.SearchFiles("needle");
+
+        Assert.Contains("keep.txt:1", result);
+        Assert.DoesNotContain("generated/out.txt", result);
+        Assert.DoesNotContain("trace.log", result);
+        Assert.DoesNotContain("blob.dat", result);
+    }
+
+    [Fact]
+    public async Task Search_ReportsInvalidRegex()
+    {
+        using var temp = new TempDirectory();
+        await File.WriteAllTextAsync(temp.Combine("a.txt"), "needle");
+
+        var tools = new WorkFileTools(temp.Path, _ => Task.FromResult(true));
+        string result = await tools.SearchFiles("(", regex: true);
+
+        Assert.Contains("Invalid regular expression", result);
+    }
 }
 
 public sealed class SystemWorkSkillsStoreTests
@@ -297,6 +365,82 @@ public sealed class WorkSettingsStoreTests
 
         string json = File.ReadAllText(store.WorkFile);
         Assert.Contains("\"Always\"", json);
+    }
+
+    [Fact]
+    public void SaveAndLoad_RoundTripsAllowedCommands()
+    {
+        using var temp = new TempDirectory();
+        var store = new WorkSettingsStore(temp.Path);
+        var settings = new WorkSettings
+        {
+            AllowedCommands =
+            [
+                new AllowedCommand
+                {
+                    Name = "helper",
+                    Executable = "dotnet",
+                    ArgumentsPrefix = ["tool.dll", "--quiet"],
+                    Description = "Test alias.",
+                    UsesNetwork = true,
+                },
+            ],
+        };
+
+        store.Save(settings);
+        WorkSettings loaded = store.Load();
+
+        AllowedCommand command = Assert.Single(loaded.AllowedCommands);
+        Assert.Equal("helper", command.Name);
+        Assert.Equal("dotnet", command.Executable);
+        Assert.Equal(["tool.dll", "--quiet"], command.ArgumentsPrefix);
+        Assert.Equal("Test alias.", command.Description);
+        Assert.True(command.UsesNetwork);
+    }
+
+    [Fact]
+    public void Load_FillsAMissingCommandNameFromTheExecutable()
+    {
+        using var temp = new TempDirectory();
+        var store = new WorkSettingsStore(temp.Path);
+        store.Save(new WorkSettings
+        {
+            AllowedCommands =
+            [
+                new AllowedCommand
+                {
+                    Executable = Path.Combine("bin", "my-tool.exe"),
+                },
+            ],
+        });
+
+        AllowedCommand command = Assert.Single(store.Load().AllowedCommands);
+
+        Assert.Equal("my-tool", command.Name);
+    }
+
+    [Fact]
+    public void SaveAndLoad_RoundTripsCommandAccess()
+    {
+        using var temp = new TempDirectory();
+        var store = new WorkSettingsStore(temp.Path);
+        store.Save(new WorkSettings { CommandAccess = CommandAccessMode.Unrestricted });
+
+        WorkSettings loaded = store.Load();
+
+        Assert.Equal(CommandAccessMode.Unrestricted, loaded.CommandAccess);
+    }
+
+    [Fact]
+    public void Load_DefaultsCommandAccessToInherit()
+    {
+        using var temp = new TempDirectory();
+        var store = new WorkSettingsStore(temp.Path);
+        store.Save(new WorkSettings());
+
+        WorkSettings loaded = store.Load();
+
+        Assert.Null(loaded.CommandAccess);
     }
 
     [Fact]
@@ -488,6 +632,58 @@ public sealed class WorkProcessToolsTests
     }
 
     [Fact]
+    public async Task Run_ExpandsASecretAndRedactsItsValue()
+    {
+        using var temp = new TempDirectory();
+        var secrets = new TestSecretResolver(("TOKEN", "s3cret-value"));
+        var tools = new WorkProcessTools(
+            temp.Path, [temp.Path], _ => Task.FromResult(true), secrets);
+
+        string result = await tools.RunProcess("cmd", "/c echo %vault:TOKEN%");
+
+        Assert.Contains("***", result);
+        Assert.DoesNotContain("s3cret-value", result);
+    }
+
+    [Fact]
+    public async Task Run_PermissionDetailShowsTheReferenceNotTheValue()
+    {
+        using var temp = new TempDirectory();
+        var secrets = new TestSecretResolver(("TOKEN", "s3cret-value"));
+        string? detail = null;
+        var tools = new WorkProcessTools(
+            temp.Path,
+            [temp.Path],
+            access =>
+            {
+                detail = access.Detail;
+                return Task.FromResult(true);
+            },
+            secrets);
+
+        await tools.RunProcess("cmd", "/c echo %vault:TOKEN%");
+
+        Assert.NotNull(detail);
+        Assert.Contains("%vault:TOKEN%", detail);
+        Assert.Contains("uses secret: TOKEN", detail);
+        Assert.DoesNotContain("s3cret-value", detail);
+    }
+
+    [Fact]
+    public async Task Run_RefusesAMissingSecretWithoutStarting()
+    {
+        using var temp = new TempDirectory();
+        var tools = new WorkProcessTools(
+            temp.Path, [temp.Path], _ => Task.FromResult(true), new TestSecretResolver());
+
+        string result = await tools.RunProcess("cmd", "/c echo %vault:MISSING%");
+
+        Assert.Contains("MISSING", result);
+        Assert.Contains("not in the Vault", result);
+        Assert.DoesNotContain("Exit code", result);
+    }
+
+    [Fact]
     public async Task WorkingDirectoryOutsideTheRoot_IsRefused()
     {
         using var temp = new TempDirectory();
@@ -496,5 +692,51 @@ public sealed class WorkProcessToolsTests
         string result = await tools.RunProcess("cmd", "/c echo hi", "../");
 
         Assert.Contains("outside the allowed project locations", result);
+    }
+
+    [Fact]
+    public async Task RestrictedEmptyPolicy_RefusesEveryProgram()
+    {
+        using var temp = new TempDirectory();
+        var policy = new CommandPolicy([], temp.Path);
+        var tools = new WorkProcessTools(
+            temp.Path, [temp.Path], _ => Task.FromResult(true), policy: policy);
+
+        string result = await tools.RunProcess("cmd", "/c echo hello");
+
+        Assert.Contains("No commands are allowed", result);
+        Assert.DoesNotContain("hello", result);
+    }
+
+    [Fact]
+    public async Task RestrictedPolicy_RefusesAnUnlistedProgram()
+    {
+        using var temp = new TempDirectory();
+        var policy = new CommandPolicy(
+            [new AllowedCommand { Name = "dotnet", Executable = "dotnet" }],
+            temp.Path);
+        var tools = new WorkProcessTools(
+            temp.Path, [temp.Path], _ => Task.FromResult(true), policy: policy);
+
+        string result = await tools.RunProcess("cmd", "/c echo hello");
+
+        Assert.Contains("not in the allowed list", result);
+    }
+
+    [Fact]
+    public async Task WorkingDirectory_DefaultsToTheSessionDirectory()
+    {
+        using var temp = new TempDirectory();
+        string sub = temp.Combine("sub");
+        Directory.CreateDirectory(sub);
+        var tools = new WorkProcessTools(
+            temp.Path,
+            [temp.Path],
+            _ => Task.FromResult(true),
+            currentDirectory: () => sub);
+
+        string result = await tools.RunProcess("cmd", "/c cd");
+
+        Assert.Contains(sub, result);
     }
 }

@@ -9,6 +9,8 @@
 </head>
 <body>
 <div class="top-links">
+    <a class="account" href="https://app.integral2u.com/account">Sign in</a>
+    <a class="account" href="https://app.integral2u.com/register">Sign up</a>
     <a href="https://github.com/Integral2u/SharpMind" target="_blank" rel="noopener">Powered by SharpMind</a>
     <a class="sponsor" href="https://github.com/sponsors/Integral2u" target="_blank" rel="noopener">&#9829; Sponsor</a>
 </div>
@@ -20,11 +22,13 @@
     <nav class="nav">
         <a href="../index.html"><span class="nav-index">01</span> Home</a>
         <a class="active" href="index.html"><span class="nav-index">02</span> Wiki</a>
+        <a href="pricing.html">Pricing</a>
         <span class="nav-group">Set up</span>
         <a href="providers.html">Providers</a>
         <a href="local-docker.html">Local Docker</a>
         <a href="runpod.html">Runpod</a>
         <a href="vultr.html">Vultr + SSH</a>
+        <a href="akamai.html">Akamai Cloud</a>
         <span class="nav-group">Use</span>
         <a href="training.html">Training</a>
         <a href="inference.html">Models &amp; chat</a>
@@ -38,7 +42,7 @@
         <a href="privacy.html">Privacy</a>
     </nav>
     <div class="sidebar-foot">
-        <span class="pill"><span class="dot"></span> 1.1.2</span>
+        <span class="pill"><span class="dot"></span> 1.1.3</span>
         <span>Local-first.<br />GPU when you need it.</span>
         <a class="github-link" href="https://github.com/Integral2u/SharpMindStudio">github.com/Integral2u/SharpMindStudio</a>
     </div>
@@ -204,21 +208,31 @@
                 is a report the parent turns into the final answer.
             </p>
             <ul>
-                <li><strong>Inherit current model</strong> agents run on the same weights. Studio runs the agent in its own session so the agent's own tools and permissions still apply.</li>
-                <li><strong>Named model</strong> agents load that model through the model host for one self-contained task. The host caches it and evicts idle entries after the agent's TTL, or when another load needs the space.</li>
+                <li><strong>Model chain</strong> targets are tried in order: inherit the parent model, a local catalog model, a remote provider/model, or a Compute host/model. A missing local file falls through to the next target, so an agent with a missing GGUF still runs on Inherit. A new agent starts with one Inherit target.</li>
+                <li><strong>Availability</strong> chooses whether an agent is offered in Chat, Work, or both. Agents that are not available in the current mode are left out of the delegate list.</li>
+                <li><strong>Tool permissions</strong> use the same Inherit, Off, Never, Ask and Always controls as Settings → Family and Settings → Model. Unset tools inherit from the session, model, family, project and system layers; Off hides a tool entirely.</li>
                 <li><strong>Rules</strong> are the agent's system prompt. <strong>Purpose</strong> is the one-line description the parent sees.</li>
-                <li><strong>Allowed tools</strong> can inherit the enabled project tools or be narrowed to a checked set. The toolbox toggles which tools the project offers.</li>
+                <li><strong>Allowed tools</strong> are replaced by the four-state tool permission editor. Legacy allowed-tool lists still work but the editor offers a <em>Clear legacy list</em> button so the old filter does not disagree with the new controls.</li>
+                <li><strong>Project tools</strong> uses the same editor as Settings → System and Settings → Project. Choose Inherit to follow the System default, Off to hide a tool, Never to refuse it, Ask to prompt, and Always to permit. Changes save to the project immediately.</li>
                 <li><strong>File and web access</strong> is Ask, Allow or Deny per category. A new agent starts at Ask for read, write, delete and web, and an agent's answer never changes the project policy.</li>
                 <li><strong>spawn_agent</strong> lets the model create a temporary specialist from task-supplied name, rules, model and tools. The temporary agent uses the same Ask defaults.</li>
                 <li><strong>Max delegation depth</strong> bounds nested agent calls; a delegated agent can call the other enabled specialists until that depth is reached.</li>
+                <li><strong>Max tool calls</strong> bounds one agent turn. <strong>0</strong> is unrestricted; the default is 10. A session can set <span class="mono">max_tool_calls</span> when it spawns a temporary specialist.</li>
             </ul>
 
             <h2 id="audio-vision">Audio and vision</h2>
             <p>
-                An LFM3-Audio model treats a text prompt as a text-to-speech request: the words
-                are synthesized into the assistant's 24 kHz WAV artifact automatically. There is
-                no Speak button and no separate text reply. The audio card shows its duration and
-                the WAV is saved with the chat.
+                A native speech model (LFM3-Audio or ZONOS3) treats a text prompt as a
+                text-to-speech request: the words are synthesized into the assistant's WAV
+                artifact automatically, in Chat and in Work. There is no Speak button and no
+                separate text reply. The audio card shows its duration and the WAV is saved with
+                the chat.
+            </p>
+            <p>
+                A voice selector appears beside the model picker for a local speech model. The
+                Session options panel also has the voice, language, frame cap, temperature, top-k
+                and seed. ZONOS3 uses the float-resident backbone path validated by the engine's
+                TTS probe; the projector must still carry the selected voice.
             </p>
             <p>
                 An attached audio file is transcribed. On an audio model the transcript becomes

@@ -48,6 +48,10 @@ public sealed class StudioSafetyService : IDisposable
     private readonly Lock _gate = new();
     private readonly HashSet<string> _denied = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _allowed = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _deniedProcesses = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _allowedProcesses = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _allowedTools = new(StringComparer.OrdinalIgnoreCase);
+    private string? _activeTool;
     private readonly ProcessStartProbe _probe = new();
     private SafetyReviewRequest? _pending;
     private ProcessStartAlert? _pendingProcess;
@@ -68,15 +72,26 @@ public sealed class StudioSafetyService : IDisposable
     }
 
     /// <summary>Watches for processes started under Studio while tools run.</summary>
-    public void BeginToolWatch() => _probe.Start();
+    public void BeginToolWatch()
+    {
+        lock (_gate) _activeTool = null;
+        _probe.Start();
+    }
 
     public void EndToolWatch()
     {
         _probe.Stop();
         _probe.SetPlugin(null);
+        lock (_gate) _activeTool = null;
     }
 
     public void SetActivePlugin(string? plugin) => _probe.SetPlugin(plugin);
+
+    /// <summary>The tool whose permission check just ran; used to group process warnings.</summary>
+    public void SetActiveTool(string? tool)
+    {
+        lock (_gate) _activeTool = string.IsNullOrWhiteSpace(tool) ? null : tool;
+    }
 
     public bool KillPendingProcess(out string? error)
     {
@@ -102,10 +117,105 @@ public sealed class StudioSafetyService : IDisposable
         Changed?.Invoke();
     }
 
+    /// <summary>Kill the process and suppress further warnings for that name this session.</summary>
+    public (bool Ok, string? Error) DisablePendingProcess()
+    {
+        ProcessStartAlert? alert;
+        lock (_gate)
+        {
+            alert = _pendingProcess;
+            _pendingProcess = null;
+            if (alert is not null) _deniedProcesses.Add(alert.Name);
+        }
+
+        bool ok = true;
+        string? error = null;
+        if (alert is not null)
+            ok = ProcessStartProbe.TryKill(alert.ProcessId, out error);
+        Changed?.Invoke();
+        return (ok, error);
+    }
+
+    /// <summary>Stop suppressing this process/tool and ask again next time.</summary>
+    public void AskAboutProcessAgain(ProcessStartAlert alert)
+    {
+        lock (_gate)
+        {
+            _allowedProcesses.Remove(alert.Name);
+            _deniedProcesses.Remove(alert.Name);
+            if (!string.IsNullOrWhiteSpace(alert.Tool)) _allowedTools.Remove(alert.Tool);
+        }
+        DismissPendingProcess();
+    }
+
+    /// <summary>
+    /// Allow the tool that started this process for the rest of the app session.
+    /// Falls back to the process name when the originating tool is unknown.
+    /// </summary>
+    public void AllowProcessForSession(ProcessStartAlert alert)
+    {
+        lock (_gate)
+        {
+            if (!string.IsNullOrWhiteSpace(alert.Tool))
+            {
+                _allowedTools.Add(alert.Tool);
+            }
+            else if (!string.IsNullOrWhiteSpace(alert.Name))
+            {
+                _allowedProcesses.Add(alert.Name);
+                _deniedProcesses.Remove(alert.Name);
+            }
+
+            if (_pendingProcess is { } pending && pending.ProcessId == alert.ProcessId)
+                _pendingProcess = null;
+        }
+        Changed?.Invoke();
+    }
+
     private void OnProcessStarted(ProcessStartAlert alert)
     {
+        string? tool;
+        lock (_gate)
+        {
+            if (_allowedProcesses.Contains(alert.Name) ||
+                _deniedProcesses.Contains(alert.Name))
+            {
+                return;
+            }
+
+            tool = _activeTool;
+            if (!string.IsNullOrWhiteSpace(tool) && _allowedTools.Contains(tool))
+                return;
+        }
+
+        if (!ProcessStartProbe.IsAlive(alert.ProcessId)) return;
+        alert = alert with { Tool = tool };
+
         lock (_gate) _pendingProcess = alert;
         Changed?.Invoke();
+        _ = DismissWhenExitedAsync(alert);
+    }
+
+    private async Task DismissWhenExitedAsync(ProcessStartAlert alert)
+    {
+        while (true)
+        {
+            await Task.Delay(500).ConfigureAwait(false);
+
+            lock (_gate)
+            {
+                if (!ReferenceEquals(_pendingProcess, alert)) return;
+            }
+
+            if (ProcessStartProbe.IsAlive(alert.ProcessId)) continue;
+
+            lock (_gate)
+            {
+                if (ReferenceEquals(_pendingProcess, alert)) _pendingProcess = null;
+            }
+            Changed?.Invoke();
+            return;
+        }
     }
 
     public void Dispose() => _probe.Dispose();
@@ -243,6 +353,9 @@ public sealed class StudioSafetyService : IDisposable
         {
             _denied.Clear();
             _allowed.Clear();
+            _deniedProcesses.Clear();
+            _allowedProcesses.Clear();
+            _allowedTools.Clear();
         }
         Changed?.Invoke();
     }

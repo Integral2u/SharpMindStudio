@@ -22,6 +22,25 @@ public sealed record InferenceSettingsDocument
 
     /// <summary>Per-model tool overrides, keyed by normalized model path.</summary>
     public Dictionary<string, ToolPermissionSet> ModelTools { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Studio-level command access and allowlist.</summary>
+    public CommandAccessLayer SystemCommands { get; set; } =
+        new() { Mode = CommandAccessMode.Restricted };
+
+    /// <summary>Per-family command additions, keyed by lower-case family id.</summary>
+    public Dictionary<string, CommandAccessLayer> FamilyCommands { get; set; } =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Per-model command additions, keyed by normalized model path.</summary>
+    public Dictionary<string, CommandAccessLayer> ModelCommands { get; set; } =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// One-time upgrade of the old "Speculative + Int8" system defaults, which
+    /// were slower than Standard + float KV on CPU. Recorded so a later explicit
+    /// choice of that combination is not overwritten again.
+    /// </summary>
+    public bool InferenceOptimizationMigrated { get; set; }
 }
 
 public sealed class InferenceSettingsStore
@@ -34,6 +53,59 @@ public sealed class InferenceSettingsStore
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         Path = System.IO.Path.GetFullPath(path);
         _document = Load();
+        if (MigrateLegacyThroughputDefaults())
+            SaveLocked();
+        if (MigrateKernelRepackDefaults())
+            SaveLocked();
+    }
+
+    private bool MigrateKernelRepackDefaults()
+    {
+        InferenceOverrides system = _document.System;
+        bool changed = false;
+
+        if (system.PrebuildWideRepacks is null)
+        {
+            system = system with { PrebuildWideRepacks = true };
+            changed = true;
+        }
+        if (system.EvictRawAfterRepack is null)
+        {
+            system = system with { EvictRawAfterRepack = false };
+            changed = true;
+        }
+        if (system.UseByteQ4K is null)
+        {
+            system = system with { UseByteQ4K = false };
+            changed = true;
+        }
+        if (system.MaxRepackBytes is null)
+        {
+            system = system with { MaxRepackBytes = 4L << 30 };
+            changed = true;
+        }
+
+        if (changed) _document.System = system;
+        return changed;
+    }
+
+    private bool MigrateLegacyThroughputDefaults()
+    {
+        if (_document.InferenceOptimizationMigrated)
+            return false;
+
+        if (_document.System is
+            { Generator: "SpeculativeGeneratorBuilder", Cache: "Int8KVCacherBuilder" })
+        {
+            _document.System = _document.System with
+            {
+                Generator = "StandardGeneratorBuilder",
+                Cache = "KVCacherBuilder",
+            };
+        }
+
+        _document.InferenceOptimizationMigrated = true;
+        return true;
     }
 
     public string Path { get; }
@@ -65,7 +137,29 @@ public sealed class InferenceSettingsStore
     /// <summary>Tool permissions shared by every model.</summary>
     public ToolPermissionSet SystemToolPermissions
     {
-        get { lock (_gate) return _document.SystemTools ?? new ToolPermissionSet(); }
+        get
+        {
+            lock (_gate)
+            {
+                ToolPermissionSet set = _document.SystemTools ?? new ToolPermissionSet();
+
+                // The SSH tools are opt-in. Seed the group as Off until the user
+                // chooses Ask or Always in Settings > System > Tools. An explicit
+                // tool or group value is left untouched.
+                bool mentioned = set.TryGroup(SshAgentTools.Group, out _)
+                    || set.TryTool("ssh_run", out _)
+                    || set.TryTool("ssh_probe", out _)
+                    || set.TryTool("ssh_profiles", out _);
+                if (mentioned) return set;
+
+                var groups = new Dictionary<string, WorkToolPermission>(
+                    set.Groups, StringComparer.OrdinalIgnoreCase)
+                {
+                    [SshAgentTools.Group] = WorkToolPermission.Off,
+                };
+                return set with { Groups = groups };
+            }
+        }
     }
 
     public ToolPermissionSet? FamilyToolPermissions(string familyId)
@@ -126,6 +220,73 @@ public sealed class InferenceSettingsStore
         lock (_gate)
         {
             _document.FamilyTools.Remove(familyId.Trim().ToLowerInvariant());
+            SaveLocked();
+        }
+    }
+
+    /// <summary>Command access shared by every model.</summary>
+    public CommandAccessLayer SystemCommands
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return (_document.SystemCommands ?? new CommandAccessLayer
+                {
+                    Mode = CommandAccessMode.Restricted,
+                }).Normalize();
+            }
+        }
+    }
+
+    public CommandAccessLayer? FamilyCommands(string familyId)
+    {
+        if (string.IsNullOrWhiteSpace(familyId)) return null;
+        lock (_gate)
+            return _document.FamilyCommands.GetValueOrDefault(
+                familyId.Trim().ToLowerInvariant())?.Normalize();
+    }
+
+    public CommandAccessLayer? ModelCommands(string modelPath)
+    {
+        if (string.IsNullOrWhiteSpace(modelPath)) return null;
+        string key = NormalizeModel(modelPath);
+        lock (_gate)
+            return _document.ModelCommands.GetValueOrDefault(key)?.Normalize();
+    }
+
+    public void SetSystemCommands(CommandAccessLayer layer)
+    {
+        ArgumentNullException.ThrowIfNull(layer);
+        lock (_gate)
+        {
+            _document.SystemCommands = layer.Normalize();
+            SaveLocked();
+        }
+    }
+
+    public void SetFamilyCommands(string familyId, CommandAccessLayer layer)
+    {
+        ArgumentNullException.ThrowIfNull(layer);
+        if (string.IsNullOrWhiteSpace(familyId)) return;
+        string key = familyId.Trim().ToLowerInvariant();
+        lock (_gate)
+        {
+            if (layer.IsEmpty) _document.FamilyCommands.Remove(key);
+            else _document.FamilyCommands[key] = layer.Normalize();
+            SaveLocked();
+        }
+    }
+
+    public void SetModelCommands(string modelPath, CommandAccessLayer layer)
+    {
+        ArgumentNullException.ThrowIfNull(layer);
+        if (string.IsNullOrWhiteSpace(modelPath)) return;
+        string key = NormalizeModel(modelPath);
+        lock (_gate)
+        {
+            if (layer.IsEmpty) _document.ModelCommands.Remove(key);
+            else _document.ModelCommands[key] = layer.Normalize();
             SaveLocked();
         }
     }
@@ -262,6 +423,18 @@ public sealed class InferenceSettingsStore
                 ? new Dictionary<string, ToolPermissionSet>(StringComparer.OrdinalIgnoreCase)
                 : new Dictionary<string, ToolPermissionSet>(
                     document.ModelTools, StringComparer.OrdinalIgnoreCase);
+            document.SystemCommands ??= new CommandAccessLayer
+            {
+                Mode = CommandAccessMode.Restricted,
+            };
+            document.FamilyCommands = document.FamilyCommands is null
+                ? new Dictionary<string, CommandAccessLayer>(StringComparer.OrdinalIgnoreCase)
+                : new Dictionary<string, CommandAccessLayer>(
+                    document.FamilyCommands, StringComparer.OrdinalIgnoreCase);
+            document.ModelCommands = document.ModelCommands is null
+                ? new Dictionary<string, CommandAccessLayer>(StringComparer.OrdinalIgnoreCase)
+                : new Dictionary<string, CommandAccessLayer>(
+                    document.ModelCommands, StringComparer.OrdinalIgnoreCase);
             return document;
         }
         catch
