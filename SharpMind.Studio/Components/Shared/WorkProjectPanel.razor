@@ -54,7 +54,7 @@
                 {
                     <button type="button" class="button" @onclick="CreateProjectAsync">New project</button>
                 }
-                @if (!DeviceAccess.IsGuest || DeviceAccess.AllowWorkCreate)
+                @if (CanStartWorkChat)
                 {
                     <button type="button" class="button" @onclick="NewChatAsync"
                             disabled="@(ChatService.IsStreaming || ChatService.IsLoading)">
@@ -346,6 +346,13 @@
     }
 
     private IReadOnlyList<StudioProjectInfo> _projects = [];
+    private bool IsCurrentProjectShared =>
+        !DeviceAccess.IsGuest ||
+        Shares.IsShared(ShareKinds.WorkProject, Workspace.ProjectId);
+
+    private bool CanStartWorkChat =>
+        !DeviceAccess.IsGuest || (DeviceAccess.AllowWorkCreate && IsCurrentProjectShared);
+
     private string _projectPath = "";
     private bool _showSettings;
     private bool _shareOpen;
@@ -508,6 +515,7 @@
 
     private async Task NewChatAsync()
     {
+        if (!CanStartWorkChat) return;
         if (ChatService.IsStreaming || ChatService.IsLoading) return;
         ChatService.Stop();
         await ChatService.CloseAsync();

@@ -804,6 +804,14 @@ public sealed class StudioChatService : IAsyncDisposable
 
     public async Task NewChatAsync(ModelDescriptor model, string? systemPrompt, InferenceOverrides? overrides = null, string mode = "chat", string? tunePreset = null, string? tuneTarget = null)
     {
+        if (!CanGuestCreate(mode, out string createError))
+        {
+            _error = createError;
+            _status = "Choose a conversation from the sidebar.";
+            Notify();
+            return;
+        }
+
         await _gate.WaitAsync().ConfigureAwait(false);
         try
         {
@@ -842,6 +850,14 @@ public sealed class StudioChatService : IAsyncDisposable
         string? providerId = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(modelId);
+
+        if (!CanGuestCreate(mode, out string createError))
+        {
+            _error = createError;
+            _status = "Choose a conversation from the sidebar.";
+            Notify();
+            return;
+        }
 
         await _gate.WaitAsync().ConfigureAwait(false);
         try
@@ -1126,6 +1142,14 @@ public sealed class StudioChatService : IAsyncDisposable
                 "The Compute host has no model yet. Add one in Settings → Providers.");
         }
 
+        if (!CanGuestCreate(mode, out string createError))
+        {
+            _error = createError;
+            _status = "Choose a conversation from the sidebar.";
+            Notify();
+            return;
+        }
+
         await _gate.WaitAsync().ConfigureAwait(false);
         try
         {
@@ -1243,6 +1267,26 @@ public sealed class StudioChatService : IAsyncDisposable
             grants.Any(entry =>
                 string.Equals(entry.ResourceKind, ShareKinds.WorkProject, StringComparison.OrdinalIgnoreCase) &&
                 string.Equals(entry.ResourceId, _workspace.ProjectId, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// A guest may start a new Work chat only in a project the owner shared with them,
+    /// and only when the owner allowed Work-create. Chat conversations are owner-only.
+    /// </summary>
+    private bool CanGuestCreate(string mode, out string error)
+    {
+        IReadOnlyList<ShareEntry> grants = _device.IsGuest
+            ? _shares.ForGuest(_device.GuestAccountId)
+            : [];
+
+        return GuestConversationPolicy.CanStart(
+            _device.IsGuest,
+            mode,
+            _device.AllowWorkCreate,
+            _device.GuestAccountId,
+            _workspace.ProjectId,
+            grants,
+            out error);
     }
 
     private bool IsGuestCreator(string id)

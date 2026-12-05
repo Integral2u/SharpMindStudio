@@ -173,7 +173,7 @@
                                         <span class="nav-chat-caret">@(IsGroupOpen(group) ? "−" : "+")</span>
                                         <span class="nav-chat-group-name">@group.Name</span>
                                         <span class="nav-chat-count">@group.Sessions.Count</span>
-                                        @if (DeviceAccess.IsGuest || Shares.Count(ShareKinds.WorkProject, group.ProjectId) > 0)
+                                        @if (Shares.Count(ShareKinds.WorkProject, group.ProjectId) > 0)
                                         {
                                             <span class="nav-shared" title="Shared Work project">shared</span>
                                         }

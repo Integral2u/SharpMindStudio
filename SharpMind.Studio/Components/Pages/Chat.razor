@@ -84,7 +84,18 @@
                 @if (!CanStartConversation)
                 {
                     <div class="empty">
-                        @if (_workMode)
+                        @if (_workMode && !HasAnySharedWorkProject)
+                        {
+                            <text>The owner has not shared a Work project with you.</text>
+                        }
+                        else if (_workMode && !IsCurrentWorkProjectShared)
+                        {
+                            <text>
+                                This Work project is not shared with you. Choose a shared project
+                                from the selector.
+                            </text>
+                        }
+                        else if (_workMode)
                         {
                             <text>
                                 This Work project is shared with you. Choose a conversation from the sidebar.
@@ -99,7 +110,7 @@
                 }
                 else
                 {
-                @if (!DeviceAccess.IsGuest || (_workMode && DeviceAccess.AllowWorkCreate))
+                @if (CanStartConversation)
                 {
                 <div class="composer-shell">
                     @if (_pendingArtifacts.Count > 0)
@@ -1432,12 +1443,23 @@ else
     private bool _showOptions;
     private bool _shareOpen;
 
+    /// <summary>True when the current Work project is actually shared with this guest.</summary>
+    private bool IsCurrentWorkProjectShared =>
+        !DeviceAccess.IsGuest ||
+        Shares.IsShared(ShareKinds.WorkProject, Workspace.ProjectId);
+
+    /// <summary>True when any Work project is shared with this guest.</summary>
+    private bool HasAnySharedWorkProject =>
+        !DeviceAccess.IsGuest ||
+        Workspace.Projects.Any(project => Shares.IsShared(ShareKinds.WorkProject, project.Id));
+
     /// <summary>
-    /// A guest can only start a chat when the owner granted Work-create; otherwise the
-    /// landing page is a read-only hint to pick a shared conversation.
+    /// A guest can only start a Work chat in a shared project, and only when the owner
+    /// granted Work-create; otherwise the landing page is a read-only hint.
     /// </summary>
     private bool CanStartConversation =>
-        !DeviceAccess.IsGuest || (_workMode && DeviceAccess.AllowWorkCreate);
+        !DeviceAccess.IsGuest ||
+        (_workMode && DeviceAccess.AllowWorkCreate && IsCurrentWorkProjectShared);
 
     /// <summary>A guest may rename or delete only the chats they started.</summary>
     private bool CanManageCurrentChat =>
@@ -1707,7 +1729,7 @@ else
 
     private async Task StartNewChatAsync()
     {
-        if (DeviceAccess.IsGuest && !(_workMode && DeviceAccess.AllowWorkCreate))
+        if (!CanStartConversation)
             return;
 
         if (_remoteChat)
