@@ -1,6 +1,7 @@
 using SharpMind.Studio.Contracts.Auth;
 using SharpMind.Studio.Contracts.Billing;
 using SharpMind.Studio.Contracts.Contexts;
+using SharpMind.Studio.Contracts.Guests;
 using SharpMind.Studio.Contracts.Instances;
 using SharpMind.Studio.Contracts.Invitations;
 
@@ -135,6 +136,19 @@ public sealed class RegistrySession
         string role,
         CancellationToken cancellationToken = default) =>
         _client.UpdateGuestRoleAsync(guestId, role, cancellationToken);
+
+    /// <summary>Read a guest's invitation opt-out preference.</summary>
+    public Task<InvitationPreference?> GetGuestInvitationPreferenceAsync(
+        string guestId,
+        CancellationToken cancellationToken = default) =>
+        _client.GetGuestInvitationPreferenceAsync(guestId, cancellationToken);
+
+    /// <summary>Set a guest's invitation opt-out preference.</summary>
+    public Task<bool> SetGuestInvitationPreferenceAsync(
+        string guestId,
+        bool optOut,
+        CancellationToken cancellationToken = default) =>
+        _client.SetGuestInvitationPreferenceAsync(guestId, optOut, cancellationToken);
 
     private async Task LoadDetailsAsync(CancellationToken cancellationToken)
     {

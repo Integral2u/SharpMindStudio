@@ -2,7 +2,9 @@
 @using SharpMind.Studio.Services
 @inject StudioDeviceAccess DeviceAccess
 @inject RegistryOptions Options
+@inject GuestSettingsService Settings
 @inject NavigationManager Navigation
+@inject IJSRuntime JS
 
 <span class="presence-chip guest-chip"
       tabindex="-1"
@@ -27,10 +29,21 @@
             <button type="button" class="presence-menu-item" @onmousedown="OpenAccount">
                 Account settings
             </button>
-            <button type="button" class="presence-menu-item" @onmousedown="OpenGuestSettings">
-                Invitation settings &amp; leave
+            <button type="button" class="presence-menu-item"
+                    disabled="@(!Settings.Available || _busy)"
+                    @onmousedown="ToggleOptOutAsync">
+                Invitations: @(_optOut ? "blocked" : "allowed")
+            </button>
+            <button type="button" class="presence-menu-item"
+                    disabled="@(!Settings.Available || _busy)"
+                    @onmousedown="LeaveAsync">
+                Leave studio
             </button>
             <button type="button" class="presence-menu-item" @onmousedown="SignOut">Sign out</button>
+            @if (_status is { Length: > 0 })
+            {
+                <span class="small faint" style="padding:.25rem .55rem;">@_status</span>
+            }
         </span>
     }
 </span>
@@ -38,6 +51,10 @@
 @code {
     private ElementReference _chip;
     private bool _menuOpen;
+    private bool _optOut;
+    private bool _preferenceLoaded;
+    private bool _busy;
+    private string? _status;
 
     private string GuestHandle => DeviceAccess.GuestHandle.Length > 0 ? DeviceAccess.GuestHandle : "guest";
     private string GuestOwner => DeviceAccess.GuestOwner.Length > 0 ? DeviceAccess.GuestOwner : "the owner";
@@ -45,12 +62,84 @@
     private void OpenMenu()
     {
         _menuOpen = true;
+        _ = LoadPreferenceAsync();
 
         _ = InvokeAsync(async () =>
         {
             await Task.Yield();
             try { await _chip.FocusAsync(); } catch { }
         });
+    }
+
+    private async Task LoadPreferenceAsync()
+    {
+        if (_preferenceLoaded || !Settings.Available) return;
+
+        try
+        {
+            var preference = await Settings.GetInvitationPreferenceAsync();
+            _optOut = preference?.OptOut == true;
+        }
+        catch
+        {
+            // The menu still works for sign-out if the registry is unavailable.
+        }
+
+        _preferenceLoaded = true;
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task ToggleOptOutAsync()
+    {
+        if (!Settings.Available || _busy) return;
+
+        _busy = true;
+        _status = null;
+        try
+        {
+            bool next = !_optOut;
+            if (await Settings.SetInvitationPreferenceAsync(next))
+            {
+                _optOut = next;
+                _status = next ? "Invitations blocked." : "Invitations allowed.";
+            }
+            else
+            {
+                _status = "Could not save that preference.";
+            }
+        }
+        finally
+        {
+            _busy = false;
+            _menuOpen = true;
+            StateHasChanged();
+        }
+    }
+
+    private async Task LeaveAsync()
+    {
+        if (!Settings.Available || _busy) return;
+
+        bool confirmed = await JS.InvokeAsync<bool>(
+            "confirm",
+            "Leave this studio? You will lose visibility of chats shared with you. "
+            + "Use Sign out if you only want to stop using this device.");
+        if (!confirmed) return;
+
+        _busy = true;
+        try
+        {
+            if (await Settings.LeaveAsync())
+                Navigation.NavigateTo("/leave", forceLoad: true);
+            else
+                _status = "Could not leave. Try again from the web account page.";
+        }
+        finally
+        {
+            _busy = false;
+            _menuOpen = true;
+            StateHasChanged();
+        }
     }
 
     private void OnFocusOut(FocusEventArgs args) => _menuOpen = false;
@@ -60,14 +149,6 @@
         _menuOpen = false;
         Navigation.NavigateTo(
             $"{Options.BaseUrl.TrimEnd('/')}/account?web=1",
-            forceLoad: true);
-    }
-
-    private void OpenGuestSettings()
-    {
-        _menuOpen = false;
-        Navigation.NavigateTo(
-            $"{Options.BaseUrl.TrimEnd('/')}/account?web=1#guest",
             forceLoad: true);
     }
 

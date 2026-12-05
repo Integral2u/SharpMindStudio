@@ -173,6 +173,29 @@ public sealed class RegistryClient
         return response.IsSuccessStatusCode;
     }
 
+    /// <summary>Read a guest's invitation opt-out preference.</summary>
+    public Task<InvitationPreference?> GetGuestInvitationPreferenceAsync(
+        string guestId,
+        CancellationToken cancellationToken = default) =>
+        GetAsync<InvitationPreference>(
+            "v1/owner/guests/" + Uri.EscapeDataString(guestId) + "/invitation-opt-out",
+            cancellationToken);
+
+    /// <summary>Set a guest's invitation opt-out preference.</summary>
+    public async Task<bool> SetGuestInvitationPreferenceAsync(
+        string guestId,
+        bool optOut,
+        CancellationToken cancellationToken = default)
+    {
+        using HttpResponseMessage response = await SendAsync(
+            HttpMethod.Post,
+            "v1/owner/guests/" + Uri.EscapeDataString(guestId) + "/invitation-opt-out",
+            new InvitationPreference(optOut),
+            cancellationToken).ConfigureAwait(false);
+
+        return response.IsSuccessStatusCode;
+    }
+
     /// <summary>Feature map, hidden entries already omitted by the server.</summary>
     public async Task<Dictionary<string, Contracts.Features.FeatureState>> GetFeaturesAsync(
         CancellationToken cancellationToken = default)

@@ -172,6 +172,7 @@ builder.Services.AddSingleton<StudioLatentService>();
 #endif
 builder.Services.AddScoped<StudioDeviceAccess>();
 builder.Services.AddScoped<ShareService>();
+builder.Services.AddScoped<GuestSettingsService>();
 builder.Services.AddScoped<PathPickerService>();
 builder.Services.AddScoped<StudioWorkService>();
 builder.Services.AddScoped<StudioA2uiService>();
