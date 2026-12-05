@@ -1,0 +1,31 @@
+<Project>
+  <!-- The Visual Studio installer project packages the Release output folder
+       directly, not ResolvedFileToPublish. Strip symbols and non-Windows native
+       assets from that folder so the MSI does not carry hundreds of megabytes
+       of SkiaSharp PDBs or macOS/Linux binaries. -->
+  <Target Name="TrimReleaseOutput"
+          AfterTargets="Build"
+          Condition="'$(Configuration)' == 'Release' And '$(OutDir)' != ''">
+    <ItemGroup>
+      <ReleasePdbFiles Include="$(OutDir)**\*.pdb" />
+      <ReleaseBadRuntimeDirs Include="$(OutDir)runtimes\osx;$(OutDir)runtimes\unix;$(OutDir)runtimes\win-x86;$(OutDir)runtimes\win-arm64;$(OutDir)runtimes\linux" />
+    </ItemGroup>
+    <Delete Files="@(ReleasePdbFiles)" />
+    <RemoveDir Directories="@(ReleaseBadRuntimeDirs)" />
+  </Target>
+
+  <!-- Release packages ship Windows x64 only. Keep the Windows and win-x64
+       runtime assets, drop macOS/Linux and other Windows architectures, and
+       never ship PDBs. This applies to the portable publish and to the
+       installer project's PublishItems. -->
+  <Target Name="TrimReleasePublishFiles"
+          AfterTargets="ComputeFilesToPublish;ComputeResolvedFilesToPublishList"
+          Condition="'$(Configuration)' == 'Release'">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)"
+          Condition="$([System.String]::Copy('%(ResolvedFileToPublish.RelativePath)').EndsWith('.pdb'))" />
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)"
+          Condition="$([System.String]::Copy('%(ResolvedFileToPublish.RelativePath)').StartsWith('runtimes\osx\')) Or $([System.String]::Copy('%(ResolvedFileToPublish.RelativePath)').StartsWith('runtimes\linux')) Or $([System.String]::Copy('%(ResolvedFileToPublish.RelativePath)').StartsWith('runtimes\unix\')) Or $([System.String]::Copy('%(ResolvedFileToPublish.RelativePath)').StartsWith('runtimes\win-x86\')) Or $([System.String]::Copy('%(ResolvedFileToPublish.RelativePath)').StartsWith('runtimes\win-arm64\')) Or $([System.String]::Copy('%(ResolvedFileToPublish.RelativePath)').StartsWith('runtimes/osx/')) Or $([System.String]::Copy('%(ResolvedFileToPublish.RelativePath)').StartsWith('runtimes/linux')) Or $([System.String]::Copy('%(ResolvedFileToPublish.RelativePath)').StartsWith('runtimes/unix/')) Or $([System.String]::Copy('%(ResolvedFileToPublish.RelativePath)').StartsWith('runtimes/win-x86/')) Or $([System.String]::Copy('%(ResolvedFileToPublish.RelativePath)').StartsWith('runtimes/win-arm64/'))" />
+    </ItemGroup>
+  </Target>
+</Project>
