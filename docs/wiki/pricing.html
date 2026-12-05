@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Pricing — SharpMind Studio Wiki</title>
+    <meta name="description" content="SharpMind Studio pricing: local use is free, a free account includes remote login to one enrolled instance, and the $5 Remote plan adds ten enrolled instances and a guest seat." />
+    <meta property="og:title" content="SharpMind Studio pricing" />
+    <meta property="og:description" content="Free for local use and remote login to one machine. $5/month when you need more instances and guest access." />
+    <link rel="stylesheet" href="../styles.css" />
+</head>
+<body>
+<div class="top-links">
+    <a class="account" href="https://app.integral2u.com/account">Sign in</a>
+    <a class="account" href="https://app.integral2u.com/register">Sign up</a>
+    <a href="https://github.com/Integral2u/SharpMind" target="_blank" rel="noopener">Powered by SharpMind</a>
+    <a class="sponsor" href="https://github.com/sponsors/Integral2u" target="_blank" rel="noopener">&#9829; Sponsor</a>
+</div>
+<aside class="sidebar">
+    <a class="brand" href="../index.html">
+        <span class="brand-mark">S</span>
+        <span>SharpMind <em>Studio</em></span>
+    </a>
+    <nav class="nav">
+        <a href="../index.html"><span class="nav-index">01</span> Home</a>
+        <a class="active" href="index.html"><span class="nav-index">02</span> Wiki</a>
+        <a class="active" href="pricing.html">Pricing</a>
+        <span class="nav-group">Set up</span>
+        <a href="providers.html">Providers</a>
+        <a href="local-docker.html">Local Docker</a>
+        <a href="runpod.html">Runpod</a>
+        <a href="vultr.html">Vultr + SSH</a>
+        <a href="akamai.html">Akamai Cloud</a>
+        <span class="nav-group">Use</span>
+        <a href="training.html">Training</a>
+        <a href="inference.html">Models &amp; chat</a>
+        <a href="huggingface.html">HuggingFace</a>
+        <a href="openrouter.html">OpenRouter</a>
+        <a href="work.html">Work</a>
+        <a href="labs.html">Labs</a>
+        <a href="settings.html">Settings</a>
+        <a href="pairing.html">Phone pairing</a>
+        <a href="troubleshooting.html">Troubleshooting</a>
+        <a href="privacy.html">Privacy</a>
+    </nav>
+    <div class="sidebar-foot">
+        <span class="pill"><span class="dot"></span> 1.1.3</span>
+        <span>Local-first.<br />GPU when you need it.</span>
+        <a class="github-link" href="https://github.com/Integral2u/SharpMindStudio">github.com/Integral2u/SharpMindStudio</a>
+    </div>
+</aside>
+
+<main class="main">
+    <div class="wrap wiki-layout">
+        <aside class="toc">
+            <strong>On this page</strong>
+            <a href="#plans">Free and Remote</a>
+            <a href="#compare">Compare plans</a>
+            <a href="#remote">Remote login</a>
+            <a href="#instances">What counts as an instance</a>
+            <a href="#guests">Guests</a>
+            <a href="#billing">Billing and cancellation</a>
+            <a href="#faq">Questions</a>
+        </aside>
+
+        <article class="wiki-content">
+            <div class="breadcrumb"><a href="../index.html">Home</a><span>/</span><a href="index.html">Wiki</a><span>/</span><span>Pricing</span></div>
+            <span class="eyebrow">Plans · Pricing</span>
+            <h1>Free to run. $5 when your network grows.</h1>
+            <p class="lead">
+                SharpMind Studio itself is free, and local use needs no account. A free account
+                adds remote login to one enrolled machine. Remote is $5/month and raises the limit
+                to ten machines, with one guest seat included.
+            </p>
+            <div class="badge-row">
+                <span class="badge">local use free</span>
+                <span class="badge blue">remote login on both plans</span>
+                <span class="badge gpu">your models, your keys</span>
+            </div>
+
+            <h2 id="plans">Two plans, one product</h2>
+            <p>
+                The paid plan does not unlock a different Studio or better models. It changes two
+                limits: how many machines can act as your server, and whether you can invite a
+                guest. Both plans keep the same Chat, Work, training and Lab features, and both can
+                be reached from a browser.
+            </p>
+            <div class="guide-grid" style="margin:1rem 0 1.4rem;">
+                <article class="guide-card">
+                    <span class="kicker">Free</span>
+                    <h3>$0</h3>
+                    <p>
+                        One enrolled instance, unlimited browser clients, full local AI and BYOK
+                        usage, and remote login. Best for a single desktop or laptop.
+                    </p>
+                    <span class="meta">account optional for local use</span>
+                </article>
+                <article class="guide-card gpu">
+                    <span class="kicker">Remote</span>
+                    <h3>$5 <span style="font-size:.8rem;color:var(--muted);">/ month</span></h3>
+                    <p>
+                        Ten enrolled instances and one guest seat. Best for a desktop, laptop,
+                        home server and people you share with.
+                    </p>
+                    <span class="meta">cancel any time in the Billing Portal</span>
+                </article>
+            </div>
+
+            <h2 id="compare">Compare plans</h2>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th></th>
+                            <th>Free</th>
+                            <th>Remote — $5/month</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td>Studio features</td>
+                            <td>Chat, Work, training, Labs, plugins and the OpenAI-style API</td>
+                            <td>Chat, Work, training, Labs, plugins and the OpenAI-style API</td>
+                        </tr>
+                        <tr>
+                            <td>Local models and BYOK</td>
+                            <td>Unlimited</td>
+                            <td>Unlimited</td>
+                        </tr>
+                        <tr>
+                            <td>Enrolled instances</td>
+                            <td>1 machine</td>
+                            <td>10 machines</td>
+                        </tr>
+                        <tr>
+                            <td>Remote login from a browser</td>
+                            <td>Included</td>
+                            <td>Included</td>
+                        </tr>
+                        <tr>
+                            <td>Browser clients</td>
+                            <td>Unlimited</td>
+                            <td>Unlimited</td>
+                        </tr>
+                        <tr>
+                            <td>Guest access to shared chats and projects</td>
+                            <td>Not included</td>
+                            <td>1 guest seat</td>
+                        </tr>
+                        <tr>
+                            <td>Password reset and account recovery</td>
+                            <td>Included</td>
+                            <td>Included</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <h2 id="remote">Remote login is included on both plans</h2>
+            <p>
+                Remote login is how you reach the Studio running on your own machine from another
+                device. Sign in at
+                <a href="https://app.integral2u.com/account">app.integral2u.com/account</a>,
+                choose an enrolled instance, and the browser opens that instance through the
+                SharpMind relay.
+            </p>
+            <ul class="checklist">
+                <li>The Studio, models, projects and keys stay on the machine you enrolled.</li>
+                <li>Your account identifies you and lists your instances; it is not a hosted workspace.</li>
+                <li>The relay carries the browser session to your instance. It does not read prompts, files or model output.</li>
+                <li>A free account includes remote login to its one enrolled instance. Browser clients are never counted as instances.</li>
+                <li>Paid accounts keep remote login and can enroll up to ten instances.</li>
+            </ul>
+            <p>
+                Local use does not require an account at all. If you only work on the machine in
+                front of you, skip registration and keep everything on that PC.
+            </p>
+
+            <h2 id="instances">What counts as an instance</h2>
+            <p>
+                An instance is one Studio installation enrolled against your account, such as a
+                desktop, a laptop or a home server. A phone, tablet or second browser is a browser
+                client, not an instance, so a free account can still use a desktop plus a phone.
+            </p>
+            <p>
+                If you reach the instance limit, remove an enrolled instance you no longer use, or
+                upgrade to Remote for ten. The account page shows how many instances are enrolled.
+            </p>
+
+            <h2 id="guests">Guests on the Remote plan</h2>
+            <p>
+                A guest is someone you invite into a studio you own. Remote includes one active
+                guest seat. A guest signs in with their own guest credential and sees only the chats
+                and Work projects you explicitly share.
+            </p>
+            <ul>
+                <li>Guests can always reply in chats you share.</li>
+                <li>You decide whether a guest may start new Work chats; they can never start a new Chat conversation.</li>
+                <li>Guest tool access is capped by your own permissions and can be narrowed further.</li>
+                <li>A guest can block further invitations or leave from the guest menu or web account page.</li>
+            </ul>
+
+            <h2 id="billing">Billing and cancellation</h2>
+            <p>
+                Payment is handled by Stripe. SharpMind does not receive or store card details.
+                Upgrade, manage or cancel from the web account page or the Studio account menu.
+                Cancellation stays in the Stripe Billing Portal.
+            </p>
+            <ul>
+                <li>Cancelling keeps Remote access until the end of the paid period.</li>
+                <li>After that, the account returns to the Free limits: one enrolled instance and no new guest seat.</li>
+                <li>Existing instances and guests are not deleted. Remove extras or upgrade again before enrolling another instance or inviting another guest.</li>
+                <li>Deleting an account requires cancelling a paid plan first. The master account cannot be deleted.</li>
+            </ul>
+
+            <h2 id="faq">Questions</h2>
+            <h3>Is local use really free?</h3>
+            <p>
+                Yes. Studio runs on your machine without an account. Models, chats, training runs
+                and keys stay local, and there is no telemetry.
+            </p>
+
+            <h3>Do I need the $5 plan for remote login?</h3>
+            <p>
+                No. A free account can log in remotely to one enrolled instance. The paid plan is
+                for more machines and guest access.
+            </p>
+
+            <h3>Does the plan limit models?</h3>
+            <p>
+                No. Both plans allow unlimited local and BYOK usage.
+            </p>
+
+            <h3>What happens to a guest when the plan changes?</h3>
+            <p>
+                A guest seat requires Remote. If the plan returns to Free, existing guest access is
+                not revoked, but the account cannot invite another guest while it has no seat.
+                Upgrading restores the ability to add one.
+            </p>
+
+            <h3>Can I use my own GPU host?</h3>
+            <p>
+                Yes. Vultr, Runpod, Akamai and local Docker are supported on both plans. Compute
+                costs are billed by that provider, not by SharpMind.
+            </p>
+
+            <div class="hero-actions">
+                <a class="button primary" href="https://app.integral2u.com/register">Create a free account</a>
+                <a class="button" href="https://app.integral2u.com/account">Sign in</a>
+                <a class="button" href="pairing.html">Phone pairing</a>
+                <a class="button" href="privacy.html">Privacy</a>
+            </div>
+        </article>
+    </div>
+
+    <footer>
+        <div class="wrap">
+            <span>SharpMind Studio &copy; 1.1.3</span>
+            <span><a href="index.html">Wiki</a> &middot; <a href="pricing.html">Pricing</a> &middot; <a href="privacy.html">Privacy</a> &middot; <a href="../index.html">Home</a></span>
+        </div>
+    </footer>
+</main>
+</body>
+</html>
