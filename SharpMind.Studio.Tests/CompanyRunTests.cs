@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using SharpMind.Studio.Core.Company;
 using SharpMind.Studio.Core.Storage;
 using SharpMind.Studio.Services.Company;
@@ -23,7 +24,11 @@ public sealed class CompanyRunTests : IDisposable
         CompanyStore store = CompanyWorkspaces.CreateFromTemplate(
             CompanyTemplates.EntertainmentGame());
         var invoker = new FakeInvoker();
-        var service = new CompanyRunService(invoker);
+        var services = new ServiceCollection();
+        services.AddSingleton<ICompanyAgentInvoker>(invoker);
+        using ServiceProvider provider = services.BuildServiceProvider();
+        var service = new CompanyRunService(
+            provider.GetRequiredService<IServiceScopeFactory>());
 
         CompanyRun planned = await service.PlanAsync(store, "Design a tiny 2D game.");
         Assert.Equal(CompanyPhase.AwaitingApproval, planned.Phase);

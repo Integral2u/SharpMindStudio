@@ -369,6 +369,18 @@ else
                             Approve plan and run
                         </button>
                     }
+                    @if (_run is { Phase: CompanyPhase.Executing } && !Runs.IsRunning(company.Id))
+                    {
+                        <button type="button" class="button primary" @onclick="ExecuteAsync" disabled="@_busy">
+                            Resume run
+                        </button>
+                    }
+                    @if (_run is { Phase: CompanyPhase.Stopped or CompanyPhase.Failed })
+                    {
+                        <button type="button" class="button primary" @onclick="ExecuteAsync" disabled="@_busy">
+                            Resume run
+                        </button>
+                    }
                     @if (_run is { Phase: CompanyPhase.Executing } || Runs.IsRunning(company.Id))
                     {
                         <button type="button" class="button danger" @onclick="() => Runs.Stop(company.Id)">Stop</button>

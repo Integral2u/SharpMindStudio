@@ -144,6 +144,9 @@ public partial class Training
     private IReadOnlyList<TrainingPlaybook> AllPlaybooks =>
         [.. TrainingPlaybooks.All, .. Lab.Playbooks.List().Select(TrainingPlaybookStore.ToPlaybook)];
 
+    private IReadOnlyList<TrainingPlaybook> VisiblePlaybooks =>
+        [.. AllPlaybooks.Where(playbook => !playbook.Hidden)];
+
     private TrainingCorpusEstimate CorpusEstimate => TrainingCorpusFacts.Estimate(_job);
 
     private static bool IsCustomPlaybook(TrainingPlaybook playbook) =>

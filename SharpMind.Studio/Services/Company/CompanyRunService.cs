@@ -1,4 +1,5 @@
 using System.Text;
+using Microsoft.Extensions.DependencyInjection;
 using SharpMind.Studio.Core.Agents;
 using SharpMind.Studio.Core.Company;
 
@@ -7,9 +8,10 @@ namespace SharpMind.Studio.Services.Company;
 /// <summary>
 /// Runs one company directive: plan, wait for the CEO, execute each unit in
 /// order, then write the executive report. The org chart supplies the routing;
-/// the model only supplies the content.
+/// the model only supplies the content. This service is a singleton so a run
+/// survives the browser circuit closing; each run gets its own DI scope.
 /// </summary>
-public sealed class CompanyRunService(ICompanyAgentInvoker invoker)
+public sealed class CompanyRunService(IServiceScopeFactory scopes)
 {
     private readonly Dictionary<string, CancellationTokenSource> _running =
         new(StringComparer.OrdinalIgnoreCase);
@@ -48,6 +50,9 @@ public sealed class CompanyRunService(ICompanyAgentInvoker invoker)
         }
 
         var runs = new CompanyRunStore(store.Root);
+        using var scope = scopes.CreateScope();
+        ICompanyAgentInvoker invoker = scope.ServiceProvider
+            .GetRequiredService<ICompanyAgentInvoker>();
         CompanyRun run = new()
         {
             CompanyId = company.Id,
@@ -160,12 +165,19 @@ public sealed class CompanyRunService(ICompanyAgentInvoker invoker)
         var runs = new CompanyRunStore(store.Root);
         CompanyRun? existing = runs.Load(runId)
             ?? throw new InvalidOperationException("The company run was not found.");
-        if (existing.Phase is not (CompanyPhase.AwaitingApproval or CompanyPhase.Executing))
+        if (existing.Phase is not (
+                CompanyPhase.AwaitingApproval
+                or CompanyPhase.Executing
+                or CompanyPhase.Stopped
+                or CompanyPhase.Failed))
         {
             throw new InvalidOperationException(
                 $"The run is {existing.Phase} and cannot start execution.");
         }
 
+        using var scope = scopes.CreateScope();
+        ICompanyAgentInvoker invoker = scope.ServiceProvider
+            .GetRequiredService<ICompanyAgentInvoker>();
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         lock (_gate) _running[company.Id] = cts;
 
@@ -189,7 +201,7 @@ public sealed class CompanyRunService(ICompanyAgentInvoker invoker)
                 Notify();
 
                 UnitRun result = await RunUnitAsync(
-                    store, company, run, task, cts.Token).ConfigureAwait(false);
+                    store, company, run, task, invoker, cts.Token).ConfigureAwait(false);
 
                 run = ReplaceTask(run, task.Id, task with
                 {
@@ -287,6 +299,7 @@ public sealed class CompanyRunService(ICompanyAgentInvoker invoker)
         CompanyDocument company,
         CompanyRun run,
         CompanyTask task,
+        ICompanyAgentInvoker invoker,
         CancellationToken cancellationToken)
     {
         CompanyUnit unit = company.Unit(task.UnitId)

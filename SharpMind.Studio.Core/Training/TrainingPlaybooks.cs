@@ -34,6 +34,9 @@ public sealed class TrainingPlaybook
 
     public Func<TrainingJobSettings>? CreateJob { get; init; }
     public TrainingFineTuneRecipe? FineTune { get; init; }
+
+    /// <summary>Hidden from the playbook gallery, but still available by id.</summary>
+    public bool Hidden { get; init; }
 }
 
 /// <summary>
@@ -49,6 +52,7 @@ public static class TrainingPlaybooks
         {
             Id = "smoke",
             Name = "Smoke test",
+            Hidden = true,
             Eyebrow = "First run",
             Description = "Prove the corpus, tokenizer, checkpoints and export path with a tiny character model. "
                         + "No validation or exam, so it finishes in a minute rather than producing a useful model.",
