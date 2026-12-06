@@ -208,6 +208,16 @@ public sealed class CompanyAgentInvoker(
         if (manager is not null)
             text.AppendLine($"You report to {manager.Title}.");
 
+        text.AppendLine($"Your authority: {AuthorityText(request.Role.Authority)}");
+        bool isExecutive = string.Equals(
+            request.Role.Id, company.ExecutiveRoleId, StringComparison.OrdinalIgnoreCase);
+        text.AppendLine(isExecutive
+            ? "You are the bridge between the CEO and the teams. Managers report to you. "
+              + "If you cannot make a decision safely, stop and ask the CEO through the "
+              + "plan approval gate."
+            : "Your manager is your bridge to the CEO. Escalate a decision you cannot "
+              + "safely make to your manager, and the manager will take it to the CEO.");
+
         text.AppendLine($"Current company directive: {request.Directive.Trim()}");
         text.AppendLine();
         text.AppendLine("Company handbook:");
@@ -220,6 +230,18 @@ public sealed class CompanyAgentInvoker(
         text.AppendLine(AgentPromptText.DelegatedTask);
         return text.ToString().Trim();
     }
+
+    private static string AuthorityText(CompanyAuthority authority) => authority switch
+    {
+        CompanyAuthority.Decide =>
+            "decide ordinary internal work yourself. External actions, spend, or a change "
+            + "to the company mission always go to the CEO.",
+        CompanyAuthority.AskForExternal =>
+            "decide ordinary internal work. Any external action or spend must go to the CEO.",
+        _ =>
+            "decide ordinary internal work. If you are unsure, stop and ask the CEO. "
+            + "External actions and spend always go to the CEO.",
+    };
 
     private static string Truncate(string text, int max) =>
         string.IsNullOrWhiteSpace(text)

@@ -245,7 +245,8 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
                 + $"Manager drafts:\n{drafts}\n\n"
                 + "Write a short consolidated plan for the CEO. Keep the unit order and "
                 + "deliverables. Address the CEO's feedback if there is any. Call out one "
-                + "risk and any decision the CEO must make. Do not start the work yet.";
+                + "risk and any decision the CEO must make. If you need a choice from the "
+                + "CEO, include a line starting with 'DECISION NEEDED:'. Do not start the work yet.";
             string summary = await invoker.RunAsync(
                 new CompanyAgentRequest(
                     company, store, executive, company.Unit(executive.UnitId), eaAgent,

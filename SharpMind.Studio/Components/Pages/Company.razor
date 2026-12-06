@@ -426,6 +426,14 @@ else
                         <span class="small faint">@_run.Plan.Summary</span>
                     </summary>
                     <div class="panel-body stack">
+                        @if (company.ExecutiveRole is { } executiveRole)
+                        {
+                            <div class="small faint">
+                                Executive Assistant authority:
+                                <strong>@AuthorityLabel(executiveRole.Authority)</strong>.
+                                If it is unsure, or the change is external, the plan stays with the CEO.
+                            </div>
+                        }
                         @if (PlanSummaryMessage() is { } summary)
                         {
                             <div class="company-message is-decision">
@@ -1379,6 +1387,13 @@ else
         Enum.TryParse(args.Value?.ToString(), out CompanyAuthority value)
             ? value
             : CompanyAuthority.AskWhenUnsure;
+
+    private static string AuthorityLabel(CompanyAuthority authority) => authority switch
+    {
+        CompanyAuthority.Decide => "Decide internal work",
+        CompanyAuthority.AskForExternal => "Ask for external",
+        _ => "Ask when unsure",
+    };
 
     private static string PhaseClass(CompanyPhase phase) => phase switch
     {

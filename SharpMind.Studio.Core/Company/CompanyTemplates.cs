@@ -196,7 +196,7 @@ public static class CompanyTemplates
 
         CompanyRole eaRole = Role(ea, "role-ea", "unit-executive", null,
             "Company plan, executive report and CEO escalations",
-            CompanyAuthority.Decide);
+            CompanyAuthority.AskWhenUnsure);
         Role(ideation, "role-ideation-lead", "unit-ideation", eaRole.Id,
             "Concept shortlist and pitch");
         Role(concept, "role-concept", "unit-ideation", "role-ideation-lead",
