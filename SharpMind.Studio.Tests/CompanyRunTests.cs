@@ -78,6 +78,28 @@ public sealed class CompanyRunTests : IDisposable
     }
 
     [Fact]
+    public async Task Reject_CanTargetOneUnit()
+    {
+        CompanyStore store = CompanyWorkspaces.CreateFromTemplate(
+            CompanyTemplates.EntertainmentGame());
+        var services = new ServiceCollection();
+        services.AddSingleton<ICompanyAgentInvoker>(new FakeInvoker());
+        using ServiceProvider provider = services.BuildServiceProvider();
+        var service = new CompanyRunService(
+            provider.GetRequiredService<IServiceScopeFactory>());
+
+        CompanyRun planned = await service.PlanAsync(store, "Design a tiny 2D game.");
+        CompanyRun revised = await service.RejectAsync(
+            store, planned.Id, "Make the prototype even smaller.", "unit-engineering");
+
+        Assert.Equal(CompanyPhase.AwaitingApproval, revised.Phase);
+        Assert.Contains("unit-engineering", revised.UnitFeedback.Keys);
+        Assert.Contains(revised.Messages, message =>
+            message.Subject.Contains("Engineering", StringComparison.OrdinalIgnoreCase)
+            && message.Subject.Contains("rejected", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
     public async Task Plan_WithAnEmptyEaAnswerStillProducesASummary()
     {
         CompanyStore store = CompanyWorkspaces.CreateFromTemplate(

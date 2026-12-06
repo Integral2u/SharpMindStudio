@@ -104,6 +104,10 @@ public sealed record CompanyRun
     /// <summary>The CEO's latest rejection note for the plan.</summary>
     public string PlanFeedback { get; init; } = "";
 
+    /// <summary>Per-unit rejection notes from the CEO.</summary>
+    public Dictionary<string, string> UnitFeedback { get; init; } =
+        new(StringComparer.OrdinalIgnoreCase);
+
     public DateTimeOffset? RejectedUtc { get; init; }
     public DateTimeOffset StartedUtc { get; init; } = DateTimeOffset.UtcNow;
     public DateTimeOffset UpdatedUtc { get; init; } = DateTimeOffset.UtcNow;

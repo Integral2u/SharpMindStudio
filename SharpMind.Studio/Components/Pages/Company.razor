@@ -467,6 +467,20 @@ else
                                             Artifacts: @string.Join(", ", task.ArtifactPaths)
                                         </div>
                                     }
+                                    @if (UnitFeedbackFor(group.Key) is { Length: > 0 } unitFeedback)
+                                    {
+                                        <div class="company-message is-escalation">
+                                            <strong>CEO feedback</strong>
+                                            <div class="company-message-body">@unitFeedback</div>
+                                        </div>
+                                    }
+                                    @if (_run.Phase == CompanyPhase.AwaitingApproval)
+                                    {
+                                        <button type="button" class="button"
+                                                @onclick="() => BeginReject(group.Key)">
+                                            Reject this unit
+                                        </button>
+                                    }
                                 </div>
                             </details>
                         }
@@ -476,14 +490,19 @@ else
                                 <button type="button" class="button primary" @onclick="ExecuteAsync" disabled="@_busy">
                                     Approve all and run
                                 </button>
-                                <button type="button" class="button" @onclick="() => _showReject = !_showReject" disabled="@_busy">
+                                <button type="button" class="button" @onclick="() => BeginReject(null)" disabled="@_busy">
                                     Reject plan
                                 </button>
                             </div>
                             @if (_showReject)
                             {
                                 <div class="field">
-                                    <label class="field-label">What should change?</label>
+                                    <label class="field-label">
+                                        What should change?
+                                        @(string.IsNullOrWhiteSpace(_rejectUnitId)
+                                            ? "Whole plan"
+                                            : UnitName(_rejectUnitId))
+                                    </label>
                                     <textarea class="input" rows="3" @bind="_rejectFeedback" @bind:event="oninput"
                                               placeholder="Wrong concept, scope too large, missing art, ..."></textarea>
                                     <div class="row" style="margin-top:.4rem;">
@@ -554,7 +573,7 @@ else
             <div class="panel-head">
                 <div><div class="eyebrow">Timeline</div><h2>@VisibleMessages.Count entry(s)</h2></div>
                 <details class="company-activity-filter">
-                    <summary class="small">Activity filters</summary>
+                    <summary class="small">Filter by unit</summary>
                     <div class="stack" style="gap:.25rem; margin-top:.4rem;">
                         <label class="tool-toggle small">
                             <input type="checkbox" checked="@IsUnitActivity(ExecutiveUnitId)"
@@ -569,13 +588,18 @@ else
                                 <span>@unit.Name</span>
                             </label>
                         }
+                        @if (_showAllUnits.Count > 0)
+                        {
+                            <button type="button" class="button" @onclick="ClearActivityFilters">Clear filters</button>
+                        }
+                        <span class="small faint">No filter shows reports and escalations. Ticking a unit shows only that unit.</span>
                     </div>
                 </details>
             </div>
             <div class="panel-body stack">
                 @if (VisibleMessages.Count == 0)
                 {
-                    <div class="empty">No reports or escalations yet. Tick a unit under Activity filters to show its full activity.</div>
+                    <div class="empty">No entries match this filter. Clear filters to see reports and escalations.</div>
                 }
                 @foreach (CompanyMessage message in VisibleMessages)
                 {
@@ -658,6 +682,7 @@ else
     private bool _editing;
     private readonly HashSet<string> _showAllUnits = new(StringComparer.OrdinalIgnoreCase);
     private bool _showReject;
+    private string _rejectUnitId = "";
     private string _rejectFeedback = "";
     private string? _previewPath;
     private string _newName = "";
@@ -674,8 +699,10 @@ else
     private IReadOnlyList<CompanyMessage> VisibleMessages =>
         _run is null
             ? []
-            : [.. _run.Messages.Where(message =>
-                message.IsDefaultVisible || IsUnitActivity(MessageUnit(message)))];
+            : _showAllUnits.Count == 0
+                ? [.. _run.Messages.Where(message => message.IsDefaultVisible)]
+                : [.. _run.Messages.Where(message =>
+                    MessageUnit(message) is not { } unit || IsUnitActivity(unit))];
 
     private string ExecutiveUnitId =>
         _draftCompany?.ExecutiveRole?.UnitId
@@ -856,6 +883,15 @@ else
             : _draftCompany with { ShowAllUnits = [.. _showAllUnits] };
     }
 
+    private void ClearActivityFilters()
+    {
+        _showAllUnits.Clear();
+        if (_store is null) return;
+        CompanyDocument saved = _store.Load() with { ShowAllUnits = [] };
+        _store.Save(saved);
+        _draftCompany = _draftCompany is null ? saved : _draftCompany with { ShowAllUnits = [] };
+    }
+
     private string? MessageUnit(CompanyMessage message)
     {
         if (message.TaskId is { } taskId
@@ -922,6 +958,18 @@ else
         await ReloadRunsAsync();
     }
 
+    private void BeginReject(string? unitId)
+    {
+        _rejectUnitId = unitId ?? "";
+        _rejectFeedback = "";
+        _showReject = true;
+    }
+
+    private string UnitFeedbackFor(string unitId) =>
+        _run?.UnitFeedback.TryGetValue(unitId, out string? feedback) == true
+            ? feedback
+            : "";
+
     private async Task RejectPlanAsync()
     {
         if (_store is null || _run is null) return;
@@ -929,8 +977,13 @@ else
         _error = null;
         try
         {
-            _run = await Runs.RejectAsync(_store, _run.Id, _rejectFeedback);
+            _run = await Runs.RejectAsync(
+                _store,
+                _run.Id,
+                _rejectFeedback,
+                string.IsNullOrWhiteSpace(_rejectUnitId) ? null : _rejectUnitId);
             _showReject = false;
+            _rejectUnitId = "";
             _rejectFeedback = "";
             await ReloadRunsAsync();
         }

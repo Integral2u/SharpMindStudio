@@ -74,6 +74,7 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
         CompanyStore store,
         string runId,
         string feedback,
+        string? unitId = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(store);
@@ -87,21 +88,32 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
             throw new InvalidOperationException("Only a plan waiting for approval can be rejected.");
 
         string note = string.IsNullOrWhiteSpace(feedback)
-            ? "Please revise the plan."
+            ? "Please revise this part of the plan."
             : feedback.Trim();
+        CompanyUnit? unit = string.IsNullOrWhiteSpace(unitId) ? null : company.Unit(unitId);
+        if (!string.IsNullOrWhiteSpace(unitId) && unit is null)
+            throw new InvalidOperationException("The unit to reject was not found.");
+
+        var unitFeedback = new Dictionary<string, string>(
+            run.UnitFeedback, StringComparer.OrdinalIgnoreCase);
+        if (unit is not null) unitFeedback[unit.Id] = note;
+
         run = run with
         {
             Phase = CompanyPhase.Planning,
-            PlanFeedback = note,
+            PlanFeedback = unit is null ? note : run.PlanFeedback,
+            UnitFeedback = unitFeedback,
             RejectedUtc = DateTimeOffset.UtcNow,
             Messages =
             [
                 .. run.Messages,
                 new CompanyMessage
                 {
-                    ToRoleId = company.ExecutiveRoleId,
+                    ToRoleId = unit?.ManagerRoleId ?? company.ExecutiveRoleId,
                     Kind = CompanyMessageKind.Decision,
-                    Subject = "CEO rejected the plan",
+                    Subject = unit is null
+                        ? "CEO rejected the plan"
+                        : $"CEO rejected the {unit.Name} plan",
                     Body = note,
                 },
             ],
@@ -137,12 +149,18 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
             StudioAgentDefinition? agent = FindAgent(store, manager);
             if (agent is null) continue;
 
+            string unitFeedback = run.UnitFeedback.TryGetValue(unit.Id, out string? unitNote)
+                ? unitNote
+                : "";
+            string combined = string.Join(
+                "\n",
+                new[] { feedback, unitFeedback }.Where(value => !string.IsNullOrWhiteSpace(value)));
             string prompt =
                 $"Planning round for the {unit.Name} unit. The CEO's directive is: "
                 + $"{run.Directive}\n\n"
                 + $"Unit mission: {unit.Mission}\n\n"
-                + (feedback.Length > 0
-                    ? $"The CEO rejected the previous plan with this feedback: {feedback}\n\n"
+                + (combined.Length > 0
+                    ? $"The CEO rejected the previous plan with this feedback: {combined}\n\n"
                     : "")
                 + "Write a short plan for your unit: 1-3 tasks, the deliverable for each, "
                 + "dependencies, and any external access or spend you would need. Keep it "
@@ -184,10 +202,17 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
                     .Where(message => message.Kind == CompanyMessageKind.Note
                         && message.CreatedUtc >= since)
                     .Select(message => $"### {message.Subject}\n{message.Body}"));
+            string unitNotes = string.Join(
+                "\n",
+                run.UnitFeedback.Select(pair =>
+                    $"- {company.Unit(pair.Key)?.Name ?? pair.Key}: {pair.Value}"));
             string prompt =
                 $"The CEO's directive is: {run.Directive}\n\n"
                 + (feedback.Length > 0
                     ? $"The CEO rejected the previous plan with this feedback: {feedback}\n\n"
+                    : "")
+                + (unitNotes.Length > 0
+                    ? $"Per-unit feedback from the CEO:\n{unitNotes}\n\n"
                     : "")
                 + $"The deterministic unit plan is:\n{PlanText(plan)}\n\n"
                 + $"Manager drafts:\n{drafts}\n\n"
