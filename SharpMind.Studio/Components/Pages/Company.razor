@@ -408,6 +408,54 @@ else
                         </select>
                     </div>
                 }
+                @if (_run?.Plan is not null)
+                {
+                    <details class="panel settings-collapsible" open="@(_run.Phase == CompanyPhase.AwaitingApproval)">
+                        <summary class="panel-head">
+                            <div>
+                                <div class="eyebrow">Plan</div>
+                                <h3>@_run.Plan.Tasks.Count task(s) to review</h3>
+                            </div>
+                            <span class="small faint">@_run.Plan.Summary</span>
+                        </summary>
+                        <div class="panel-body stack">
+                            @foreach (CompanyTask task in _run.Plan.Tasks)
+                            {
+                                <div class="company-unit">
+                                    <div class="spread">
+                                        <strong>@task.Title</strong>
+                                        <span class="small faint">@UnitName(task.UnitId) · @RoleTitle(task.OwnerRoleId)</span>
+                                    </div>
+                                    <div class="small faint">@task.Deliverable</div>
+                                </div>
+                            }
+                            @{
+                                List<CompanyMessage> drafts = [.. _run.Messages.Where(message =>
+                                    message.Kind == CompanyMessageKind.Note
+                                    && message.Subject.Contains("plan draft", StringComparison.OrdinalIgnoreCase))];
+                            }
+                            @if (drafts.Count > 0)
+                            {
+                                <details>
+                                    <summary class="small">Manager plan drafts (@drafts.Count)</summary>
+                                    @foreach (CompanyMessage draft in drafts)
+                                    {
+                                        <div class="company-message" style="margin-top:.5rem;">
+                                            <strong>@draft.Subject</strong>
+                                            <div class="company-message-body">@draft.Body</div>
+                                        </div>
+                                    }
+                                </details>
+                            }
+                            @if (_run.Phase == CompanyPhase.AwaitingApproval)
+                            {
+                                <button type="button" class="button primary" @onclick="ExecuteAsync" disabled="@_busy">
+                                    Approve plan and run
+                                </button>
+                            }
+                        </div>
+                    </details>
+                }
             </div>
         </section>
 

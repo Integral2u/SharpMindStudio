@@ -29,8 +29,12 @@
 <section class="panel">
     <div class="panel-head">
         <div>
-            <div class="eyebrow">Agent</div>
+            <div class="eyebrow">Current project</div>
             <h2>@Workspace.Project.Document.Name</h2>
+            <div class="small faint">
+                This is the project workspace, not a specialist agent.
+                <a href="/work">Switch or rename it in Work</a>.
+            </div>
         </div>
         <span class="faint small mono">
             @(Chat.Document?.Mode ?? "no chat") · @(Chat.Model?.FileName ?? "no local model") ·

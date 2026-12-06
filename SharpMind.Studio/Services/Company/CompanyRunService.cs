@@ -83,8 +83,11 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
                 + "under 200 words. Do not start the work yet.";
             string draft = await invoker.RunAsync(
                 new CompanyAgentRequest(
-                    company, store, manager, unit, agent, run.Directive, prompt),
+                    company, store, manager, unit, agent, run.Directive, prompt,
+                    AllowTools: false),
                 cancellationToken).ConfigureAwait(false);
+            if (IsEmptyAnswer(draft))
+                draft = $"{manager.Title} produced no plan draft.";
 
             run = run with
             {
@@ -123,8 +126,10 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
             string summary = await invoker.RunAsync(
                 new CompanyAgentRequest(
                     company, store, executive, company.Unit(executive.UnitId), eaAgent,
-                    run.Directive, prompt),
+                    run.Directive, prompt, AllowTools: false),
                 cancellationToken).ConfigureAwait(false);
+            if (IsEmptyAnswer(summary))
+                summary = "The consolidated plan is ready. Review the unit tasks below.";
 
             run = run with
             {
@@ -236,8 +241,10 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
                 string report = await invoker.RunAsync(
                     new CompanyAgentRequest(
                         company, store, executive, company.Unit(executive.UnitId), eaAgent,
-                        run.Directive, prompt),
+                        run.Directive, prompt, AllowTools: false),
                     cts.Token).ConfigureAwait(false);
+                if (IsEmptyAnswer(report))
+                    report = "The run finished. Review the artifacts and unit summaries.";
                 CompanyArtifacts.Ensure(store, "Artifacts/exec-report.md", report);
                 run = run with
                 {
@@ -358,6 +365,15 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
                     company, store, role, unit, agent, run.Directive, prompt),
                 cancellationToken).ConfigureAwait(false);
 
+            if (IsEmptyAnswer(result))
+            {
+                string existingPath = CompanyArtifacts.Resolve(store, artifactPath);
+                result = File.Exists(existingPath) && new FileInfo(existingPath).Length > 0
+                    ? await File.ReadAllTextAsync(existingPath, cancellationToken)
+                        .ConfigureAwait(false)
+                    : $"{role.Title} returned no text for this task.";
+            }
+
             bool looksHtml = LooksLikeHtml(result);
             if (looksHtml) artifactPath = "Artifacts/prototype/index.html";
             CompanyArtifacts.Ensure(store, artifactPath, result);
@@ -383,13 +399,15 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
                 + $"Your unit task: {task.Title} — {task.Description}\n\n"
                 + $"Your team reported:\n{string.Join("\n\n", summaries)}\n\n"
                 + "Consolidate the team's work into the unit deliverable. Keep the "
-                + "artifact paths. Point out any gap. Write a short summary with the "
-                + "WriteFile tool to Artifacts/" + unit.Id + "/summary.md.";
+                + "artifact paths. Point out any gap. Return a short summary; the "
+                + "orchestrator will save it.";
             string synthesis = await invoker.RunAsync(
                 new CompanyAgentRequest(
                     company, store, manager, unit, managerAgent,
-                    run.Directive, synthesisPrompt),
+                    run.Directive, synthesisPrompt, AllowTools: false),
                 cancellationToken).ConfigureAwait(false);
+            if (IsEmptyAnswer(synthesis))
+                synthesis = string.Join("\n\n", summaries);
             string path = $"Artifacts/{unit.Id}/summary.md";
             CompanyArtifacts.Ensure(store, path, synthesis);
             artifacts.Add(path);
@@ -433,6 +451,13 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
             run.Tasks.Select(task =>
                 $"### {task.Title} ({task.Status})\n{task.Result}\n"
                 + $"Artifacts: {string.Join(", ", task.ArtifactPaths)}"));
+
+    private static bool IsEmptyAnswer(string text) =>
+        string.IsNullOrWhiteSpace(text)
+        || (text.StartsWith("Role '", StringComparison.Ordinal)
+            && text.Contains("produced no text", StringComparison.OrdinalIgnoreCase))
+        || (text.StartsWith("Agent '", StringComparison.Ordinal)
+            && text.Contains("produced no text", StringComparison.OrdinalIgnoreCase));
 
     private static bool LooksLikeHtml(string text) =>
         text.Contains("<html", StringComparison.OrdinalIgnoreCase)

@@ -52,7 +52,6 @@ public static class TrainingPlaybooks
         {
             Id = "smoke",
             Name = "Smoke test",
-            Hidden = true,
             Eyebrow = "First run",
             Description = "Prove the corpus, tokenizer, checkpoints and export path with a tiny character model. "
                         + "No validation or exam, so it finishes in a minute rather than producing a useful model.",

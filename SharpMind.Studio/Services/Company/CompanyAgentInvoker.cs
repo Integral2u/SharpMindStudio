@@ -18,6 +18,7 @@ public sealed record CompanyAgentRequest(
     StudioAgentDefinition Agent,
     string Directive,
     string Task,
+    bool AllowTools = true,
     LoadedStudioModel? CurrentModel = null,
     ResolvedInference? CurrentProfile = null);
 
@@ -116,7 +117,9 @@ public sealed class CompanyAgentInvoker(
             sessionId: null,
             sessionCommands: null,
             workMode: true,
-            toolsFactory: agent => factory.Build(agent, prompt),
+            toolsFactory: request.AllowTools
+                ? agent => factory.Build(agent, prompt)
+                : _ => null,
             nestedDelegates: false).ConfigureAwait(false);
     }
 
@@ -169,7 +172,9 @@ public sealed class CompanyAgentInvoker(
                 Document = document,
                 Assistant = assistant,
                 UserText = request.Task,
-                Agent = factory.Build(request.Agent, prompt),
+                Agent = request.AllowTools
+                    ? factory.Build(request.Agent, prompt)
+                    : null,
                 SetStatus = _ => { },
                 Notify = () => { },
             },

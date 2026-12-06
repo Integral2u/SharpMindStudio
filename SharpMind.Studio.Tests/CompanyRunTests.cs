@@ -51,8 +51,29 @@ public sealed class CompanyRunTests : IDisposable
         Assert.Contains("<canvas", html);
     }
 
+    [Fact]
+    public async Task Plan_WithAnEmptyEaAnswerStillProducesASummary()
+    {
+        CompanyStore store = CompanyWorkspaces.CreateFromTemplate(
+            CompanyTemplates.EntertainmentGame());
+        var invoker = new FakeInvoker { EmptyPlanSummary = true };
+        var services = new ServiceCollection();
+        services.AddSingleton<ICompanyAgentInvoker>(invoker);
+        using ServiceProvider provider = services.BuildServiceProvider();
+        var service = new CompanyRunService(
+            provider.GetRequiredService<IServiceScopeFactory>());
+
+        CompanyRun planned = await service.PlanAsync(store, "Design a tiny 2D game.");
+
+        CompanyMessage message = Assert.Single(planned.Messages.Where(message =>
+            message.Subject.Contains("Plan ready", StringComparison.OrdinalIgnoreCase)));
+        Assert.Contains("consolidated plan", message.Body, StringComparison.OrdinalIgnoreCase);
+    }
+
     private sealed class FakeInvoker : ICompanyAgentInvoker
     {
+        public bool EmptyPlanSummary { get; init; }
+
         public Task<string> RunAsync(
             CompanyAgentRequest request,
             CancellationToken cancellationToken = default)
@@ -61,7 +82,11 @@ public sealed class CompanyRunTests : IDisposable
                 return Task.FromResult($"{request.Role.Title} unit plan draft.");
 
             if (request.Task.Contains("consolidated plan", StringComparison.OrdinalIgnoreCase))
-                return Task.FromResult("Plan ready. One risk: scope.");
+            {
+                return Task.FromResult(EmptyPlanSummary
+                    ? "Role 'Executive Assistant' produced no text."
+                    : "Plan ready. One risk: scope.");
+            }
 
             if (request.Task.Contains("executive report", StringComparison.OrdinalIgnoreCase))
                 return Task.FromResult("Executive report with artifact paths.");
