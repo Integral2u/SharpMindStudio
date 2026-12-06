@@ -22,4 +22,5 @@ public sealed record PlanSummary(
     bool EmailVerified,
     string? SubscriptionStatus = null,
     DateTimeOffset? CurrentPeriodEnd = null,
-    bool CancelAtPeriodEnd = false);
+    bool CancelAtPeriodEnd = false,
+    int MaxCompanies = 0);

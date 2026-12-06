@@ -10,14 +10,19 @@
 @inject SharpMind.Studio.Services.ComputeDashboardService Compute
 @inject SharpMind.Studio.Services.ComputeIdleService Idle
 @using SharpMind.Studio.Core.Compute
+@using SharpMind.Studio.Core.Company
 @using SharpMind.Studio.Core.Sharing
 @using SharpMind.Studio.Services
+@using SharpMind.Studio.Services.Company
+@using SharpMind.Studio.Registry
 @inject SharpMind.Studio.Services.ModelCatalogService Catalog
 @inject Microsoft.AspNetCore.Components.NavigationManager Nav
 @inject IJSRuntime JS
 @inject Microsoft.AspNetCore.Components.Authorization.AuthenticationStateProvider AuthState
 @inject SharpMind.Studio.Services.StudioDeviceAccess DeviceAccess
 @inject SharpMind.Studio.Services.ShareService Shares
+@inject CompanyEntitlementService CompanyEntitlements
+@inject RegistrySession Session
 
 <div class="studio-root" data-theme="@Theme.Theme" data-appearance="@Theme.Appearance" style="@Theme.CssVariables">
     <canvas class="firefly-canvas" aria-hidden="true"></canvas>
@@ -244,11 +249,55 @@
                 </div>
             }
 
-            @if (!DeviceAccess.IsGuest)
+            @if (!DeviceAccess.IsGuest && _companyAccess.CanUse)
             {
-                <NavLink class="nav-link" href="company">
-                    <span class="nav-index">05</span> Company
-                </NavLink>
+                <div class="nav-chat-row">
+                    <NavLink class="nav-link" href="company">
+                        <span class="nav-index">05</span> Companies
+                        @if (_companyList.Count > 0)
+                        {
+                            <span class="nav-badge" title="@_companyAccess.Label">@_companyList.Count</span>
+                        }
+                    </NavLink>
+                    <button type="button" class="nav-expand" @onclick="ToggleCompanies"
+                            title="@(_companiesExpanded ? "Hide companies" : "Show companies")"
+                            aria-label="@(_companiesExpanded ? "Hide companies" : "Show companies")">
+                        @(_companiesExpanded ? "-" : "+")
+                    </button>
+                </div>
+
+                @if (_companiesExpanded)
+                {
+                    <div class="nav-chats">
+                        @if (_companyList.Count == 0)
+                        {
+                            <div class="nav-chat-empty">No companies yet</div>
+                        }
+                        else
+                        {
+                            @foreach (CompanySummary company in _companyList)
+                            {
+                                <div class="nav-chat-item">
+                                    <div class="nav-chat-main">
+                                        <a href="/company?id=@company.Id" class="nav-chat-link"
+                                           title="@company.Mission">@company.Name</a>
+                                        <div class="nav-chat-preview">
+                                            @company.Units unit(s) · @company.Roles role(s)
+                                        </div>
+                                    </div>
+                                </div>
+                            }
+                        }
+                        @if (_companyAccess.CanCreate)
+                        {
+                            <a class="nav-chat-clear" href="/company">New company</a>
+                        }
+                        else
+                        {
+                            <div class="nav-chat-empty">@_companyAccess.Label</div>
+                        }
+                    </div>
+                }
             }
 
             @if (!DeviceAccess.IsMobile && !DeviceAccess.IsGuest)
@@ -543,6 +592,8 @@
         Nav.LocationChanged += OnLocationChanged;
         Compute.Changed += OnComputeChanged;
         Idle.Changed += OnIdleChanged;
+        Session.Changed += OnSessionChanged;
+        RefreshCompanyAccess();
         LoadChats();
         _ = Compute.RefreshAsync();
         // Build the model list once at startup; pages read the cache instead of
@@ -565,6 +616,7 @@
         Nav.LocationChanged -= OnLocationChanged;
         Compute.Changed -= OnComputeChanged;
         Idle.Changed -= OnIdleChanged;
+        Session.Changed -= OnSessionChanged;
         _computeRefreshCts?.Cancel();
         _computeRefreshCts?.Dispose();
         _computeRefreshCts = null;
@@ -618,6 +670,9 @@
     private bool _chatsExpanded;
     private bool _workChatsExpanded;
     private bool _computeExpanded;
+    private bool _companiesExpanded;
+    private IReadOnlyList<CompanySummary> _companyList = [];
+    private CompanyEntitlement _companyAccess = new(0, 0, "free", false);
     private bool _computeBusy;
     private string? _destroyingId;
     private string? _computeError;
@@ -665,6 +720,24 @@
         _computeExpanded = !_computeExpanded;
         if (_computeExpanded) _ = Compute.RefreshAsync();
     }
+
+    private void RefreshCompanyAccess()
+    {
+        _companyAccess = CompanyEntitlements.Get();
+        _companyList = CompanyWorkspaces.List();
+    }
+
+    private void ToggleCompanies()
+    {
+        _companiesExpanded = !_companiesExpanded;
+        if (_companiesExpanded) RefreshCompanyAccess();
+    }
+
+    private void OnSessionChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
+    {
+        RefreshCompanyAccess();
+        StateHasChanged();
+    });
 
     private bool AnyComputeInUse =>
         Compute.Instances.Any(instance => ComputeActivity(instance) is not null)
