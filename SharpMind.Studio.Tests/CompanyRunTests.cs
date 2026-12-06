@@ -1,0 +1,74 @@
+using SharpMind.Studio.Core.Company;
+using SharpMind.Studio.Core.Storage;
+using SharpMind.Studio.Services.Company;
+using Xunit;
+
+namespace SharpMind.Studio.Tests;
+
+[Collection("studio-paths")]
+public sealed class CompanyRunTests : IDisposable
+{
+    private readonly TempDirectory _temp = new();
+
+    public CompanyRunTests()
+    {
+        StudioPaths.UseRoot(_temp.Path);
+    }
+
+    public void Dispose() => _temp.Dispose();
+
+    [Fact]
+    public async Task Plan_And_Execute_ProduceTheExpectedArtifacts()
+    {
+        CompanyStore store = CompanyWorkspaces.CreateFromTemplate(
+            CompanyTemplates.EntertainmentGame());
+        var invoker = new FakeInvoker();
+        var service = new CompanyRunService(invoker);
+
+        CompanyRun planned = await service.PlanAsync(store, "Design a tiny 2D game.");
+        Assert.Equal(CompanyPhase.AwaitingApproval, planned.Phase);
+        Assert.Equal(5, planned.Tasks.Count);
+        Assert.Contains(planned.Messages, message => message.Subject.Contains("Plan ready"));
+
+        CompanyRun completed = await service.ExecuteAsync(store, planned.Id);
+        Assert.Equal(CompanyPhase.Completed, completed.Phase);
+        Assert.All(completed.Tasks, task => Assert.Equal(CompanyTaskStatus.Done, task.Status));
+        Assert.Contains("Artifacts/prototype/index.html", completed.ArtifactPaths);
+        Assert.Contains("Artifacts/exec-report.md", completed.ArtifactPaths);
+        Assert.True(File.Exists(Path.Combine(store.Root, "Artifacts", "prototype", "index.html")));
+        Assert.True(File.Exists(Path.Combine(store.Root, "Artifacts", "exec-report.md")));
+        Assert.False(store.Load().RequireCeoPlanApproval);
+
+        // The file tools are the only write path; the fake returns HTML for the
+        // gameplay role, and the orchestrator stores it.
+        string html = await File.ReadAllTextAsync(
+            Path.Combine(store.Root, "Artifacts", "prototype", "index.html"));
+        Assert.Contains("<canvas", html);
+    }
+
+    private sealed class FakeInvoker : ICompanyAgentInvoker
+    {
+        public Task<string> RunAsync(
+            CompanyAgentRequest request,
+            CancellationToken cancellationToken = default)
+        {
+            if (request.Task.Contains("Planning round", StringComparison.OrdinalIgnoreCase))
+                return Task.FromResult($"{request.Role.Title} unit plan draft.");
+
+            if (request.Task.Contains("consolidated plan", StringComparison.OrdinalIgnoreCase))
+                return Task.FromResult("Plan ready. One risk: scope.");
+
+            if (request.Task.Contains("executive report", StringComparison.OrdinalIgnoreCase))
+                return Task.FromResult("Executive report with artifact paths.");
+
+            if (request.Task.Contains("Consolidate the team's work", StringComparison.OrdinalIgnoreCase))
+                return Task.FromResult($"{request.Unit?.Name} summary.");
+
+            if (request.Role.Id == "role-gameplay")
+                return Task.FromResult(
+                    "<!doctype html><html><body><canvas id=\"game\"></canvas></body></html>");
+
+            return Task.FromResult($"# {request.Role.Title}\n\nDeliverable for {request.Unit?.Name}.");
+        }
+    }
+}

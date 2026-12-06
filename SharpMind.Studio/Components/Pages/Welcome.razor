@@ -192,6 +192,10 @@
             <span class="welcome-mode-name">Work</span>
             <span class="welcome-mode-hint">Start a project-backed session with tools</span>
         </button>
+        <button type="button" class="welcome-mode" @onclick="OpenCompany">
+            <span class="welcome-mode-name">Company</span>
+            <span class="welcome-mode-hint">Run a mission with teams and approvals</span>
+        </button>
         <button type="button" class="welcome-mode" @onclick="OpenTest">
             <span class="welcome-mode-name">Test</span>
             <span class="welcome-mode-hint">Open the canary dashboard</span>
@@ -1910,6 +1914,8 @@
         UpdateLatestRun();
     }
     private void OpenTest() => Nav.NavigateTo("/test");
+
+    private void OpenCompany() => Nav.NavigateTo("/company");
 
     private void OpenTraining() => Nav.NavigateTo("/training");
 

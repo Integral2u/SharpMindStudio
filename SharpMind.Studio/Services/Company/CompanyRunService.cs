@@ -1,0 +1,450 @@
+using System.Text;
+using SharpMind.Studio.Core.Agents;
+using SharpMind.Studio.Core.Company;
+
+namespace SharpMind.Studio.Services.Company;
+
+/// <summary>
+/// Runs one company directive: plan, wait for the CEO, execute each unit in
+/// order, then write the executive report. The org chart supplies the routing;
+/// the model only supplies the content.
+/// </summary>
+public sealed class CompanyRunService(ICompanyAgentInvoker invoker)
+{
+    private readonly Dictionary<string, CancellationTokenSource> _running =
+        new(StringComparer.OrdinalIgnoreCase);
+    private readonly Lock _gate = new();
+
+    public event Action? Changed;
+
+    public bool IsRunning(string companyId)
+    {
+        lock (_gate) return _running.ContainsKey(companyId);
+    }
+
+    public void Stop(string companyId)
+    {
+        lock (_gate)
+        {
+            if (_running.TryGetValue(companyId, out CancellationTokenSource? cts))
+                cts.Cancel();
+        }
+    }
+
+    public async Task<CompanyRun> PlanAsync(
+        CompanyStore store,
+        string directive,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        ArgumentException.ThrowIfNullOrWhiteSpace(directive);
+
+        CompanyDocument company = store.Load();
+        IReadOnlyList<string> errors = CompanyGraph.Validate(company);
+        if (errors.Count > 0)
+        {
+            throw new InvalidOperationException(
+                "The company org chart is not ready: " + string.Join(" ", errors));
+        }
+
+        var runs = new CompanyRunStore(store.Root);
+        CompanyRun run = new()
+        {
+            CompanyId = company.Id,
+            Directive = directive.Trim(),
+            Phase = CompanyPhase.Planning,
+        };
+        runs.Save(run);
+        Notify();
+
+        // Managers draft their unit plan. Sequential for determinism; the UI
+        // can show each draft as it arrives.
+        CompanyRole? executive = company.ExecutiveRole;
+        foreach (CompanyUnit unit in CompanyPlanner.PlanningUnits(company))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            CompanyRole? manager = company.Role(unit.ManagerRoleId);
+            if (manager is null) continue;
+
+            StudioAgentDefinition? agent = FindAgent(store, manager);
+            if (agent is null) continue;
+
+            string prompt =
+                $"Planning round for the {unit.Name} unit. The CEO's directive is: "
+                + $"{run.Directive}\n\n"
+                + $"Unit mission: {unit.Mission}\n\n"
+                + "Write a short plan for your unit: 1-3 tasks, the deliverable for each, "
+                + "dependencies, and any external access or spend you would need. Keep it "
+                + "under 200 words. Do not start the work yet.";
+            string draft = await invoker.RunAsync(
+                new CompanyAgentRequest(
+                    company, store, manager, unit, agent, run.Directive, prompt),
+                cancellationToken).ConfigureAwait(false);
+
+            run = run with
+            {
+                Messages =
+                [
+                    .. run.Messages,
+                    new CompanyMessage
+                    {
+                        FromRoleId = manager.Id,
+                        ToRoleId = executive?.Id,
+                        Kind = CompanyMessageKind.Note,
+                        Subject = $"{unit.Name} plan draft",
+                        Body = draft,
+                    },
+                ],
+            };
+            runs.Save(run);
+            Notify();
+        }
+
+        CompanyPlan plan = CompanyPlanner.Build(company, run.Directive);
+        if (executive is not null && FindAgent(store, executive) is { } eaAgent)
+        {
+            string drafts = string.Join(
+                "\n\n",
+                run.Messages
+                    .Where(message => message.Kind == CompanyMessageKind.Note)
+                    .Select(message => $"### {message.Subject}\n{message.Body}"));
+            string prompt =
+                $"The CEO's directive is: {run.Directive}\n\n"
+                + $"The deterministic unit plan is:\n{PlanText(plan)}\n\n"
+                + $"Manager drafts:\n{drafts}\n\n"
+                + "Write a short consolidated plan for the CEO. Keep the unit order and "
+                + "deliverables. Call out one risk and any decision the CEO must make. "
+                + "Do not start the work yet.";
+            string summary = await invoker.RunAsync(
+                new CompanyAgentRequest(
+                    company, store, executive, company.Unit(executive.UnitId), eaAgent,
+                    run.Directive, prompt),
+                cancellationToken).ConfigureAwait(false);
+
+            run = run with
+            {
+                Messages =
+                [
+                    .. run.Messages,
+                    new CompanyMessage
+                    {
+                        FromRoleId = executive.Id,
+                        Kind = CompanyMessageKind.Report,
+                        Subject = "Plan ready for the CEO",
+                        Body = summary,
+                    },
+                ],
+            };
+        }
+
+        run = run with
+        {
+            Plan = plan,
+            Tasks = [.. plan.Tasks],
+            Phase = CompanyPhase.AwaitingApproval,
+        };
+        runs.Save(run);
+        Notify();
+        return run;
+    }
+
+    public async Task<CompanyRun> ExecuteAsync(
+        CompanyStore store,
+        string runId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        ArgumentException.ThrowIfNullOrWhiteSpace(runId);
+
+        CompanyDocument company = store.Load();
+        var runs = new CompanyRunStore(store.Root);
+        CompanyRun? existing = runs.Load(runId)
+            ?? throw new InvalidOperationException("The company run was not found.");
+        if (existing.Phase is not (CompanyPhase.AwaitingApproval or CompanyPhase.Executing))
+        {
+            throw new InvalidOperationException(
+                $"The run is {existing.Phase} and cannot start execution.");
+        }
+
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        lock (_gate) _running[company.Id] = cts;
+
+        CompanyRun run = existing with
+        {
+            Phase = CompanyPhase.Executing,
+            ApprovedUtc = existing.ApprovedUtc ?? DateTimeOffset.UtcNow,
+        };
+        runs.Save(run);
+        Notify();
+
+        try
+        {
+            foreach (CompanyTask task in run.Tasks.ToList())
+            {
+                cts.Token.ThrowIfCancellationRequested();
+                if (task.Status == CompanyTaskStatus.Done) continue;
+
+                run = ReplaceTask(run, task.Id, task with { Status = CompanyTaskStatus.Running });
+                runs.Save(run);
+                Notify();
+
+                UnitRun result = await RunUnitAsync(
+                    store, company, run, task, cts.Token).ConfigureAwait(false);
+
+                run = ReplaceTask(run, task.Id, task with
+                {
+                    Status = CompanyTaskStatus.Done,
+                    Attempts = task.Attempts + 1,
+                    Result = result.Summary,
+                    ArtifactPaths = [.. result.Artifacts],
+                }) with
+                {
+                    Messages = [.. run.Messages, .. result.Messages],
+                    ArtifactPaths = [.. run.ArtifactPaths.Union(
+                        result.Artifacts, StringComparer.OrdinalIgnoreCase)],
+                };
+                runs.Save(run);
+                Notify();
+            }
+
+            run = run with { Phase = CompanyPhase.Reviewing };
+            runs.Save(run);
+            Notify();
+
+            CompanyRole? executive = company.ExecutiveRole;
+            if (executive is not null && FindAgent(store, executive) is { } eaAgent)
+            {
+                string prompt =
+                    $"The CEO's directive was: {run.Directive}\n\n"
+                    + $"The plan was:\n{PlanText(run.Plan)}\n\n"
+                    + $"The unit results are:\n{ResultsText(run)}\n\n"
+                    + "Write the executive report for the CEO. Cover what was produced, "
+                    + "the artifact paths, what is still weak, and the next decision. "
+                    + "Keep it concise.";
+                string report = await invoker.RunAsync(
+                    new CompanyAgentRequest(
+                        company, store, executive, company.Unit(executive.UnitId), eaAgent,
+                        run.Directive, prompt),
+                    cts.Token).ConfigureAwait(false);
+                CompanyArtifacts.Ensure(store, "Artifacts/exec-report.md", report);
+                run = run with
+                {
+                    Messages =
+                    [
+                        .. run.Messages,
+                        new CompanyMessage
+                        {
+                            FromRoleId = executive.Id,
+                            Kind = CompanyMessageKind.Report,
+                            Subject = "Executive report",
+                            Body = report,
+                        },
+                    ],
+                    ArtifactPaths = [.. run.ArtifactPaths.Union(
+                        ["Artifacts/exec-report.md"], StringComparer.OrdinalIgnoreCase)],
+                };
+            }
+
+            run = run with
+            {
+                Phase = CompanyPhase.Completed,
+                CompletedUtc = DateTimeOffset.UtcNow,
+            };
+            runs.Save(run);
+
+            // The first run is the one that needs a CEO plan approval. Later
+            // directives can use the established plan shape.
+            if (company.RequireCeoPlanApproval)
+            {
+                store.Save(company with { RequireCeoPlanApproval = false });
+            }
+
+            Notify();
+            return run;
+        }
+        catch (OperationCanceledException)
+        {
+            run = run with { Phase = CompanyPhase.Stopped, Error = "Stopped." };
+            runs.Save(run);
+            Notify();
+            return run;
+        }
+        catch (Exception ex)
+        {
+            run = run with { Phase = CompanyPhase.Failed, Error = ex.Message };
+            runs.Save(run);
+            Notify();
+            return run;
+        }
+        finally
+        {
+            lock (_gate) _running.Remove(company.Id);
+        }
+    }
+
+    private async Task<UnitRun> RunUnitAsync(
+        CompanyStore store,
+        CompanyDocument company,
+        CompanyRun run,
+        CompanyTask task,
+        CancellationToken cancellationToken)
+    {
+        CompanyUnit unit = company.Unit(task.UnitId)
+            ?? throw new InvalidOperationException($"Unit '{task.UnitId}' was not found.");
+        CompanyRole? manager = company.Role(unit.ManagerRoleId);
+        List<CompanyRole> members =
+        [
+            .. unit.MemberRoleIds
+                .Select(company.Role)
+                .Where(role => role is not null)
+                .Cast<CompanyRole>(),
+        ];
+        if (members.Count == 0 && manager is not null) members.Add(manager);
+
+        var messages = new List<CompanyMessage>();
+        var artifacts = new List<string>();
+        var summaries = new List<string>();
+
+        foreach (CompanyRole role in members)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            StudioAgentDefinition? agent = FindAgent(store, role);
+            if (agent is null)
+            {
+                messages.Add(new CompanyMessage
+                {
+                    Kind = CompanyMessageKind.Note,
+                    Subject = $"{role.Title} has no agent",
+                    Body = "The role points at an agent that is not in the company roster.",
+                    TaskId = task.Id,
+                });
+                continue;
+            }
+
+            bool prototype =
+                string.Equals(unit.Id, "unit-engineering", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(role.Id, unit.ManagerRoleId, StringComparison.OrdinalIgnoreCase);
+            string artifactPath = prototype
+                ? "Artifacts/prototype/index.html"
+                : $"Artifacts/{unit.Id}/{role.Id}.md";
+
+            string prompt =
+                $"Company directive: {run.Directive}\n\n"
+                + $"Unit task: {task.Title} — {task.Description}\n\n"
+                + $"Your role: {role.Title}. {role.DeliverableScope}\n\n"
+                + (prototype
+                    ? "Produce a tiny playable prototype as one self-contained HTML file "
+                      + "using canvas 2D. No external assets, no libraries, no network. "
+                      + "Use keyboard controls, a score, a win/lose state and restart. "
+                      + "Write it with the WriteFile tool to Artifacts/prototype/index.html. "
+                    : $"Write your deliverable with the WriteFile tool to {artifactPath}. ")
+                + "Keep it focused and short. Return a 3-5 line summary of what you produced.";
+
+            string result = await invoker.RunAsync(
+                new CompanyAgentRequest(
+                    company, store, role, unit, agent, run.Directive, prompt),
+                cancellationToken).ConfigureAwait(false);
+
+            bool looksHtml = LooksLikeHtml(result);
+            if (looksHtml) artifactPath = "Artifacts/prototype/index.html";
+            CompanyArtifacts.Ensure(store, artifactPath, result);
+            artifacts.Add(artifactPath);
+            summaries.Add($"{role.Title}: {result}");
+            messages.Add(new CompanyMessage
+            {
+                FromRoleId = role.Id,
+                ToRoleId = manager?.Id ?? company.ExecutiveRoleId,
+                Kind = CompanyMessageKind.Report,
+                Subject = $"{role.Title} — {task.Title}",
+                Body = result,
+                TaskId = task.Id,
+            });
+        }
+
+        if (manager is not null
+            && members.Any(role => !string.Equals(role.Id, manager.Id, StringComparison.OrdinalIgnoreCase))
+            && FindAgent(store, manager) is { } managerAgent)
+        {
+            string synthesisPrompt =
+                $"Company directive: {run.Directive}\n\n"
+                + $"Your unit task: {task.Title} — {task.Description}\n\n"
+                + $"Your team reported:\n{string.Join("\n\n", summaries)}\n\n"
+                + "Consolidate the team's work into the unit deliverable. Keep the "
+                + "artifact paths. Point out any gap. Write a short summary with the "
+                + "WriteFile tool to Artifacts/" + unit.Id + "/summary.md.";
+            string synthesis = await invoker.RunAsync(
+                new CompanyAgentRequest(
+                    company, store, manager, unit, managerAgent,
+                    run.Directive, synthesisPrompt),
+                cancellationToken).ConfigureAwait(false);
+            string path = $"Artifacts/{unit.Id}/summary.md";
+            CompanyArtifacts.Ensure(store, path, synthesis);
+            artifacts.Add(path);
+            summaries.Add($"{manager.Title} summary: {synthesis}");
+            messages.Add(new CompanyMessage
+            {
+                FromRoleId = manager.Id,
+                ToRoleId = company.ExecutiveRoleId,
+                Kind = CompanyMessageKind.Report,
+                Subject = $"{unit.Name} summary",
+                Body = synthesis,
+                TaskId = task.Id,
+            });
+        }
+
+        return new UnitRun(
+            [.. artifacts.Distinct(StringComparer.OrdinalIgnoreCase)],
+            messages,
+            string.Join("\n\n", summaries));
+    }
+
+    private static StudioAgentDefinition? FindAgent(CompanyStore store, CompanyRole role)
+    {
+        if (string.IsNullOrWhiteSpace(role.AgentId)) return null;
+        return store.Agents.Load().Agents.FirstOrDefault(agent =>
+            string.Equals(agent.Id, role.AgentId, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static string PlanText(CompanyPlan? plan)
+    {
+        if (plan is null) return "(no plan)";
+        var text = new StringBuilder(plan.Summary);
+        foreach (CompanyTask task in plan.Tasks)
+            text.AppendLine().Append($"- {task.Title}: {task.Deliverable}");
+        return text.ToString();
+    }
+
+    private static string ResultsText(CompanyRun run) =>
+        string.Join(
+            "\n\n",
+            run.Tasks.Select(task =>
+                $"### {task.Title} ({task.Status})\n{task.Result}\n"
+                + $"Artifacts: {string.Join(", ", task.ArtifactPaths)}"));
+
+    private static bool LooksLikeHtml(string text) =>
+        text.Contains("<html", StringComparison.OrdinalIgnoreCase)
+        || text.Contains("<!doctype html", StringComparison.OrdinalIgnoreCase)
+        || text.Contains("<canvas", StringComparison.OrdinalIgnoreCase);
+
+    private static CompanyRun ReplaceTask(
+        CompanyRun run,
+        string taskId,
+        CompanyTask replacement) =>
+        run with
+        {
+            Tasks =
+            [
+                .. run.Tasks.Select(task =>
+                    string.Equals(task.Id, taskId, StringComparison.OrdinalIgnoreCase)
+                        ? replacement
+                        : task),
+            ],
+        };
+
+    private void Notify() => Changed?.Invoke();
+
+    private sealed record UnitRun(
+        IReadOnlyList<string> Artifacts,
+        IReadOnlyList<CompanyMessage> Messages,
+        string Summary);
+}

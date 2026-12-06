@@ -1,0 +1,232 @@
+using System.Text;
+using SharpMind.Inference.Chat;
+using SharpMind.Studio.Core.Agents;
+using SharpMind.Studio.Core.Chat;
+using SharpMind.Studio.Core.Company;
+using SharpMind.Studio.Core.Inference;
+using SharpMind.Studio.Core.OpenRouter;
+using SharpMind.Studio.Services.Chat;
+
+namespace SharpMind.Studio.Services.Company;
+
+/// <summary>Everything one company role needs for one task.</summary>
+public sealed record CompanyAgentRequest(
+    CompanyDocument Company,
+    CompanyStore Store,
+    CompanyRole Role,
+    CompanyUnit? Unit,
+    StudioAgentDefinition Agent,
+    string Directive,
+    string Task,
+    LoadedStudioModel? CurrentModel = null,
+    ResolvedInference? CurrentProfile = null);
+
+/// <summary>Runs one company role. Implemented by the local/remote invoker and faked in tests.</summary>
+public interface ICompanyAgentInvoker
+{
+    Task<string> RunAsync(
+        CompanyAgentRequest request,
+        CancellationToken cancellationToken = default);
+}
+
+/// <summary>
+/// Runs one company role on the first usable model target. Remote roles are the
+/// normal path; a local target works when the caller already has a local model
+/// loaded. Compute hosts are inference-only, so they cannot run company roles
+/// that need file tools.
+/// </summary>
+public sealed class CompanyAgentInvoker(
+    StudioAgentRunner localRunner,
+    OpenRouterSettingsService openRouter,
+    OpenRouterChatBackend remoteBackend) : ICompanyAgentInvoker
+{
+    public async Task<string> RunAsync(
+        CompanyAgentRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        string prompt = BuildPrompt(request);
+        var factory = new CompanyToolFactory(request.Company, request.Store.Root);
+        var failures = new List<string>();
+
+        foreach (AgentModelChoice choice in request.Agent.EffectiveModelChain())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                string? result = choice.Kind switch
+                {
+                    AgentModelKind.Inherit => request.CurrentModel is null
+                        ? null
+                        : await RunLocalAsync(
+                            request, choice, prompt, factory, cancellationToken)
+                            .ConfigureAwait(false),
+                    AgentModelKind.Local => await RunLocalAsync(
+                        request, choice, prompt, factory, cancellationToken)
+                        .ConfigureAwait(false),
+                    AgentModelKind.Remote => await RunRemoteAsync(
+                        request, choice, prompt, factory, cancellationToken)
+                        .ConfigureAwait(false),
+                    AgentModelKind.Compute => throw new NotSupportedException(
+                        "A Compute host is inference-only and cannot run a company role "
+                        + "that needs file tools. Use a local model or a remote provider."),
+                    _ => null,
+                };
+
+                if (!string.IsNullOrWhiteSpace(result)) return result;
+                failures.Add($"{ChoiceLabel(choice)}: no answer");
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                failures.Add($"{ChoiceLabel(choice)}: {ex.Message}");
+            }
+        }
+
+        throw new InvalidOperationException(
+            $"Company role '{request.Role.Title}' has no available model. Tried: "
+            + (failures.Count == 0 ? "no targets" : string.Join(", ", failures))
+            + ".");
+    }
+
+    private async Task<string?> RunLocalAsync(
+        CompanyAgentRequest request,
+        AgentModelChoice choice,
+        string prompt,
+        CompanyToolFactory factory,
+        CancellationToken cancellationToken)
+    {
+        StudioAgentDefinition effective = request.Agent with
+        {
+            Rules = prompt,
+            ModelChain = [choice],
+            MaxToolCalls = Math.Max(1, request.Company.Budget.MaxToolCallsPerRole),
+        };
+
+        return await localRunner.RunAsync(
+            effective,
+            request.Task,
+            request.CurrentModel,
+            request.CurrentProfile,
+            cancellationToken,
+            depth: 0,
+            sessionId: null,
+            sessionCommands: null,
+            workMode: true,
+            toolsFactory: agent => factory.Build(agent, prompt),
+            nestedDelegates: false).ConfigureAwait(false);
+    }
+
+    private async Task<string?> RunRemoteAsync(
+        CompanyAgentRequest request,
+        AgentModelChoice choice,
+        string prompt,
+        CompanyToolFactory factory,
+        CancellationToken cancellationToken)
+    {
+        string providerId = RemoteProviders.NormalizeId(choice.ProviderId);
+        RemoteProviderPreset preset = RemoteProviders.Find(providerId);
+        if (!openRouter.ConnectionFor(providerId).IsUsable) return null;
+
+        string model = choice.Model?.Trim() ?? "";
+        if (model.Length == 0) return null;
+
+        var document = new ChatSessionDocument
+        {
+            Id = $"company-{Guid.NewGuid():n}",
+            Name = request.Agent.Name,
+            ModelPath = "openrouter",
+            Provider = "openrouter",
+            RemoteProvider = providerId,
+            RemoteModel = model,
+            FamilyId = providerId,
+            FamilyName = preset.Name,
+            Mode = "company",
+            SystemPrompt = prompt,
+            Messages =
+            [
+                ChatMessage.User(request.Task, "You"),
+                ChatMessage.Agent("", request.Agent.Name),
+            ],
+            Overrides = new InferenceOverrides
+            {
+                Temperature = request.Agent.Temperature,
+                Seed = request.Agent.Seed,
+            },
+        };
+        ChatMessage assistant = document.Messages[^1];
+
+        string? validation = remoteBackend.Validate(document);
+        if (validation is not null)
+            throw new InvalidOperationException(validation);
+
+        await remoteBackend.RunTurnAsync(
+            new ChatBackendContext
+            {
+                Document = document,
+                Assistant = assistant,
+                UserText = request.Task,
+                Agent = factory.Build(request.Agent, prompt),
+                SetStatus = _ => { },
+                Notify = () => { },
+            },
+            cancellationToken).ConfigureAwait(false);
+
+        string answer = assistant.Content.Trim();
+        return answer.Length == 0
+            ? $"Role '{request.Role.Title}' produced no text."
+            : answer;
+    }
+
+    private static string BuildPrompt(CompanyAgentRequest request)
+    {
+        CompanyDocument company = request.Company;
+        var text = new StringBuilder();
+        text.AppendLine($"You are {request.Role.Title} at {company.Name}.");
+        if (!string.IsNullOrWhiteSpace(company.Mission))
+            text.AppendLine($"Company mission: {company.Mission.Trim()}");
+        if (!string.IsNullOrWhiteSpace(company.Principles))
+            text.AppendLine($"Company principles: {company.Principles.Trim()}");
+        if (request.Unit is { } unit)
+        {
+            text.AppendLine($"Your unit: {unit.Name}. {unit.Mission}".Trim());
+        }
+        if (!string.IsNullOrWhiteSpace(request.Role.DeliverableScope))
+            text.AppendLine($"Your scope: {request.Role.DeliverableScope.Trim()}");
+
+        CompanyRole? manager = company.Role(request.Role.ReportsToRoleId);
+        if (manager is not null)
+            text.AppendLine($"You report to {manager.Title}.");
+
+        text.AppendLine($"Current company directive: {request.Directive.Trim()}");
+        text.AppendLine();
+        text.AppendLine("Company handbook:");
+        text.AppendLine(Truncate(request.Store.ReadHandbook(), 6000));
+        text.AppendLine("Decisions:");
+        text.AppendLine(Truncate(request.Store.ReadDecisions(), 3000));
+        text.AppendLine();
+        text.AppendLine(request.Agent.Rules);
+        text.AppendLine();
+        text.AppendLine(AgentPromptText.DelegatedTask);
+        return text.ToString().Trim();
+    }
+
+    private static string Truncate(string text, int max) =>
+        string.IsNullOrWhiteSpace(text)
+            ? "(none yet)"
+            : text.Length <= max
+                ? text.Trim()
+                : text[..max].TrimEnd() + "\n[truncated]";
+
+    private static string ChoiceLabel(AgentModelChoice choice) => choice.Kind switch
+    {
+        AgentModelKind.Inherit => "inherit",
+        AgentModelKind.Local => $"local {choice.Model ?? "?"}",
+        AgentModelKind.Remote => $"remote {choice.ProviderId ?? "?"}/{choice.Model ?? "?"}",
+        AgentModelKind.Compute => $"compute {choice.ProviderId ?? "?"}/{choice.Model ?? "?"}",
+        _ => choice.Kind.ToString(),
+    };
+}

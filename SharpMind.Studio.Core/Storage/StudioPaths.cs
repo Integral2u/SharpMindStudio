@@ -50,6 +50,7 @@ public static class StudioPaths
     public static string McpOAuthFile => Path.Combine(Projects, "mcp-oauth.json");
     public static string McpOAuthKeyFile => Path.Combine(Projects, "mcp-oauth.key");
     public static string Compute => Path.Combine(Root, "Compute");
+    public static string Companies => Path.Combine(Root, "Companies");
     public static string Gateway => Path.Combine(Projects, "Gateway");
 
     public static void EnsureCreated()
@@ -66,6 +67,7 @@ public static class StudioPaths
         Directory.CreateDirectory(WorkspaceArchives);
         Directory.CreateDirectory(Skills);
         Directory.CreateDirectory(Compute);
+        Directory.CreateDirectory(Companies);
     }
 
     private static string GetBase()

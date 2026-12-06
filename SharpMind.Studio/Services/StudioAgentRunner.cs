@@ -54,7 +54,9 @@ public sealed class StudioAgentRunner
         int depth = 0,
         string? sessionId = null,
         CommandAccessLayer? sessionCommands = null,
-        bool workMode = true)
+        bool workMode = true,
+        Func<StudioAgentDefinition, IAgentBuilder?>? toolsFactory = null,
+        bool nestedDelegates = true)
     {
         ArgumentNullException.ThrowIfNull(agent);
         ArgumentException.ThrowIfNullOrWhiteSpace(task);
@@ -65,12 +67,14 @@ public sealed class StudioAgentRunner
 
         try
         {
-            IAgentBuilder? tools = _work.CreateAgentTools(
-                agent,
-                sessionId: sessionId,
-                familyId: loaded.Descriptor.Family.Id,
-                modelPath: loaded.Descriptor.Path,
-                sessionCommands: sessionCommands);
+            IAgentBuilder? tools = toolsFactory is not null
+                ? toolsFactory(agent)
+                : _work.CreateAgentTools(
+                    agent,
+                    sessionId: sessionId,
+                    familyId: loaded.Descriptor.Family.Id,
+                    modelPath: loaded.Descriptor.Path,
+                    sessionCommands: sessionCommands);
             if (tools is AgentBuilder builder)
             {
                 builder.WithAdditionalSystemPrompt(AgentPromptText.DelegatedTask);
@@ -81,9 +85,12 @@ public sealed class StudioAgentRunner
                     ?? _plugins.FindCompactor(_theme.PluginCompactor);
             }
 
-            AddNestedDelegate(
-                tools, agent, loaded, profile, depth, cancellationToken,
-                sessionId, sessionCommands, workMode);
+            if (nestedDelegates)
+            {
+                AddNestedDelegate(
+                    tools, agent, loaded, profile, depth, cancellationToken,
+                    sessionId, sessionCommands, workMode);
+            }
             IChatSession session = CreateSession(loaded, profile, agent, tools);
             try
             {

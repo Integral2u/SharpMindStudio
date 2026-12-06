@@ -1,0 +1,808 @@
+@page "/company"
+@implements IDisposable
+@using SharpMind.Studio.Core.Agents
+@using SharpMind.Studio.Core.Company
+@using SharpMind.Studio.Core.OpenRouter
+@using SharpMind.Studio.Core.Work
+@using SharpMind.Studio.Services.Company
+@inject CompanyRunService Runs
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+
+<PageTitle>Company - SharpMind Studio</PageTitle>
+
+@if (_store is null)
+{
+    <div class="spread" style="align-items:flex-start; margin-bottom:1rem;">
+        <div class="hero-copy">
+            <div class="eyebrow">Company</div>
+            <h1>Give the work a structure.</h1>
+            <p>
+                A company has a mission, teams and reporting lines. Managers plan, the
+                Executive Assistant consolidates, and the CEO approves before anything runs.
+            </p>
+        </div>
+    </div>
+
+    @if (_error is not null)
+    {
+        <div class="error-line" style="margin-bottom:1rem;">@_error</div>
+    }
+
+    <div class="row" style="gap:.6rem; margin-bottom:1rem; flex-wrap:wrap; align-items:flex-end;">
+        <div class="field" style="min-width:18rem;">
+            <label class="field-label" for="company-name">New company</label>
+            <input id="company-name" class="input" @bind="_newName" placeholder="Company name" />
+        </div>
+        <button type="button" class="button" @onclick="CreateBlankAsync" disabled="@_busy">Create empty</button>
+        <div class="field" style="min-width:18rem;">
+            <label class="field-label" for="company-template">Template</label>
+            <select id="company-template" class="input" @bind="_templateId">
+                @foreach (CompanyTemplates.Template template in CompanyTemplates.All)
+                {
+                    <option value="@template.Id">@template.Name</option>
+                }
+            </select>
+        </div>
+        <button type="button" class="button primary" @onclick="CreateFromTemplateAsync" disabled="@_busy">
+            Create from template
+        </button>
+    </div>
+
+    <section class="panel">
+        <div class="panel-head">
+            <div>
+                <div class="eyebrow">Companies</div>
+                <h2>@_companies.Count</h2>
+            </div>
+            <span class="small faint">Each company has its own workspace and agent roster.</span>
+        </div>
+        <div class="panel-body">
+            @if (_companies.Count == 0)
+            {
+                <div class="empty">No companies yet. Create an empty company or start from the game template.</div>
+            }
+            else
+            {
+                <table class="table">
+                    <thead>
+                        <tr><th>Company</th><th>Mission</th><th class="num">Units</th><th class="num">Roles</th><th>Updated</th><th></th></tr>
+                    </thead>
+                    <tbody>
+                        @foreach (CompanySummary company in _companies)
+                        {
+                            <tr>
+                                <td><a href="/company?id=@company.Id">@company.Name</a></td>
+                                <td class="small faint">@company.Mission</td>
+                                <td class="num">@company.Units</td>
+                                <td class="num">@company.Roles</td>
+                                <td class="small faint">@company.UpdatedUtc.ToLocalTime().ToString("g")</td>
+                                <td><a class="button" href="/company?id=@company.Id">Open</a></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        </div>
+    </section>
+}
+else
+{
+    CompanyDocument company = _draftCompany!;
+    <div class="spread" style="align-items:flex-start; margin-bottom:.5rem;">
+        <div class="hero-copy">
+            <div class="eyebrow">Company · @company.Name</div>
+            <h1>@company.Mission</h1>
+            <p class="small faint">
+                @company.Units.Count unit(s) · @company.Roles.Count role(s) ·
+                spend limit $@company.Budget.SpendLimit.ToString("0.00")
+            </p>
+        </div>
+        <div class="row">
+            <a class="button" href="/company">All companies</a>
+            <button type="button" class="button" @onclick="ToggleEdit" disabled="@_busy">
+                @(_editing ? "Close editor" : "Edit")
+            </button>
+        </div>
+    </div>
+
+    @if (_error is not null)
+    {
+        <div class="error-line" style="margin-bottom:1rem;">@_error</div>
+    }
+
+    @if (_editing)
+    {
+        <section class="panel" style="margin-bottom:1rem;">
+            <div class="panel-head">
+                <div><div class="eyebrow">Editor</div><h2>Mission and org chart</h2></div>
+                <button type="button" class="button primary" @onclick="SaveOrgAsync" disabled="@_busy">Save company</button>
+            </div>
+            <div class="panel-body stack">
+                <div class="field">
+                    <label class="field-label" for="company-mission">Mission</label>
+                    <textarea id="company-mission" class="input" rows="3" @bind="_missionDraft"></textarea>
+                </div>
+                <div class="row" style="gap:.6rem; align-items:flex-end; flex-wrap:wrap;">
+                    <div class="field" style="min-width:16rem;">
+                        <label class="field-label">Add a unit</label>
+                        <input class="input" @bind="_newUnitName" placeholder="Team name" />
+                    </div>
+                    <div class="field" style="min-width:12rem;">
+                        <label class="field-label">Parent</label>
+                        <select class="input" @bind="_newUnitParent">
+                            <option value="">Top level</option>
+                            @foreach (CompanyUnit unit in company.Units)
+                            {
+                                <option value="@unit.Id">@unit.Name</option>
+                            }
+                        </select>
+                    </div>
+                    <button type="button" class="button" @onclick="AddUnit">Add unit</button>
+                </div>
+
+                <div class="table-scroll">
+                    <table class="table">
+                        <thead><tr><th>Unit</th><th>Mission</th><th>Parent</th><th>Manager</th><th></th></tr></thead>
+                        <tbody>
+                            @foreach (CompanyUnit unit in company.Units.OrderBy(UnitOrder))
+                            {
+                                <tr>
+                                    <td><input class="input" value="@unit.Name" @onchange="e => UpdateUnit(unit.Id, u => u with { Name = Text(e) })" /></td>
+                                    <td><input class="input" value="@unit.Mission" @onchange="e => UpdateUnit(unit.Id, u => u with { Mission = Text(e) })" /></td>
+                                    <td>
+                                        <select class="input" value="@unit.ParentUnitId" @onchange="e => UpdateUnit(unit.Id, u => u with { ParentUnitId = NullableText(e) })">
+                                            <option value="">Top level</option>
+                                            @foreach (CompanyUnit parent in company.Units.Where(other => other.Id != unit.Id))
+                                            {
+                                                <option value="@parent.Id">@parent.Name</option>
+                                            }
+                                        </select>
+                                    </td>
+                                    <td>
+                                        <select class="input" value="@unit.ManagerRoleId" @onchange="e => UpdateUnit(unit.Id, u => u with { ManagerRoleId = NullableText(e) })">
+                                            <option value="">No manager</option>
+                                            @foreach (CompanyRole role in company.Roles.Where(role => role.UnitId == unit.Id))
+                                            {
+                                                <option value="@role.Id">@role.Title</option>
+                                            }
+                                        </select>
+                                    </td>
+                                    <td><button type="button" class="button danger" @onclick="() => RemoveUnit(unit.Id)">Remove</button></td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+
+                <div class="table-scroll">
+                    <table class="table">
+                        <thead><tr><th>Role</th><th>Agent</th><th>Unit</th><th>Reports to</th><th>Authority</th><th></th></tr></thead>
+                        <tbody>
+                            @foreach (CompanyRole role in company.Roles.OrderBy(role => role.Title, StringComparer.OrdinalIgnoreCase))
+                            {
+                                <tr>
+                                    <td><input class="input" value="@role.Title" @onchange="e => UpdateRole(role.Id, r => r with { Title = Text(e) })" /></td>
+                                    <td>
+                                        <select class="input" value="@role.AgentId" @onchange="e => UpdateRole(role.Id, r => r with { AgentId = Text(e) })">
+                                            @foreach (StudioAgentDefinition agent in _draftAgents.Agents)
+                                            {
+                                                <option value="@agent.Id">@agent.Name</option>
+                                            }
+                                        </select>
+                                    </td>
+                                    <td>
+                                        <select class="input" value="@role.UnitId" @onchange="e => UpdateRole(role.Id, r => r with { UnitId = Text(e) })">
+                                            @foreach (CompanyUnit unit in company.Units)
+                                            {
+                                                <option value="@unit.Id">@unit.Name</option>
+                                            }
+                                        </select>
+                                    </td>
+                                    <td>
+                                        <select class="input" value="@role.ReportsToRoleId" @onchange="e => UpdateRole(role.Id, r => r with { ReportsToRoleId = NullableText(e) })">
+                                            <option value="">CEO</option>
+                                            @foreach (CompanyRole other in company.Roles.Where(other => other.Id != role.Id))
+                                            {
+                                                <option value="@other.Id">@other.Title</option>
+                                            }
+                                        </select>
+                                    </td>
+                                    <td>
+                                        <select class="input" value="@role.Authority" @onchange="e => UpdateRole(role.Id, r => r with { Authority = ParseAuthority(e) })">
+                                            <option value="Decide">Decide</option>
+                                            <option value="AskWhenUnsure">Ask when unsure</option>
+                                            <option value="AskForExternal">Ask for external</option>
+                                        </select>
+                                    </td>
+                                    <td><button type="button" class="button danger" @onclick="() => RemoveRole(role.Id)">Remove</button></td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+
+                <div class="row" style="gap:.6rem; align-items:flex-end; flex-wrap:wrap;">
+                    <div class="field" style="min-width:14rem;">
+                        <label class="field-label">New agent</label>
+                        <input class="input" @bind="_newAgentName" placeholder="Name" />
+                    </div>
+                    <div class="field" style="min-width:14rem;">
+                        <label class="field-label">Title</label>
+                        <input class="input" @bind="_newAgentTitle" placeholder="Role title" />
+                    </div>
+                    <div class="field" style="min-width:16rem;">
+                        <label class="field-label">Unit</label>
+                        <select class="input" @bind="_newAgentUnit">
+                            @foreach (CompanyUnit unit in company.Units)
+                            {
+                                <option value="@unit.Id">@unit.Name</option>
+                            }
+                        </select>
+                    </div>
+                    <button type="button" class="button" @onclick="AddAgentAndRole">Add agent</button>
+                </div>
+            </div>
+        </section>
+    }
+
+    <div class="company-grid">
+        <section class="panel">
+            <div class="panel-head">
+                <div><div class="eyebrow">Directive</div><h2>What should the company do?</h2></div>
+            </div>
+            <div class="panel-body stack">
+                <textarea class="input" rows="4" @bind="_directive"
+                          placeholder="Ideate and design a simple 2D game. No 3D. Include a tiny playable prototype."></textarea>
+                <div class="row" style="gap:.5rem; flex-wrap:wrap;">
+                    <button type="button" class="button primary" @onclick="PlanAsync"
+                            disabled="@(_busy || string.IsNullOrWhiteSpace(_directive) || Runs.IsRunning(company.Id))">
+                        Plan
+                    </button>
+                    @if (_run is { Phase: CompanyPhase.AwaitingApproval })
+                    {
+                        <button type="button" class="button primary" @onclick="ExecuteAsync" disabled="@_busy">
+                            Approve plan and run
+                        </button>
+                    }
+                    @if (_run is { Phase: CompanyPhase.Executing } || Runs.IsRunning(company.Id))
+                    {
+                        <button type="button" class="button danger" @onclick="() => Runs.Stop(company.Id)">Stop</button>
+                    }
+                </div>
+                @if (_run is not null)
+                {
+                    <div class="small faint">
+                        Run @_run.Id · <span class="status @PhaseClass(_run.Phase)">@_run.Phase</span>
+                        @if (!string.IsNullOrWhiteSpace(_run.Error))
+                        {
+                            <span class="error-line"> @_run.Error</span>
+                        }
+                    </div>
+                }
+                @if (_runs.Count > 1)
+                {
+                    <div class="field">
+                        <label class="field-label">Previous runs</label>
+                        <select class="input" value="@(_run?.Id)" @onchange="SelectRun">
+                            @foreach (CompanyRun run in _runs)
+                            {
+                                <option value="@run.Id">@run.StartedUtc.ToLocalTime().ToString("g") · @run.Directive</option>
+                            }
+                        </select>
+                    </div>
+                }
+            </div>
+        </section>
+
+        <section class="panel">
+            <div class="panel-head">
+                <div><div class="eyebrow">Org chart</div><h2>@company.Units.Count unit(s)</h2></div>
+                <span class="small faint">@company.Roles.Count role(s)</span>
+            </div>
+            <div class="panel-body">
+                @if (company.Units.Count == 0)
+                {
+                    <div class="empty">No units yet. Open Edit to add the first team.</div>
+                }
+                else
+                {
+                    @foreach (CompanyUnit unit in company.Units.OrderBy(UnitOrder))
+                    {
+                        CompanyRole? manager = company.Role(unit.ManagerRoleId);
+                        <div class="company-unit" style="margin-left:@(UnitDepth(unit) * 1.1)rem;">
+                            <div class="spread">
+                                <strong>@unit.Name</strong>
+                                <span class="small faint">@(manager?.Title ?? "solo")</span>
+                            </div>
+                            <div class="small faint">@unit.Mission</div>
+                        </div>
+                    }
+                }
+            </div>
+        </section>
+    </div>
+
+    @if (_run?.Plan is not null)
+    {
+        <section class="panel" style="margin-top:1rem;">
+            <div class="panel-head">
+                <div><div class="eyebrow">Plan</div><h2>@_run.Plan.Tasks.Count task(s)</h2></div>
+                <span class="small faint">@_run.Plan.Summary</span>
+            </div>
+            <div class="panel-body">
+                <table class="table">
+                    <thead><tr><th>Task</th><th>Unit</th><th>Owner</th><th>Deliverable</th><th>Status</th><th>Artifacts</th></tr></thead>
+                    <tbody>
+                        @foreach (CompanyTask task in _run.Tasks)
+                        {
+                            <tr>
+                                <td>@task.Title</td>
+                                <td>@UnitName(task.UnitId)</td>
+                                <td>@RoleTitle(task.OwnerRoleId)</td>
+                                <td class="small faint">@task.Deliverable</td>
+                                <td><span class="status @TaskClass(task.Status)">@task.Status</span></td>
+                                <td class="small faint">@string.Join(", ", task.ArtifactPaths)</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    }
+
+    @if (_run is not null)
+    {
+        <section class="panel" style="margin-top:1rem;">
+            <div class="panel-head">
+                <div><div class="eyebrow">Timeline</div><h2>@VisibleMessages.Count entry(s)</h2></div>
+                <label class="tool-toggle small">
+                    <input type="checkbox" checked="@_showAll" @onchange="ToggleShowAll" />
+                    <span>Show all activity</span>
+                </label>
+            </div>
+            <div class="panel-body stack">
+                @if (VisibleMessages.Count == 0)
+                {
+                    <div class="empty">No reports or escalations yet.</div>
+                }
+                @foreach (CompanyMessage message in VisibleMessages)
+                {
+                    <div class="company-message @MessageClass(message.Kind)">
+                        <div class="spread">
+                            <strong>@message.Subject</strong>
+                            <span class="small faint">@message.Kind · @message.CreatedUtc.ToLocalTime().ToString("HH:mm:ss")</span>
+                        </div>
+                        <div class="small faint">@RoleTitle(message.FromRoleId) → @(string.IsNullOrWhiteSpace(message.ToRoleId) ? "CEO" : RoleTitle(message.ToRoleId))</div>
+                        <div class="company-message-body">@message.Body</div>
+                    </div>
+                }
+            </div>
+        </section>
+
+        @if (_run.ArtifactPaths.Count > 0)
+        {
+            <section class="panel" style="margin-top:1rem;">
+                <div class="panel-head">
+                    <div><div class="eyebrow">Artifacts</div><h2>@_run.ArtifactPaths.Count file(s)</h2></div>
+                </div>
+                <div class="panel-body stack">
+                    @foreach (string path in _run.ArtifactPaths)
+                    {
+                        <div class="spread">
+                            <span class="mono small">@path</span>
+                            <div class="row">
+                                <a class="button" href="@ArtifactUrl(path)" target="_blank" rel="noopener">Open</a>
+                                @if (path.EndsWith(".html", StringComparison.OrdinalIgnoreCase))
+                                {
+                                    <button type="button" class="button primary" @onclick="() => _previewPath = path">Play</button>
+                                }
+                            </div>
+                        </div>
+                    }
+                </div>
+            </section>
+        }
+    }
+
+    @if (_previewPath is not null)
+    {
+        <div class="tune-modal-backdrop" @onclick="() => _previewPath = null">
+            <div class="tune-modal company-preview" @onclick:stopPropagation="true">
+                <div class="tune-modal-head">
+                    <span class="mono small">@_previewPath</span>
+                    <button type="button" class="button" @onclick="() => _previewPath = null">Close</button>
+                </div>
+                <iframe title="Company artifact" sandbox="allow-scripts"
+                        src="@ArtifactUrl(_previewPath)"></iframe>
+            </div>
+        </div>
+    }
+}
+
+@code {
+    [Microsoft.AspNetCore.Components.SupplyParameterFromQuery(Name = "id")]
+    public string? Id { get; set; }
+
+    private IReadOnlyList<CompanySummary> _companies = [];
+    private CompanyStore? _store;
+    private CompanyDocument? _draftCompany;
+    private StudioAgentsDocument _draftAgents = new();
+    private IReadOnlyList<CompanyRun> _runs = [];
+    private CompanyRun? _run;
+    private string _directive = "";
+    private bool _busy;
+    private string? _error;
+    private bool _editing;
+    private bool _showAll;
+    private string? _previewPath;
+    private string _newName = "";
+    private string _templateId = "entertainment-game";
+    private string _missionDraft = "";
+    private string _newUnitName = "";
+    private string _newUnitParent = "";
+    private string _newAgentName = "";
+    private string _newAgentTitle = "";
+    private string _newAgentUnit = "";
+    private string? _loadedId;
+
+    private IReadOnlyList<CompanyMessage> VisibleMessages =>
+        _run is null
+            ? []
+            : _run.VisibleMessages(_showAll);
+
+    protected override void OnInitialized()
+    {
+        Runs.Changed += OnRunsChanged;
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _companies = CompanyWorkspaces.List();
+        if (string.Equals(_loadedId, Id, StringComparison.OrdinalIgnoreCase)) return;
+        _loadedId = Id;
+        await LoadAsync();
+    }
+
+    public void Dispose() => Runs.Changed -= OnRunsChanged;
+
+    private void OnRunsChanged() => _ = InvokeAsync(async () =>
+    {
+        await ReloadRunsAsync();
+        StateHasChanged();
+    });
+
+    private async Task LoadAsync()
+    {
+        _store = null;
+        _draftCompany = null;
+        _run = null;
+        _runs = [];
+        _error = null;
+        if (string.IsNullOrWhiteSpace(Id)) return;
+
+        _store = CompanyStore.ForId(Id);
+        _draftCompany = _store.Load();
+        if (string.IsNullOrWhiteSpace(_draftCompany.Name))
+        {
+            _error = "That company was not found.";
+            _store = null;
+            return;
+        }
+
+        _draftAgents = _store.Agents.Load();
+        _missionDraft = _draftCompany.Mission;
+        _showAll = _draftCompany.ShowAllActivity;
+        _newUnitParent = _draftCompany.Units.FirstOrDefault()?.Id ?? "";
+        _newAgentUnit = _draftCompany.Units.FirstOrDefault()?.Id ?? "";
+        await ReloadRunsAsync();
+        await Task.CompletedTask;
+    }
+
+    private async Task ReloadRunsAsync()
+    {
+        if (_store is null) return;
+        _runs = new CompanyRunStore(_store.Root).List();
+        if (_run is null || !_runs.Any(run => run.Id == _run.Id))
+            _run = _runs.FirstOrDefault();
+        else
+            _run = _runs.First(run => run.Id == _run.Id);
+        await Task.CompletedTask;
+    }
+
+    private async Task CreateBlankAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_newName)) return;
+        _busy = true;
+        try
+        {
+            CompanyStore store = CompanyWorkspaces.Create(_newName);
+            Nav.NavigateTo($"/company?id={store.Load().Id}");
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task CreateFromTemplateAsync()
+    {
+        _busy = true;
+        try
+        {
+            CompanyTemplates.Template template =
+                CompanyTemplates.All.First(item => item.Id == _templateId);
+            string name = string.IsNullOrWhiteSpace(_newName) ? template.Document.Name : _newName;
+            CompanyStore store = CompanyWorkspaces.CreateFromTemplate(template, name);
+            Nav.NavigateTo($"/company?id={store.Load().Id}");
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task PlanAsync()
+    {
+        if (_store is null || _draftCompany is null || string.IsNullOrWhiteSpace(_directive)) return;
+        _busy = true;
+        _error = null;
+        try
+        {
+            _run = await Runs.PlanAsync(_store, _directive);
+            _directive = "";
+            await ReloadRunsAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task ExecuteAsync()
+    {
+        if (_store is null || _run is null) return;
+        _busy = true;
+        _error = null;
+        try
+        {
+            _run = await Runs.ExecuteAsync(_store, _run.Id);
+            await ReloadRunsAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task SelectRun(ChangeEventArgs args)
+    {
+        string id = args.Value?.ToString() ?? "";
+        _run = _runs.FirstOrDefault(run => run.Id == id) ?? _run;
+        await Task.CompletedTask;
+    }
+
+    private void ToggleEdit() => _editing = !_editing;
+
+    private void ToggleShowAll(ChangeEventArgs args)
+    {
+        _showAll = args.Value is true;
+    }
+
+    private async Task SaveOrgAsync()
+    {
+        if (_store is null || _draftCompany is null) return;
+        CompanyDocument candidate = _draftCompany with { Mission = _missionDraft.Trim() };
+        IReadOnlyList<string> errors = CompanyGraph.Validate(candidate);
+        if (errors.Count > 0)
+        {
+            _error = string.Join(" ", errors);
+            return;
+        }
+
+        _store.Save(candidate);
+        _store.Agents.Save(_draftAgents);
+        _draftCompany = _store.Load();
+        _editing = false;
+        _error = null;
+        await Task.CompletedTask;
+    }
+
+    private void AddUnit()
+    {
+        if (_draftCompany is null || string.IsNullOrWhiteSpace(_newUnitName)) return;
+        var unit = new CompanyUnit
+        {
+            Id = "unit-" + Guid.NewGuid().ToString("n")[..8],
+            Name = _newUnitName.Trim(),
+            Mission = "",
+            ParentUnitId = string.IsNullOrWhiteSpace(_newUnitParent) ? null : _newUnitParent,
+        };
+        _draftCompany = _draftCompany with { Units = [.. _draftCompany.Units, unit] };
+        _newUnitName = "";
+    }
+
+    private void RemoveUnit(string unitId)
+    {
+        if (_draftCompany is null) return;
+        _draftCompany = _draftCompany with
+        {
+            Units = [.. _draftCompany.Units.Where(unit => unit.Id != unitId)],
+            Roles = [.. _draftCompany.Roles
+                .Where(role => role.UnitId != unitId)
+                .Select(role => role with
+                {
+                    ReportsToRoleId = role.ReportsToRoleId is { } reports && reports == role.Id
+                        ? null
+                        : role.ReportsToRoleId,
+                })],
+        };
+    }
+
+    private void RemoveRole(string roleId)
+    {
+        if (_draftCompany is null) return;
+        _draftCompany = _draftCompany with
+        {
+            Roles = [.. _draftCompany.Roles.Where(role => role.Id != roleId)
+                .Select(role => role with
+                {
+                    ReportsToRoleId = role.ReportsToRoleId == roleId ? null : role.ReportsToRoleId,
+                })],
+            Units = [.. _draftCompany.Units.Select(unit => unit with
+            {
+                ManagerRoleId = unit.ManagerRoleId == roleId ? null : unit.ManagerRoleId,
+                MemberRoleIds = [.. unit.MemberRoleIds.Where(id => id != roleId)],
+            })],
+            ExecutiveRoleId = _draftCompany.ExecutiveRoleId == roleId
+                ? null
+                : _draftCompany.ExecutiveRoleId,
+        };
+    }
+
+    private void AddAgentAndRole()
+    {
+        if (_draftCompany is null
+            || string.IsNullOrWhiteSpace(_newAgentName)
+            || string.IsNullOrWhiteSpace(_newAgentUnit))
+        {
+            return;
+        }
+
+        string title = string.IsNullOrWhiteSpace(_newAgentTitle) ? _newAgentName : _newAgentTitle;
+        var agent = new StudioAgentDefinition
+        {
+            Id = Guid.NewGuid().ToString("n"),
+            Name = _newAgentName.Trim(),
+            Description = title.Trim(),
+            Rules = $"You are {title.Trim()} at {_draftCompany.Name}. "
+                + "Keep your work small, concrete and inside the company workspace.",
+            ModelChain =
+            [
+                new AgentModelChoice
+                {
+                    Kind = AgentModelKind.Remote,
+                    ProviderId = RemoteProviders.OpenCodeGo,
+                    Model = "deepseek-v4.1-flash",
+                },
+                new AgentModelChoice { Kind = AgentModelKind.Inherit },
+            ],
+            Permissions = new WorkPermissions
+            {
+                Read = WorkPermission.Always,
+                Write = WorkPermission.Always,
+                Delete = WorkPermission.Ask,
+                Web = WorkPermission.Ask,
+            },
+            MaxToolCalls = 20,
+            TtlMinutes = 60,
+        };
+        _draftAgents = _draftAgents with { Agents = [.. _draftAgents.Agents, agent] };
+
+        var role = new CompanyRole
+        {
+            Id = "role-" + Guid.NewGuid().ToString("n")[..8],
+            AgentId = agent.Id,
+            Title = title.Trim(),
+            UnitId = _newAgentUnit,
+            ReportsToRoleId = _draftCompany.ExecutiveRoleId,
+            Authority = CompanyAuthority.AskWhenUnsure,
+            DeliverableScope = title.Trim(),
+        };
+        _draftCompany = _draftCompany with
+        {
+            Roles = [.. _draftCompany.Roles, role],
+            Units = [.. _draftCompany.Units.Select(unit =>
+                unit.Id == role.UnitId
+                    ? unit with { MemberRoleIds = [.. unit.MemberRoleIds, role.Id] }
+                    : unit)],
+        };
+        _newAgentName = "";
+        _newAgentTitle = "";
+    }
+
+    private void UpdateUnit(string id, Func<CompanyUnit, CompanyUnit> update)
+    {
+        if (_draftCompany is null) return;
+        _draftCompany = _draftCompany with
+        {
+            Units = [.. _draftCompany.Units.Select(unit => unit.Id == id ? update(unit) : unit)],
+        };
+    }
+
+    private void UpdateRole(string id, Func<CompanyRole, CompanyRole> update)
+    {
+        if (_draftCompany is null) return;
+        _draftCompany = _draftCompany with
+        {
+            Roles = [.. _draftCompany.Roles.Select(role => role.Id == id ? update(role) : role)],
+        };
+    }
+
+    private string? RoleTitle(string? roleId) =>
+        _draftCompany?.Role(roleId)?.Title ?? (string.IsNullOrWhiteSpace(roleId) ? "CEO" : "?");
+
+    private string UnitName(string? unitId) =>
+        _draftCompany?.Unit(unitId)?.Name ?? "?";
+
+    private int UnitOrder(CompanyUnit unit) => UnitDepth(unit);
+
+    private int UnitDepth(CompanyUnit unit)
+    {
+        int depth = 0;
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        string? current = unit.Id;
+        while (!string.IsNullOrWhiteSpace(current) && seen.Add(current))
+        {
+            CompanyUnit? node = _draftCompany?.Unit(current);
+            if (node is null || string.IsNullOrWhiteSpace(node.ParentUnitId)) break;
+            depth++;
+            current = node.ParentUnitId;
+        }
+        return depth;
+    }
+
+    private string ArtifactUrl(string path) =>
+        $"/company/{_draftCompany!.Id}/artifact/{path}";
+
+    private static string Text(ChangeEventArgs args) => args.Value?.ToString() ?? "";
+
+    private static string? NullableText(ChangeEventArgs args) =>
+        string.IsNullOrWhiteSpace(args.Value?.ToString()) ? null : args.Value.ToString();
+
+    private static CompanyAuthority ParseAuthority(ChangeEventArgs args) =>
+        Enum.TryParse(args.Value?.ToString(), out CompanyAuthority value)
+            ? value
+            : CompanyAuthority.AskWhenUnsure;
+
+    private static string PhaseClass(CompanyPhase phase) => phase switch
+    {
+        CompanyPhase.Completed => "ok",
+        CompanyPhase.Failed or CompanyPhase.Stopped => "bad",
+        CompanyPhase.Executing or CompanyPhase.Planning or CompanyPhase.Reviewing => "running",
+        _ => "",
+    };
+
+    private static string TaskClass(CompanyTaskStatus status) => status switch
+    {
+        CompanyTaskStatus.Done => "ok",
+        CompanyTaskStatus.Failed or CompanyTaskStatus.Skipped => "bad",
+        CompanyTaskStatus.Running or CompanyTaskStatus.AwaitingReview => "running",
+        _ => "",
+    };
+
+    private static string MessageClass(CompanyMessageKind kind) => kind switch
+    {
+        CompanyMessageKind.Escalation or CompanyMessageKind.Question => "is-escalation",
+        CompanyMessageKind.Decision or CompanyMessageKind.Approval => "is-decision",
+        _ => "",
+    };
+}

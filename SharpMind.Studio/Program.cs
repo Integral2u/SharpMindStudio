@@ -4,6 +4,7 @@ using SharpMind.Studio.Components;
 using SharpMind.Studio.Registry;
 using SharpMind.Studio.Services;
 using SharpMind.Studio.Services.Chat;
+using SharpMind.Studio.Services.Company;
 using SharpMind.Studio.Core.Storage;
 using SharpMind.Studio.Core.Sharing;
 using SharpMind.Studio.Core.Compute;
@@ -105,6 +106,10 @@ builder.Services.AddSingleton<MarkdownService>();
 builder.Services.AddSingleton<SystemWorkSkillsService>();
 builder.Services.AddScoped<StudioAgentService>();
 builder.Services.AddScoped<StudioAgentRunner>();
+builder.Services.AddScoped<SharpMind.Studio.Services.Company.CompanyAgentInvoker>();
+builder.Services.AddScoped<SharpMind.Studio.Services.Company.ICompanyAgentInvoker>(services =>
+    services.GetRequiredService<SharpMind.Studio.Services.Company.CompanyAgentInvoker>());
+builder.Services.AddScoped<SharpMind.Studio.Services.Company.CompanyRunService>();
 builder.Services.AddSingleton<GatewayService>();
 builder.Services.AddSingleton<GatewayRateLimiter>();
 builder.Services.AddHttpForwarder();
@@ -212,6 +217,7 @@ app.UseAntiforgery();
 app.MapStaticAssets();
 app.MapGatewayEndpoints();
 app.MapComputeEndpoints();
+app.MapCompanyEndpoints();
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
 

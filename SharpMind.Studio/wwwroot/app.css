@@ -1407,3 +1407,69 @@ details.panel.settings-collapsible > summary.panel-head:hover {
 .chat-tool-warning {
     margin: 0 1.2rem .6rem;
 }
+
+/* Company console */
+.company-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 1rem;
+    margin-top: 1rem;
+}
+
+.company-unit {
+    border-left: 2px solid var(--line);
+    padding: .45rem .7rem;
+    margin: .35rem 0;
+}
+
+.company-message {
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: .7rem .85rem;
+    background: var(--overlay);
+}
+
+.company-message.is-escalation {
+    border-color: var(--warning, #c98a2e);
+}
+
+.company-message.is-decision {
+    border-color: var(--accent);
+}
+
+.company-message-body {
+    white-space: pre-wrap;
+    margin-top: .35rem;
+    font-size: .92rem;
+    max-height: 18rem;
+    overflow: auto;
+}
+
+.company-preview {
+    width: min(1040px, 94vw);
+    height: min(760px, 90vh);
+    display: flex;
+    flex-direction: column;
+}
+
+.company-preview iframe {
+    width: 100%;
+    flex: 1;
+    border: 0;
+    border-radius: 0 0 8px 8px;
+    background: #000;
+}
+
+.table-scroll {
+    overflow-x: auto;
+}
+
+.status.bad::before {
+    background: var(--danger, #d25c5c);
+}
+
+@media (max-width: 1000px) {
+    .company-grid {
+        grid-template-columns: 1fr;
+    }
+}

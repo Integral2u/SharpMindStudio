@@ -244,11 +244,18 @@
                 </div>
             }
 
+            @if (!DeviceAccess.IsGuest)
+            {
+                <NavLink class="nav-link" href="company">
+                    <span class="nav-index">05</span> Company
+                </NavLink>
+            }
+
             @if (!DeviceAccess.IsMobile && !DeviceAccess.IsGuest)
             {
                 <div class="nav-chat-row">
                     <NavLink class="nav-link" href="compute">
-                        <span class="nav-index">05</span> Compute
+                        <span class="nav-index">06</span> Compute
                         @if (Compute.RunningCount > 0)
                         {
                             <span class="nav-badge" title="@Compute.RunningCount running; billed hourly">
@@ -349,7 +356,7 @@
                 @if (!DeviceAccess.IsGuest)
                 {
                     <NavLink class="nav-link" href="training">
-                        <span class="nav-index">06</span> Training
+                        <span class="nav-index">07</span> Training
                         @if (Training.IsRunning || Rehearsal.IsRunning || Exam.IsRunning)
                         {
                             <span class="spinner-ring" title="Training active"></span>
@@ -359,13 +366,13 @@
                 @if (LayerLabAvailable && !DeviceAccess.IsGuest)
                 {
                     <NavLink class="nav-link" href="lab">
-                        <span class="nav-index">07</span> Labs
+                        <span class="nav-index">08</span> Labs
                     </NavLink>
                 }
                 @if (!DeviceAccess.IsGuest)
                 {
                     <NavLink class="nav-link" href="settings">
-                        <span class="nav-index">08</span> Settings
+                        <span class="nav-index">09</span> Settings
                     </NavLink>
                 }
             }        </nav>

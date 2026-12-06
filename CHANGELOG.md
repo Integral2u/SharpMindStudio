@@ -10,6 +10,17 @@ _Planned for 1.1.4._
 
 ### Added
 
+- **Company mode.** A third workspace beside Chat and Work, with its own mission,
+  org chart and agent roster. Units nest to arbitrary depth, roles reference
+  existing agents, and each company has its own handbook, decisions, artifacts
+  and runs. Managers prepare plan drafts, the Executive Assistant consolidates,
+  and the CEO approves the first plan before execution. Work runs sequentially;
+  reports and escalations are the default timeline, with a per-company **Show all
+  activity** toggle. External access is off by default, the spend limit starts at
+  $0, and HTML artifacts open in a sandboxed preview. The first template is an
+  Entertainment company for ideating, designing and prototyping a tiny 2D game on
+  `opencode-go` / `deepseek-v4.1-flash`.
+
 - **The assistant knows the date and time.** Every Chat and Work turn now carries
   the current local date, time and time zone, plus UTC, in the system prompt.
   `GetCurrentDateTime` is available in Chat as well as Work for an exact time
