@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Hosting;
 using SharpMind.Studio.Contracts.Billing;
 using SharpMind.Studio.Core.Company;
 using SharpMind.Studio.Registry;
@@ -7,24 +8,34 @@ namespace SharpMind.Studio.Services.Company;
 /// <summary>
 /// How many company workspaces the signed-in account may keep. The server can
 /// send MaxCompanies; until it does, the tier is the fallback: free 0, paid 1,
-/// internal unlimited. Internal handles are always unlimited.
+/// internal unlimited. Internal handles are always unlimited. A local
+/// Development build may preview Company without an account.
 /// </summary>
-public sealed record CompanyEntitlement(int MaxCompanies, int Used, string Tier, bool SignedIn)
+public sealed record CompanyEntitlement(
+    int MaxCompanies,
+    int Used,
+    string Tier,
+    bool SignedIn,
+    bool Development = false)
 {
     public bool Unlimited => MaxCompanies < 0;
-    public bool CanUse => SignedIn && (Unlimited || MaxCompanies > 0 || Used > 0);
-    public bool CanCreate => SignedIn && (Unlimited || Used < MaxCompanies);
+    public bool CanUse => Development || (SignedIn && (Unlimited || MaxCompanies > 0 || Used > 0));
+    public bool CanCreate => Development || (SignedIn && (Unlimited || Used < MaxCompanies));
 
-    public string Label => !SignedIn
-        ? "Sign in to use Company"
-        : Unlimited
-            ? "Unlimited companies"
-            : MaxCompanies <= 0
-                ? "Companies are not included on this plan"
-                : $"{Used} of {MaxCompanies} company(s)";
+    public string Label => Development
+        ? "Local development · unlimited companies"
+        : !SignedIn
+            ? "Sign in to use Company"
+            : Unlimited
+                ? "Unlimited companies"
+                : MaxCompanies <= 0
+                    ? "Companies are not included on this plan"
+                    : $"{Used} of {MaxCompanies} company(s)";
 }
 
-public sealed class CompanyEntitlementService(RegistrySession session)
+public sealed class CompanyEntitlementService(
+    RegistrySession session,
+    IHostEnvironment environment)
 {
     public CompanyEntitlement Get()
     {
@@ -49,6 +60,10 @@ public sealed class CompanyEntitlementService(RegistrySession session)
             max = -1;
         }
 
-        return new CompanyEntitlement(max, used, tier, session.IsSignedIn);
+        bool development = environment.IsDevelopment() && !session.IsSignedIn;
+        if (development) max = -1;
+
+        return new CompanyEntitlement(max, used, tier, session.IsSignedIn, development);
     }
 }
+
