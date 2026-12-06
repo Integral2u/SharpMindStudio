@@ -1473,3 +1473,19 @@ details.panel.settings-collapsible > summary.panel-head:hover {
         grid-template-columns: 1fr;
     }
 }
+
+.company-activity-filter summary {
+    cursor: pointer;
+}
+
+.company-preview img {
+    max-width: 100%;
+    max-height: 100%;
+    margin: auto;
+    object-fit: contain;
+}
+
+.company-preview audio {
+    width: calc(100% - 2rem);
+    margin: auto;
+}

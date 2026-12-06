@@ -100,6 +100,11 @@ public sealed record CompanyRun
     public List<CompanyMessage> Messages { get; init; } = [];
     public List<string> ArtifactPaths { get; init; } = [];
     public string? Error { get; init; }
+
+    /// <summary>The CEO's latest rejection note for the plan.</summary>
+    public string PlanFeedback { get; init; } = "";
+
+    public DateTimeOffset? RejectedUtc { get; init; }
     public DateTimeOffset StartedUtc { get; init; } = DateTimeOffset.UtcNow;
     public DateTimeOffset UpdatedUtc { get; init; } = DateTimeOffset.UtcNow;
     public DateTimeOffset? ApprovedUtc { get; init; }
@@ -147,6 +152,12 @@ public sealed class CompanyRunStore
         {
             return null;
         }
+    }
+
+    public void Delete(string runId)
+    {
+        string path = PathFor(runId);
+        if (File.Exists(path)) File.Delete(path);
     }
 
     public IReadOnlyList<CompanyRun> List()

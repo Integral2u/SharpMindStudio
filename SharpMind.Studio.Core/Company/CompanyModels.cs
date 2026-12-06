@@ -102,6 +102,9 @@ public sealed record CompanyDocument
     /// <summary>Default false: the console shows reports, escalations, decisions and approvals.</summary>
     public bool ShowAllActivity { get; init; }
 
+    /// <summary>Units whose full activity is visible. Empty means the default view.</summary>
+    public List<string> ShowAllUnits { get; init; } = [];
+
     /// <summary>While true the first consolidated plan always waits for the CEO.</summary>
     public bool RequireCeoPlanApproval { get; init; } = true;
 
@@ -191,6 +194,7 @@ public sealed class CompanyStore
                 Roles = [.. (document.Roles ?? [])],
                 External = document.External ?? new CompanyExternalPolicy(),
                 Budget = document.Budget ?? new CompanyBudget(),
+                ShowAllUnits = [.. (document.ShowAllUnits ?? [])],
             };
         }
         catch
@@ -212,6 +216,7 @@ public sealed class CompanyStore
             Principles = document.Principles?.Trim() ?? "",
             Units = [.. (document.Units ?? [])],
             Roles = [.. (document.Roles ?? [])],
+            ShowAllUnits = [.. (document.ShowAllUnits ?? [])],
             UpdatedUtc = DateTimeOffset.UtcNow,
         });
     }

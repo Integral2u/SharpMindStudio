@@ -61,7 +61,70 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
         };
         runs.Save(run);
         Notify();
+        return await PlanRunAsync(
+            store, company, run, runs, invoker, cancellationToken).ConfigureAwait(false);
+    }
 
+    /// <summary>
+    /// Rejects the current plan, records the CEO's feedback and runs the planning
+    /// round again on the same run. The deterministic unit tasks stay; managers
+    /// and the EA see the feedback in their prompts.
+    /// </summary>
+    public async Task<CompanyRun> RejectAsync(
+        CompanyStore store,
+        string runId,
+        string feedback,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        ArgumentException.ThrowIfNullOrWhiteSpace(runId);
+
+        CompanyDocument company = store.Load();
+        var runs = new CompanyRunStore(store.Root);
+        CompanyRun? run = runs.Load(runId)
+            ?? throw new InvalidOperationException("The company run was not found.");
+        if (run.Phase != CompanyPhase.AwaitingApproval)
+            throw new InvalidOperationException("Only a plan waiting for approval can be rejected.");
+
+        string note = string.IsNullOrWhiteSpace(feedback)
+            ? "Please revise the plan."
+            : feedback.Trim();
+        run = run with
+        {
+            Phase = CompanyPhase.Planning,
+            PlanFeedback = note,
+            RejectedUtc = DateTimeOffset.UtcNow,
+            Messages =
+            [
+                .. run.Messages,
+                new CompanyMessage
+                {
+                    ToRoleId = company.ExecutiveRoleId,
+                    Kind = CompanyMessageKind.Decision,
+                    Subject = "CEO rejected the plan",
+                    Body = note,
+                },
+            ],
+        };
+        runs.Save(run);
+        Notify();
+
+        using var scope = scopes.CreateScope();
+        ICompanyAgentInvoker invoker = scope.ServiceProvider
+            .GetRequiredService<ICompanyAgentInvoker>();
+        return await PlanRunAsync(
+            store, company, run, runs, invoker, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<CompanyRun> PlanRunAsync(
+        CompanyStore store,
+        CompanyDocument company,
+        CompanyRun run,
+        CompanyRunStore runs,
+        ICompanyAgentInvoker invoker,
+        CancellationToken cancellationToken)
+    {
+        string feedback = run.PlanFeedback.Trim();
         // Managers draft their unit plan. Sequential for determinism; the UI
         // can show each draft as it arrives.
         CompanyRole? executive = company.ExecutiveRole;
@@ -78,6 +141,9 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
                 $"Planning round for the {unit.Name} unit. The CEO's directive is: "
                 + $"{run.Directive}\n\n"
                 + $"Unit mission: {unit.Mission}\n\n"
+                + (feedback.Length > 0
+                    ? $"The CEO rejected the previous plan with this feedback: {feedback}\n\n"
+                    : "")
                 + "Write a short plan for your unit: 1-3 tasks, the deliverable for each, "
                 + "dependencies, and any external access or spend you would need. Keep it "
                 + "under 200 words. Do not start the work yet.";
@@ -111,25 +177,32 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
         CompanyPlan plan = CompanyPlanner.Build(company, run.Directive);
         if (executive is not null && FindAgent(store, executive) is { } eaAgent)
         {
+            DateTimeOffset since = run.RejectedUtc ?? DateTimeOffset.MinValue;
             string drafts = string.Join(
                 "\n\n",
                 run.Messages
-                    .Where(message => message.Kind == CompanyMessageKind.Note)
+                    .Where(message => message.Kind == CompanyMessageKind.Note
+                        && message.CreatedUtc >= since)
                     .Select(message => $"### {message.Subject}\n{message.Body}"));
             string prompt =
                 $"The CEO's directive is: {run.Directive}\n\n"
+                + (feedback.Length > 0
+                    ? $"The CEO rejected the previous plan with this feedback: {feedback}\n\n"
+                    : "")
                 + $"The deterministic unit plan is:\n{PlanText(plan)}\n\n"
                 + $"Manager drafts:\n{drafts}\n\n"
                 + "Write a short consolidated plan for the CEO. Keep the unit order and "
-                + "deliverables. Call out one risk and any decision the CEO must make. "
-                + "Do not start the work yet.";
+                + "deliverables. Address the CEO's feedback if there is any. Call out one "
+                + "risk and any decision the CEO must make. Do not start the work yet.";
             string summary = await invoker.RunAsync(
                 new CompanyAgentRequest(
                     company, store, executive, company.Unit(executive.UnitId), eaAgent,
                     run.Directive, prompt, AllowTools: false),
                 cancellationToken).ConfigureAwait(false);
             if (IsEmptyAnswer(summary))
-                summary = "The consolidated plan is ready. Review the unit tasks below.";
+                summary = feedback.Length > 0
+                    ? "Revised plan ready. Review the unit tasks below."
+                    : "The consolidated plan is ready. Review the unit tasks below.";
 
             run = run with
             {
@@ -140,7 +213,9 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
                     {
                         FromRoleId = executive.Id,
                         Kind = CompanyMessageKind.Report,
-                        Subject = "Plan ready for the CEO",
+                        Subject = feedback.Length > 0
+                            ? "Revised plan ready for the CEO"
+                            : "Plan ready for the CEO",
                         Body = summary,
                     },
                 ],
@@ -243,9 +318,10 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
                         company, store, executive, company.Unit(executive.UnitId), eaAgent,
                         run.Directive, prompt, AllowTools: false),
                     cts.Token).ConfigureAwait(false);
+                string reportPath = $"Artifacts/{run.Id}/exec-report.md";
                 if (IsEmptyAnswer(report))
                     report = "The run finished. Review the artifacts and unit summaries.";
-                CompanyArtifacts.Ensure(store, "Artifacts/exec-report.md", report);
+                CompanyArtifacts.Ensure(store, reportPath, report);
                 run = run with
                 {
                     Messages =
@@ -260,7 +336,7 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
                         },
                     ],
                     ArtifactPaths = [.. run.ArtifactPaths.Union(
-                        ["Artifacts/exec-report.md"], StringComparer.OrdinalIgnoreCase)],
+                        [reportPath], StringComparer.OrdinalIgnoreCase)],
                 };
             }
 
@@ -324,6 +400,7 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
         var messages = new List<CompanyMessage>();
         var artifacts = new List<string>();
         var summaries = new List<string>();
+        string runRoot = $"Artifacts/{run.Id}";
 
         foreach (CompanyRole role in members)
         {
@@ -345,8 +422,8 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
                 string.Equals(unit.Id, "unit-engineering", StringComparison.OrdinalIgnoreCase)
                 && !string.Equals(role.Id, unit.ManagerRoleId, StringComparison.OrdinalIgnoreCase);
             string artifactPath = prototype
-                ? "Artifacts/prototype/index.html"
-                : $"Artifacts/{unit.Id}/{role.Id}.md";
+                ? $"{runRoot}/prototype/index.html"
+                : $"{runRoot}/{unit.Id}/{role.Id}.md";
 
             string prompt =
                 $"Company directive: {run.Directive}\n\n"
@@ -356,7 +433,7 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
                     ? "Produce a tiny playable prototype as one self-contained HTML file "
                       + "using canvas 2D. No external assets, no libraries, no network. "
                       + "Use keyboard controls, a score, a win/lose state and restart. "
-                      + "Write it with the WriteFile tool to Artifacts/prototype/index.html. "
+                      + $"Write it with the WriteFile tool to {runRoot}/prototype/index.html. "
                     : $"Write your deliverable with the WriteFile tool to {artifactPath}. ")
                 + "Keep it focused and short. Return a 3-5 line summary of what you produced.";
 
@@ -375,7 +452,7 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
             }
 
             bool looksHtml = LooksLikeHtml(result);
-            if (looksHtml) artifactPath = "Artifacts/prototype/index.html";
+            if (looksHtml) artifactPath = $"{runRoot}/prototype/index.html";
             CompanyArtifacts.Ensure(store, artifactPath, result);
             artifacts.Add(artifactPath);
             summaries.Add($"{role.Title}: {result}");
@@ -408,7 +485,7 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
                 cancellationToken).ConfigureAwait(false);
             if (IsEmptyAnswer(synthesis))
                 synthesis = string.Join("\n\n", summaries);
-            string path = $"Artifacts/{unit.Id}/summary.md";
+            string path = $"{runRoot}/{unit.Id}/summary.md";
             CompanyArtifacts.Ensure(store, path, synthesis);
             artifacts.Add(path);
             summaries.Add($"{manager.Title} summary: {synthesis}");

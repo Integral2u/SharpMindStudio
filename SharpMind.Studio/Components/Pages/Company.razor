@@ -350,55 +350,50 @@ else
         </section>
     }
 
-    <div class="company-grid">
-        <section class="panel">
-            <div class="panel-head">
-                <div><div class="eyebrow">Directive</div><h2>What should the company do?</h2></div>
-            </div>
-            <div class="panel-body stack">
-                <textarea class="input" rows="4" @bind="_directive" @bind:event="oninput"
-                          placeholder="Ideate and design a simple 2D game. No 3D. Include a tiny playable prototype."></textarea>
-                <div class="row" style="gap:.5rem; flex-wrap:wrap;">
-                    <button type="button" class="button primary" @onclick="PlanAsync"
-                            disabled="@(_busy || Runs.IsRunning(company.Id))">
-                        Plan
+    <section class="panel">
+        <div class="panel-head">
+            <div><div class="eyebrow">Directive</div><h2>What should the company do?</h2></div>
+            <span class="small faint">@company.Units.Count unit(s) · @company.Roles.Count role(s)</span>
+        </div>
+        <div class="panel-body stack">
+            <textarea class="input" rows="4" @bind="_directive" @bind:event="oninput"
+                      placeholder="Ideate and design a simple 2D game. No 3D. Include a tiny playable prototype."></textarea>
+            <div class="row" style="gap:.5rem; flex-wrap:wrap;">
+                <button type="button" class="button primary" @onclick="PlanAsync"
+                        disabled="@(_busy || Runs.IsRunning(company.Id))">
+                    Plan
+                </button>
+                @if (_run is { Phase: CompanyPhase.Executing } && !Runs.IsRunning(company.Id))
+                {
+                    <button type="button" class="button primary" @onclick="ExecuteAsync" disabled="@_busy">
+                        Resume run
                     </button>
-                    @if (_run is { Phase: CompanyPhase.AwaitingApproval })
+                }
+                @if (_run is { Phase: CompanyPhase.Stopped or CompanyPhase.Failed })
+                {
+                    <button type="button" class="button primary" @onclick="ExecuteAsync" disabled="@_busy">
+                        Resume run
+                    </button>
+                }
+                @if (_run is { Phase: CompanyPhase.Executing } || Runs.IsRunning(company.Id))
+                {
+                    <button type="button" class="button danger" @onclick="() => Runs.Stop(company.Id)">Stop</button>
+                }
+            </div>
+            @if (_run is not null)
+            {
+                <div class="small faint">
+                    Run @_run.Id · <span class="status @PhaseClass(_run.Phase)">@_run.Phase</span>
+                    @if (!string.IsNullOrWhiteSpace(_run.Error))
                     {
-                        <button type="button" class="button primary" @onclick="ExecuteAsync" disabled="@_busy">
-                            Approve plan and run
-                        </button>
-                    }
-                    @if (_run is { Phase: CompanyPhase.Executing } && !Runs.IsRunning(company.Id))
-                    {
-                        <button type="button" class="button primary" @onclick="ExecuteAsync" disabled="@_busy">
-                            Resume run
-                        </button>
-                    }
-                    @if (_run is { Phase: CompanyPhase.Stopped or CompanyPhase.Failed })
-                    {
-                        <button type="button" class="button primary" @onclick="ExecuteAsync" disabled="@_busy">
-                            Resume run
-                        </button>
-                    }
-                    @if (_run is { Phase: CompanyPhase.Executing } || Runs.IsRunning(company.Id))
-                    {
-                        <button type="button" class="button danger" @onclick="() => Runs.Stop(company.Id)">Stop</button>
+                        <span class="error-line"> @_run.Error</span>
                     }
                 </div>
-                @if (_run is not null)
-                {
-                    <div class="small faint">
-                        Run @_run.Id · <span class="status @PhaseClass(_run.Phase)">@_run.Phase</span>
-                        @if (!string.IsNullOrWhiteSpace(_run.Error))
-                        {
-                            <span class="error-line"> @_run.Error</span>
-                        }
-                    </div>
-                }
-                @if (_runs.Count > 1)
-                {
-                    <div class="field">
+            }
+            @if (_runs.Count > 1)
+            {
+                <div class="row" style="gap:.5rem; align-items:flex-end; flex-wrap:wrap;">
+                    <div class="field grow">
                         <label class="field-label">Previous runs</label>
                         <select class="input" value="@(_run?.Id)" @onchange="SelectRun">
                             @foreach (CompanyRun run in _runs)
@@ -407,110 +402,148 @@ else
                             }
                         </select>
                     </div>
-                }
-                @if (_run?.Plan is not null)
-                {
-                    <details class="panel settings-collapsible" open="@(_run.Phase == CompanyPhase.AwaitingApproval)">
-                        <summary class="panel-head">
-                            <div>
-                                <div class="eyebrow">Plan</div>
-                                <h3>@_run.Plan.Tasks.Count task(s) to review</h3>
-                            </div>
-                            <span class="small faint">@_run.Plan.Summary</span>
-                        </summary>
-                        <div class="panel-body stack">
-                            @foreach (CompanyTask task in _run.Plan.Tasks)
-                            {
-                                <div class="company-unit">
-                                    <div class="spread">
-                                        <strong>@task.Title</strong>
-                                        <span class="small faint">@UnitName(task.UnitId) · @RoleTitle(task.OwnerRoleId)</span>
-                                    </div>
-                                    <div class="small faint">@task.Deliverable</div>
+                    <button type="button" class="button danger" @onclick="DeleteSelectedRunAsync"
+                            disabled="@(_run is null || _busy || Runs.IsRunning(company.Id))">
+                        Delete run
+                    </button>
+                </div>
+            }
+            @if (_run?.Plan is not null)
+            {
+                <details class="panel settings-collapsible" open="@(_run.Phase == CompanyPhase.AwaitingApproval)">
+                    <summary class="panel-head">
+                        <div>
+                            <div class="eyebrow">Plan</div>
+                            <h3>@_run.Plan.Tasks.Count unit task(s) to review</h3>
+                        </div>
+                        <span class="small faint">@_run.Plan.Summary</span>
+                    </summary>
+                    <div class="panel-body stack">
+                        @if (PlanSummaryMessage() is { } summary)
+                        {
+                            <div class="company-message is-decision">
+                                <div class="spread">
+                                    <strong>@summary.Subject</strong>
+                                    <span class="small faint">Executive Assistant → CEO</span>
                                 </div>
-                            }
-                            @{
-                                List<CompanyMessage> drafts = [.. _run.Messages.Where(message =>
-                                    message.Kind == CompanyMessageKind.Note
-                                    && message.Subject.Contains("plan draft", StringComparison.OrdinalIgnoreCase))];
-                            }
-                            @if (drafts.Count > 0)
-                            {
-                                <details>
-                                    <summary class="small">Manager plan drafts (@drafts.Count)</summary>
-                                    @foreach (CompanyMessage draft in drafts)
+                                <div class="company-message-body">@summary.Body</div>
+                            </div>
+                        }
+                        @if (!string.IsNullOrWhiteSpace(_run.PlanFeedback))
+                        {
+                            <div class="company-message is-escalation">
+                                <strong>CEO feedback</strong>
+                                <div class="company-message-body">@_run.PlanFeedback</div>
+                            </div>
+                        }
+                        <div class="small faint">
+                            Expand a unit to inspect its tasks, manager draft and artifacts.
+                        </div>
+                        @foreach (IGrouping<string, CompanyTask> group in _run.Plan.Tasks.GroupBy(task => task.UnitId))
+                        {
+                            CompanyTask task = group.First();
+                            CompanyMessage? draft = DraftForUnit(group.Key);
+                            <details class="panel settings-collapsible">
+                                <summary class="panel-head">
+                                    <div>
+                                        <div class="eyebrow">@UnitName(group.Key)</div>
+                                        <h3>@task.Title</h3>
+                                    </div>
+                                    <span class="status @TaskClass(task.Status)">@task.Status</span>
+                                </summary>
+                                <div class="panel-body stack">
+                                    <div class="small faint">Owner: @RoleTitle(task.OwnerRoleId)</div>
+                                    <div>@task.Deliverable</div>
+                                    @if (draft is not null)
                                     {
-                                        <div class="company-message" style="margin-top:.5rem;">
-                                            <strong>@draft.Subject</strong>
+                                        <details>
+                                            <summary class="small">Manager plan draft</summary>
                                             <div class="company-message-body">@draft.Body</div>
+                                        </details>
+                                    }
+                                    @if (task.ArtifactPaths.Count > 0)
+                                    {
+                                        <div class="small faint">
+                                            Artifacts: @string.Join(", ", task.ArtifactPaths)
                                         </div>
                                     }
-                                </details>
-                            }
-                            @if (_run.Phase == CompanyPhase.AwaitingApproval)
-                            {
+                                </div>
+                            </details>
+                        }
+                        @if (_run.Phase == CompanyPhase.AwaitingApproval)
+                        {
+                            <div class="row" style="gap:.5rem; flex-wrap:wrap;">
                                 <button type="button" class="button primary" @onclick="ExecuteAsync" disabled="@_busy">
-                                    Approve plan and run
+                                    Approve all and run
                                 </button>
-                            }
-                        </div>
-                    </details>
-                }
-            </div>
-        </section>
-
-        <section class="panel">
-            <div class="panel-head">
-                <div><div class="eyebrow">Org chart</div><h2>@company.Units.Count unit(s)</h2></div>
-                <span class="small faint">@company.Roles.Count role(s)</span>
-            </div>
-            <div class="panel-body">
-                @if (company.Units.Count == 0)
-                {
-                    <div class="empty">No units yet. Open Edit to add the first team.</div>
-                }
-                else
-                {
-                    @foreach (CompanyUnit unit in company.Units.OrderBy(UnitOrder))
-                    {
-                        CompanyRole? manager = company.Role(unit.ManagerRoleId);
-                        <div class="company-unit" style="margin-left:@(UnitDepth(unit) * 1.1)rem;">
-                            <div class="spread">
-                                <strong>@unit.Name</strong>
-                                <span class="small faint">@(manager?.Title ?? "solo")</span>
+                                <button type="button" class="button" @onclick="() => _showReject = !_showReject" disabled="@_busy">
+                                    Reject plan
+                                </button>
                             </div>
-                            <div class="small faint">@unit.Mission</div>
-                        </div>
-                    }
-                }
-            </div>
-        </section>
-    </div>
+                            @if (_showReject)
+                            {
+                                <div class="field">
+                                    <label class="field-label">What should change?</label>
+                                    <textarea class="input" rows="3" @bind="_rejectFeedback" @bind:event="oninput"
+                                              placeholder="Wrong concept, scope too large, missing art, ..."></textarea>
+                                    <div class="row" style="margin-top:.4rem;">
+                                        <button type="button" class="button danger" @onclick="RejectPlanAsync" disabled="@_busy">
+                                            Send rejection and re-plan
+                                        </button>
+                                    </div>
+                                </div>
+                            }
+                        }
+                    </div>
+                </details>
+            }
+        </div>
+    </section>
 
-    @if (_run?.Plan is not null)
+    @if (_run is { Phase: CompanyPhase.Completed })
     {
         <section class="panel" style="margin-top:1rem;">
             <div class="panel-head">
-                <div><div class="eyebrow">Plan</div><h2>@_run.Plan.Tasks.Count task(s)</h2></div>
-                <span class="small faint">@_run.Plan.Summary</span>
+                <div><div class="eyebrow">Final product</div><h2>Review the result</h2></div>
+                <span class="small faint">@_run.ArtifactPaths.Count artifact(s)</span>
             </div>
-            <div class="panel-body">
-                <table class="table">
-                    <thead><tr><th>Task</th><th>Unit</th><th>Owner</th><th>Deliverable</th><th>Status</th><th>Artifacts</th></tr></thead>
-                    <tbody>
-                        @foreach (CompanyTask task in _run.Tasks)
-                        {
-                            <tr>
-                                <td>@task.Title</td>
-                                <td>@UnitName(task.UnitId)</td>
-                                <td>@RoleTitle(task.OwnerRoleId)</td>
-                                <td class="small faint">@task.Deliverable</td>
-                                <td><span class="status @TaskClass(task.Status)">@task.Status</span></td>
-                                <td class="small faint">@string.Join(", ", task.ArtifactPaths)</td>
-                            </tr>
-                        }
-                    </tbody>
-                </table>
+            <div class="panel-body stack">
+                @if (FinalReport is { Length: > 0 } report)
+                {
+                    <div class="company-message">
+                        <strong>Executive report</strong>
+                        <div class="company-message-body">@report</div>
+                    </div>
+                }
+                @if (PrototypePath is { } prototype)
+                {
+                    <div class="spread">
+                        <span class="mono small">@prototype</span>
+                        <div class="row">
+                            <button type="button" class="button primary" @onclick="() => _previewPath = prototype">
+                                Preview
+                            </button>
+                            <a class="button" href="@ArtifactUrl(prototype)" target="_blank" rel="noopener">Open</a>
+                        </div>
+                    </div>
+                }
+                <div class="row" style="gap:.5rem; flex-wrap:wrap;">
+                    @foreach (string path in _run.ArtifactPaths.Where(path => path != PrototypePath))
+                    {
+                        <div class="spread" style="min-width:18rem; flex:1;">
+                            <span class="mono small">@path</span>
+                            <div class="row">
+                                @if (CanPreview(path))
+                                {
+                                    <button type="button" class="button primary" @onclick="() => _previewPath = path">
+                                        Preview
+                                    </button>
+                                }
+                                <a class="button" href="@ArtifactUrl(path)" target="_blank" rel="noopener">Open</a>
+                            </div>
+                        </div>
+                    }
+                </div>
             </div>
         </section>
     }
@@ -520,15 +553,29 @@ else
         <section class="panel" style="margin-top:1rem;">
             <div class="panel-head">
                 <div><div class="eyebrow">Timeline</div><h2>@VisibleMessages.Count entry(s)</h2></div>
-                <label class="tool-toggle small">
-                    <input type="checkbox" checked="@_showAll" @onchange="ToggleShowAll" />
-                    <span>Show all activity</span>
-                </label>
+                <details class="company-activity-filter">
+                    <summary class="small">Activity filters</summary>
+                    <div class="stack" style="gap:.25rem; margin-top:.4rem;">
+                        <label class="tool-toggle small">
+                            <input type="checkbox" checked="@IsUnitActivity(ExecutiveUnitId)"
+                                   @onchange="e => ToggleUnitActivity(e, ExecutiveUnitId)" />
+                            <span>Executive Assistant</span>
+                        </label>
+                        @foreach (CompanyUnit unit in company.Units.Where(unit => unit.Id != ExecutiveUnitId))
+                        {
+                            <label class="tool-toggle small">
+                                <input type="checkbox" checked="@IsUnitActivity(unit.Id)"
+                                       @onchange="e => ToggleUnitActivity(e, unit.Id)" />
+                                <span>@unit.Name</span>
+                            </label>
+                        }
+                    </div>
+                </details>
             </div>
             <div class="panel-body stack">
                 @if (VisibleMessages.Count == 0)
                 {
-                    <div class="empty">No reports or escalations yet.</div>
+                    <div class="empty">No reports or escalations yet. Tick a unit under Activity filters to show its full activity.</div>
                 }
                 @foreach (CompanyMessage message in VisibleMessages)
                 {
@@ -556,11 +603,11 @@ else
                         <div class="spread">
                             <span class="mono small">@path</span>
                             <div class="row">
-                                <a class="button" href="@ArtifactUrl(path)" target="_blank" rel="noopener">Open</a>
-                                @if (path.EndsWith(".html", StringComparison.OrdinalIgnoreCase))
+                                @if (CanPreview(path))
                                 {
-                                    <button type="button" class="button primary" @onclick="() => _previewPath = path">Play</button>
+                                    <button type="button" class="button primary" @onclick="() => _previewPath = path">Preview</button>
                                 }
+                                <a class="button" href="@ArtifactUrl(path)" target="_blank" rel="noopener">Open</a>
                             </div>
                         </div>
                     }
@@ -577,8 +624,19 @@ else
                     <span class="mono small">@_previewPath</span>
                     <button type="button" class="button" @onclick="() => _previewPath = null">Close</button>
                 </div>
-                <iframe title="Company artifact" sandbox="allow-scripts"
-                        src="@ArtifactUrl(_previewPath)"></iframe>
+                @if (PreviewKind(_previewPath) == "image")
+                {
+                    <img src="@ArtifactUrl(_previewPath)" alt="Company artifact" />
+                }
+                else if (PreviewKind(_previewPath) == "audio")
+                {
+                    <audio controls src="@ArtifactUrl(_previewPath)"></audio>
+                }
+                else
+                {
+                    <iframe title="Company artifact" sandbox="allow-scripts"
+                            src="@ArtifactUrl(_previewPath)"></iframe>
+                }
             </div>
         </div>
     }
@@ -598,7 +656,9 @@ else
     private bool _busy;
     private string? _error;
     private bool _editing;
-    private bool _showAll;
+    private readonly HashSet<string> _showAllUnits = new(StringComparer.OrdinalIgnoreCase);
+    private bool _showReject;
+    private string _rejectFeedback = "";
     private string? _previewPath;
     private string _newName = "";
     private string _templateId = "entertainment-game";
@@ -614,7 +674,23 @@ else
     private IReadOnlyList<CompanyMessage> VisibleMessages =>
         _run is null
             ? []
-            : _run.VisibleMessages(_showAll);
+            : [.. _run.Messages.Where(message =>
+                message.IsDefaultVisible || IsUnitActivity(MessageUnit(message)))];
+
+    private string ExecutiveUnitId =>
+        _draftCompany?.ExecutiveRole?.UnitId
+        ?? _draftCompany?.Units.FirstOrDefault()?.Id
+        ?? "";
+
+    private string? FinalReport =>
+        _run is { Phase: CompanyPhase.Completed }
+            ? ReadArtifact(_run.ArtifactPaths.FirstOrDefault(path =>
+                path.EndsWith("exec-report.md", StringComparison.OrdinalIgnoreCase)))
+            : null;
+
+    private string? PrototypePath =>
+        _run?.ArtifactPaths.FirstOrDefault(path =>
+            path.EndsWith("prototype/index.html", StringComparison.OrdinalIgnoreCase));
 
     protected override void OnInitialized()
     {
@@ -657,7 +733,8 @@ else
 
         _draftAgents = _store.Agents.Load();
         _missionDraft = _draftCompany.Mission;
-        _showAll = _draftCompany.ShowAllActivity;
+        _showAllUnits.Clear();
+        foreach (string unit in _draftCompany.ShowAllUnits) _showAllUnits.Add(unit);
         _newUnitParent = _draftCompany.Units.FirstOrDefault()?.Id ?? "";
         _newAgentUnit = _draftCompany.Units.FirstOrDefault()?.Id ?? "";
         await ReloadRunsAsync();
@@ -763,9 +840,108 @@ else
 
     private void ToggleEdit() => _editing = !_editing;
 
-    private void ToggleShowAll(ChangeEventArgs args)
+    private bool IsUnitActivity(string unitId) =>
+        _showAllUnits.Contains(unitId);
+
+    private void ToggleUnitActivity(ChangeEventArgs args, string unitId)
     {
-        _showAll = args.Value is true;
+        if (args.Value is true) _showAllUnits.Add(unitId);
+        else _showAllUnits.Remove(unitId);
+
+        if (_store is null) return;
+        CompanyDocument saved = _store.Load() with { ShowAllUnits = [.. _showAllUnits] };
+        _store.Save(saved);
+        _draftCompany = _draftCompany is null
+            ? saved
+            : _draftCompany with { ShowAllUnits = [.. _showAllUnits] };
+    }
+
+    private string? MessageUnit(CompanyMessage message)
+    {
+        if (message.TaskId is { } taskId
+            && _run?.Tasks.FirstOrDefault(task => task.Id == taskId) is { } task)
+        {
+            return task.UnitId;
+        }
+
+        CompanyRole? role = _draftCompany?.Role(message.FromRoleId)
+            ?? _draftCompany?.Role(message.ToRoleId);
+        return role?.UnitId;
+    }
+
+    private CompanyMessage? PlanSummaryMessage() =>
+        _run?.Messages.LastOrDefault(message =>
+            message.Kind == CompanyMessageKind.Report
+            && message.Subject.Contains("plan", StringComparison.OrdinalIgnoreCase));
+
+    private CompanyMessage? DraftForUnit(string unitId)
+    {
+        string prefix = UnitName(unitId) + " plan draft";
+        return _run?.Messages.LastOrDefault(message =>
+            message.Kind == CompanyMessageKind.Note
+            && message.Subject.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private string? ReadArtifact(string? relativePath)
+    {
+        if (_store is null || string.IsNullOrWhiteSpace(relativePath)) return null;
+        try
+        {
+            string path = CompanyArtifacts.Resolve(_store, relativePath);
+            return File.Exists(path) ? File.ReadAllText(path) : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static bool CanPreview(string path) => PreviewKind(path).Length > 0;
+
+    private static string PreviewKind(string path) =>
+        Path.GetExtension(path).ToLowerInvariant() switch
+        {
+            ".html" or ".htm" => "html",
+            ".png" or ".jpg" or ".jpeg" or ".gif" or ".webp" or ".svg" => "image",
+            ".wav" or ".mp3" or ".ogg" => "audio",
+            _ => "",
+        };
+
+    private async Task DeleteSelectedRunAsync()
+    {
+        if (_store is null || _run is null || Runs.IsRunning(_run.CompanyId)) return;
+        bool confirmed = await JS.InvokeAsync<bool>(
+            "confirm",
+            $"Delete run {_run.Id} and its artifacts? The company and its agents are not touched.");
+        if (!confirmed) return;
+
+        new CompanyRunStore(_store.Root).Delete(_run.Id);
+        CompanyArtifacts.DeleteRun(_store, _run.Id);
+        _previewPath = null;
+        _run = null;
+        await ReloadRunsAsync();
+    }
+
+    private async Task RejectPlanAsync()
+    {
+        if (_store is null || _run is null) return;
+        _busy = true;
+        _error = null;
+        try
+        {
+            _run = await Runs.RejectAsync(_store, _run.Id, _rejectFeedback);
+            _showReject = false;
+            _rejectFeedback = "";
+            await ReloadRunsAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
     }
 
     private async Task SaveOrgAsync()

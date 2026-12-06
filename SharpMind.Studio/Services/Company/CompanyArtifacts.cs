@@ -35,6 +35,12 @@ public static class CompanyArtifacts
         ];
     }
 
+    public static void DeleteRun(CompanyStore store, string runId)
+    {
+        string folder = Path.Combine(store.Artifacts, Safe(runId));
+        if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
+    }
+
     public static string Resolve(CompanyStore store, string relativePath)
     {
         string candidate = Path.GetFullPath(Path.Combine(

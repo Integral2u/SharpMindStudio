@@ -38,17 +38,43 @@ public sealed class CompanyRunTests : IDisposable
         CompanyRun completed = await service.ExecuteAsync(store, planned.Id);
         Assert.Equal(CompanyPhase.Completed, completed.Phase);
         Assert.All(completed.Tasks, task => Assert.Equal(CompanyTaskStatus.Done, task.Status));
-        Assert.Contains("Artifacts/prototype/index.html", completed.ArtifactPaths);
-        Assert.Contains("Artifacts/exec-report.md", completed.ArtifactPaths);
-        Assert.True(File.Exists(Path.Combine(store.Root, "Artifacts", "prototype", "index.html")));
-        Assert.True(File.Exists(Path.Combine(store.Root, "Artifacts", "exec-report.md")));
+        Assert.Contains($"Artifacts/{planned.Id}/prototype/index.html", completed.ArtifactPaths);
+        Assert.Contains($"Artifacts/{planned.Id}/exec-report.md", completed.ArtifactPaths);
+        Assert.True(File.Exists(Path.Combine(
+            store.Root, "Artifacts", planned.Id, "prototype", "index.html")));
+        Assert.True(File.Exists(Path.Combine(
+            store.Root, "Artifacts", planned.Id, "exec-report.md")));
         Assert.False(store.Load().RequireCeoPlanApproval);
 
         // The file tools are the only write path; the fake returns HTML for the
         // gameplay role, and the orchestrator stores it.
-        string html = await File.ReadAllTextAsync(
-            Path.Combine(store.Root, "Artifacts", "prototype", "index.html"));
+        string html = await File.ReadAllTextAsync(Path.Combine(
+            store.Root, "Artifacts", planned.Id, "prototype", "index.html"));
         Assert.Contains("<canvas", html);
+    }
+
+    [Fact]
+    public async Task Reject_ReplansTheSameRunWithFeedback()
+    {
+        CompanyStore store = CompanyWorkspaces.CreateFromTemplate(
+            CompanyTemplates.EntertainmentGame());
+        var services = new ServiceCollection();
+        services.AddSingleton<ICompanyAgentInvoker>(new FakeInvoker());
+        using ServiceProvider provider = services.BuildServiceProvider();
+        var service = new CompanyRunService(
+            provider.GetRequiredService<IServiceScopeFactory>());
+
+        CompanyRun planned = await service.PlanAsync(store, "Design a tiny 2D game.");
+        CompanyRun revised = await service.RejectAsync(
+            store, planned.Id, "The scope is too large. Make the prototype smaller.");
+
+        Assert.Equal(planned.Id, revised.Id);
+        Assert.Equal(CompanyPhase.AwaitingApproval, revised.Phase);
+        Assert.Contains("too large", revised.PlanFeedback);
+        Assert.Contains(revised.Messages, message =>
+            message.Subject.Contains("rejected", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(revised.Messages, message =>
+            message.Subject.Contains("Revised plan", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]
