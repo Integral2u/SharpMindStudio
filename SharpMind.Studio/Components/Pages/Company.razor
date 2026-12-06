@@ -4,8 +4,10 @@
 @using SharpMind.Studio.Core.Company
 @using SharpMind.Studio.Core.OpenRouter
 @using SharpMind.Studio.Core.Work
+@using SharpMind.Studio.Services
 @using SharpMind.Studio.Services.Company
 @inject CompanyRunService Runs
+@inject StudioAgentService ProjectAgents
 @inject NavigationManager Nav
 @inject IJSRuntime JS
 
@@ -32,7 +34,7 @@
     <div class="row" style="gap:.6rem; margin-bottom:1rem; flex-wrap:wrap; align-items:flex-end;">
         <div class="field" style="min-width:18rem;">
             <label class="field-label" for="company-name">New company</label>
-            <input id="company-name" class="input" @bind="_newName" placeholder="Company name" />
+            <input id="company-name" class="input" @bind="_newName" @bind:event="oninput" placeholder="Company name" />
         </div>
         <button type="button" class="button" @onclick="CreateBlankAsync" disabled="@_busy">Create empty</button>
         <div class="field" style="min-width:18rem;">
@@ -121,12 +123,12 @@ else
             <div class="panel-body stack">
                 <div class="field">
                     <label class="field-label" for="company-mission">Mission</label>
-                    <textarea id="company-mission" class="input" rows="3" @bind="_missionDraft"></textarea>
+                    <textarea id="company-mission" class="input" rows="3" @bind="_missionDraft" @bind:event="oninput"></textarea>
                 </div>
                 <div class="row" style="gap:.6rem; align-items:flex-end; flex-wrap:wrap;">
                     <div class="field" style="min-width:16rem;">
                         <label class="field-label">Add a unit</label>
-                        <input class="input" @bind="_newUnitName" placeholder="Team name" />
+                        <input class="input" @bind="_newUnitName" @bind:event="oninput" placeholder="Team name" />
                     </div>
                     <div class="field" style="min-width:12rem;">
                         <label class="field-label">Parent</label>
@@ -222,14 +224,116 @@ else
                     </table>
                 </div>
 
+                <div class="spread" style="margin-top:1rem;">
+                    <div>
+                        <div class="eyebrow">Company agents</div>
+                        <h3>Who they are</h3>
+                    </div>
+                    <span class="small faint">Labs → Agents lists project agents; import one here to reuse it.</span>
+                </div>
+                <div class="row" style="gap:.6rem; align-items:flex-end; flex-wrap:wrap;">
+                    <div class="field" style="min-width:18rem;">
+                        <label class="field-label">Import from this project</label>
+                        <select class="input" @bind="_importAgentId">
+                            <option value="">Choose an agent</option>
+                            @foreach (StudioAgentDefinition projectAgent in ProjectAgents.Agents)
+                            {
+                                <option value="@projectAgent.Id">@projectAgent.Name — @projectAgent.Description</option>
+                            }
+                        </select>
+                    </div>
+                    <button type="button" class="button" @onclick="ImportAgent" disabled="@string.IsNullOrWhiteSpace(_importAgentId)">
+                        Import
+                    </button>
+                </div>
+
+                @foreach (StudioAgentDefinition agent in _draftAgents.Agents.OrderBy(agent => agent.Name, StringComparer.OrdinalIgnoreCase))
+                {
+                    <details class="panel settings-collapsible" style="margin-top:.5rem;">
+                        <summary class="panel-head">
+                            <div>
+                                <div class="eyebrow">@(string.IsNullOrWhiteSpace(agent.Specialty) ? "Company agent" : agent.Specialty)</div>
+                                <h4>@agent.Name</h4>
+                            </div>
+                            <span class="small faint">@agent.Description</span>
+                        </summary>
+                        <div class="panel-body stack">
+                            <div class="row" style="gap:.6rem; flex-wrap:wrap;">
+                                <div class="field grow">
+                                    <label class="field-label">Name</label>
+                                    <input class="input" value="@agent.Name"
+                                           @onchange="e => UpdateAgent(agent.Id, a => a with { Name = Text(e) })" />
+                                </div>
+                                <div class="field grow">
+                                    <label class="field-label">Title</label>
+                                    <input class="input" value="@agent.Description"
+                                           @onchange="e => UpdateAgent(agent.Id, a => a with { Description = Text(e) })" />
+                                </div>
+                            </div>
+                            <div class="field">
+                                <label class="field-label">Specialty (Code, Creative, Audio, Image, Review…)</label>
+                                <input class="input" value="@agent.Specialty"
+                                       @onchange="e => UpdateAgent(agent.Id, a => a with { Specialty = Text(e) })" />
+                            </div>
+                            <div class="field">
+                                <label class="field-label">Who am I / rules</label>
+                                <textarea class="input" rows="4" value="@agent.Rules"
+                                          @onchange="e => UpdateAgent(agent.Id, a => a with { Rules = Text(e) })"></textarea>
+                            </div>
+                            <div class="row" style="gap:.6rem; flex-wrap:wrap; align-items:flex-end;">
+                                <div class="field">
+                                    <label class="field-label">Model target</label>
+                                    <select class="input" value="@PrimaryKind(agent)"
+                                            @onchange="e => SetAgentKind(agent.Id, e.Value?.ToString())">
+                                        <option value="inherit">Inherit</option>
+                                        <option value="local">Local model</option>
+                                        <option value="remote">Remote provider</option>
+                                    </select>
+                                </div>
+                                @if (PrimaryKind(agent) == "remote")
+                                {
+                                    <div class="field">
+                                        <label class="field-label">Provider</label>
+                                        <select class="input" value="@PrimaryProvider(agent)"
+                                                @onchange="e => SetAgentProvider(agent.Id, e.Value?.ToString())">
+                                            @foreach (RemoteProviderPreset provider in RemoteProviders.All)
+                                            {
+                                                <option value="@provider.Id">@provider.Name</option>
+                                            }
+                                        </select>
+                                    </div>
+                                }
+                                @if (PrimaryKind(agent) != "inherit")
+                                {
+                                    <div class="field grow">
+                                        <label class="field-label">@(PrimaryKind(agent) == "local" ? "Model path" : "Model id")</label>
+                                        <input class="input" value="@PrimaryModel(agent)"
+                                               @onchange="e => SetAgentModel(agent.Id, e.Value?.ToString())" />
+                                    </div>
+                                }
+                                <div class="field">
+                                    <label class="field-label">Temperature</label>
+                                    <input class="input" type="number" step="0.1" value="@(agent.Temperature?.ToString("0.0"))"
+                                           @onchange="e => UpdateAgent(agent.Id, a => a with { Temperature = ParseFloat(e) })" />
+                                </div>
+                                <div class="field">
+                                    <label class="field-label">Max tool calls</label>
+                                    <input class="input" type="number" value="@agent.MaxToolCalls"
+                                           @onchange="e => UpdateAgent(agent.Id, a => a with { MaxToolCalls = ParseInt(e, 20) })" />
+                                </div>
+                            </div>
+                        </div>
+                    </details>
+                }
+
                 <div class="row" style="gap:.6rem; align-items:flex-end; flex-wrap:wrap;">
                     <div class="field" style="min-width:14rem;">
                         <label class="field-label">New agent</label>
-                        <input class="input" @bind="_newAgentName" placeholder="Name" />
+                        <input class="input" @bind="_newAgentName" @bind:event="oninput" placeholder="Name" />
                     </div>
                     <div class="field" style="min-width:14rem;">
                         <label class="field-label">Title</label>
-                        <input class="input" @bind="_newAgentTitle" placeholder="Role title" />
+                        <input class="input" @bind="_newAgentTitle" @bind:event="oninput" placeholder="Role title" />
                     </div>
                     <div class="field" style="min-width:16rem;">
                         <label class="field-label">Unit</label>
@@ -252,11 +356,11 @@ else
                 <div><div class="eyebrow">Directive</div><h2>What should the company do?</h2></div>
             </div>
             <div class="panel-body stack">
-                <textarea class="input" rows="4" @bind="_directive"
+                <textarea class="input" rows="4" @bind="_directive" @bind:event="oninput"
                           placeholder="Ideate and design a simple 2D game. No 3D. Include a tiny playable prototype."></textarea>
                 <div class="row" style="gap:.5rem; flex-wrap:wrap;">
                     <button type="button" class="button primary" @onclick="PlanAsync"
-                            disabled="@(_busy || string.IsNullOrWhiteSpace(_directive) || Runs.IsRunning(company.Id))">
+                            disabled="@(_busy || Runs.IsRunning(company.Id))">
                         Plan
                     </button>
                     @if (_run is { Phase: CompanyPhase.AwaitingApproval })
@@ -444,6 +548,7 @@ else
     private string _newAgentName = "";
     private string _newAgentTitle = "";
     private string _newAgentUnit = "";
+    private string _importAgentId = "";
     private string? _loadedId;
 
     private IReadOnlyList<CompanyMessage> VisibleMessages =>
@@ -544,7 +649,13 @@ else
 
     private async Task PlanAsync()
     {
-        if (_store is null || _draftCompany is null || string.IsNullOrWhiteSpace(_directive)) return;
+        if (_store is null || _draftCompany is null) return;
+        if (string.IsNullOrWhiteSpace(_directive))
+        {
+            _error = "Enter a directive for the company first.";
+            return;
+        }
+
         _busy = true;
         _error = null;
         try
@@ -602,9 +713,19 @@ else
         if (_store is null || _draftCompany is null) return;
         CompanyDocument candidate = _draftCompany with { Mission = _missionDraft.Trim() };
         IReadOnlyList<string> errors = CompanyGraph.Validate(candidate);
-        if (errors.Count > 0)
+        var agentIds = _draftAgents.Agents
+            .Select(agent => agent.Id)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var missingAgents = candidate.Roles
+            .Where(role => !agentIds.Contains(role.AgentId))
+            .Select(role => role.Title)
+            .ToList();
+        if (errors.Count > 0 || missingAgents.Count > 0)
         {
-            _error = string.Join(" ", errors);
+            _error = errors.Count > 0
+                ? string.Join(" ", errors)
+                : "These roles point at an agent that is not in the company roster: "
+                    + string.Join(", ", missingAgents);
             return;
         }
 
@@ -683,6 +804,7 @@ else
             Id = Guid.NewGuid().ToString("n"),
             Name = _newAgentName.Trim(),
             Description = title.Trim(),
+            Specialty = title.Trim(),
             Rules = $"You are {title.Trim()} at {_draftCompany.Name}. "
                 + "Keep your work small, concrete and inside the company workspace.",
             ModelChain =
@@ -746,6 +868,141 @@ else
             Roles = [.. _draftCompany.Roles.Select(role => role.Id == id ? update(role) : role)],
         };
     }
+
+    private void UpdateAgent(
+        string id,
+        Func<StudioAgentDefinition, StudioAgentDefinition> update)
+    {
+        _draftAgents = _draftAgents with
+        {
+            Agents = [.. _draftAgents.Agents.Select(agent =>
+                agent.Id == id ? update(agent) : agent)],
+        };
+    }
+
+    private void ImportAgent()
+    {
+        StudioAgentDefinition? source = ProjectAgents.Agents.FirstOrDefault(agent =>
+            string.Equals(agent.Id, _importAgentId, StringComparison.OrdinalIgnoreCase));
+        if (source is null) return;
+
+        string name = source.Name;
+        int suffix = 2;
+        while (_draftAgents.Agents.Any(agent =>
+            string.Equals(agent.Name, name, StringComparison.OrdinalIgnoreCase)))
+        {
+            name = $"{source.Name} {suffix++}";
+        }
+
+        StudioAgentDefinition copy = source with
+        {
+            Id = Guid.NewGuid().ToString("n"),
+            Name = name,
+        };
+        _draftAgents = _draftAgents with { Agents = [.. _draftAgents.Agents, copy] };
+        _importAgentId = "";
+    }
+
+    private static AgentModelChoice Primary(StudioAgentDefinition agent) =>
+        agent.ModelChain.FirstOrDefault() ?? new AgentModelChoice { Kind = AgentModelKind.Inherit };
+
+    private static string PrimaryKind(StudioAgentDefinition agent) =>
+        Primary(agent).Kind switch
+        {
+            AgentModelKind.Local => "local",
+            AgentModelKind.Remote => "remote",
+            _ => "inherit",
+        };
+
+    private static string PrimaryProvider(StudioAgentDefinition agent) =>
+        Primary(agent).ProviderId ?? RemoteProviders.OpenCodeGo;
+
+    private static string PrimaryModel(StudioAgentDefinition agent) =>
+        Primary(agent).Model ?? "";
+
+    private void SetAgentKind(string id, string? kind)
+    {
+        AgentModelKind target = kind switch
+        {
+            "local" => AgentModelKind.Local,
+            "remote" => AgentModelKind.Remote,
+            _ => AgentModelKind.Inherit,
+        };
+
+        UpdateAgent(id, agent =>
+        {
+            var primary = new AgentModelChoice { Kind = target };
+            if (target == AgentModelKind.Remote)
+            {
+                primary = primary with
+                {
+                    ProviderId = RemoteProviders.OpenCodeGo,
+                    Model = "deepseek-v4.1-flash",
+                };
+            }
+            else if (target == AgentModelKind.Local)
+            {
+                primary = primary with { Model = agent.ModelPath ?? "" };
+            }
+
+            return agent with
+            {
+                ModelChain = [primary, new AgentModelChoice { Kind = AgentModelKind.Inherit }],
+                ModelPath = target == AgentModelKind.Local ? primary.Model : agent.ModelPath,
+            };
+        });
+    }
+
+    private void SetAgentProvider(string id, string? providerId)
+    {
+        string provider = RemoteProviders.NormalizeId(providerId);
+        RemoteProviderPreset preset = RemoteProviders.Find(provider);
+        UpdateAgent(id, agent =>
+        {
+            var primary = Primary(agent);
+            string model = primary.Kind == AgentModelKind.Remote
+                ? primary.Model ?? ""
+                : "";
+            if (string.IsNullOrWhiteSpace(model))
+                model = preset.DefaultModelId ?? "";
+
+            return agent with
+            {
+                ModelChain =
+                [
+                    new AgentModelChoice
+                    {
+                        Kind = AgentModelKind.Remote,
+                        ProviderId = provider,
+                        Model = model,
+                    },
+                    new AgentModelChoice { Kind = AgentModelKind.Inherit },
+                ],
+            };
+        });
+    }
+
+    private void SetAgentModel(string id, string? model)
+    {
+        UpdateAgent(id, agent =>
+        {
+            AgentModelChoice primary = Primary(agent) with
+            {
+                Model = string.IsNullOrWhiteSpace(model) ? null : model.Trim(),
+            };
+            return agent with
+            {
+                ModelChain = [primary, new AgentModelChoice { Kind = AgentModelKind.Inherit }],
+                ModelPath = primary.Kind == AgentModelKind.Local ? primary.Model : agent.ModelPath,
+            };
+        });
+    }
+
+    private static float? ParseFloat(ChangeEventArgs args) =>
+        float.TryParse(args.Value?.ToString(), out float value) ? value : null;
+
+    private static int ParseInt(ChangeEventArgs args, int fallback) =>
+        int.TryParse(args.Value?.ToString(), out int value) ? value : fallback;
 
     private string? RoleTitle(string? roleId) =>
         _draftCompany?.Role(roleId)?.Title ?? (string.IsNullOrWhiteSpace(roleId) ? "CEO" : "?");

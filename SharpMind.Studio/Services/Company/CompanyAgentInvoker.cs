@@ -196,6 +196,8 @@ public sealed class CompanyAgentInvoker(
         }
         if (!string.IsNullOrWhiteSpace(request.Role.DeliverableScope))
             text.AppendLine($"Your scope: {request.Role.DeliverableScope.Trim()}");
+        if (!string.IsNullOrWhiteSpace(request.Agent.Specialty))
+            text.AppendLine($"Your specialty: {request.Agent.Specialty.Trim()}");
 
         CompanyRole? manager = company.Role(request.Role.ReportsToRoleId);
         if (manager is not null)

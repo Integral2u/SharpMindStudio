@@ -160,6 +160,11 @@
                 </div>
             </div>
             <div class="field">
+                <label class="field-label">Specialty (for example Code, Creative, Audio or Image)</label>
+                <input class="input" value="@editing.Specialty"
+                       @onchange="e => _editing = editing with { Specialty = e.Value?.ToString() ?? string.Empty }" />
+            </div>
+            <div class="field">
                 <label class="field-label">Rules / system prompt</label>
                 <textarea class="input" rows="4" value="@editing.Rules"
                           @onchange="e => _editing = editing with { Rules = e.Value?.ToString() ?? string.Empty }"></textarea>

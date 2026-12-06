@@ -32,6 +32,7 @@ public static class CompanyTemplates
                 Name = name,
                 Description = title,
                 Rules = rules,
+                Specialty = title,
                 ModelChain =
                 [
                     new AgentModelChoice
