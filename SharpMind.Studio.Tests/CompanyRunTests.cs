@@ -118,14 +118,42 @@ public sealed class CompanyRunTests : IDisposable
         Assert.Contains("consolidated plan", message.Body, StringComparison.OrdinalIgnoreCase);
     }
 
+    [Fact]
+    public async Task NextCycle_ReceivesThePreviousReport()
+    {
+        CompanyStore store = CompanyWorkspaces.CreateFromTemplate(
+            CompanyTemplates.EntertainmentGame());
+        var invoker = new FakeInvoker();
+        var services = new ServiceCollection();
+        services.AddSingleton<ICompanyAgentInvoker>(invoker);
+        using ServiceProvider provider = services.BuildServiceProvider();
+        var service = new CompanyRunService(
+            provider.GetRequiredService<IServiceScopeFactory>());
+
+        CompanyRun first = await service.PlanAsync(store, "Design a tiny 2D game.");
+        first = await service.ExecuteAsync(store, first.Id);
+        Assert.Equal(CompanyPhase.Completed, first.Phase);
+
+        invoker.Prompts.Clear();
+        CompanyRun next = await service.PlanAsync(
+            store, "Review the previous cycle and plan the next one.", first.Id);
+
+        Assert.Equal(2, next.Cycle);
+        Assert.Equal(first.Id, next.PreviousRunId);
+        Assert.Contains(invoker.Prompts, prompt =>
+            prompt.Contains("Previous cycle result", StringComparison.OrdinalIgnoreCase));
+    }
+
     private sealed class FakeInvoker : ICompanyAgentInvoker
     {
         public bool EmptyPlanSummary { get; init; }
+        public List<string> Prompts { get; } = [];
 
         public Task<string> RunAsync(
             CompanyAgentRequest request,
             CancellationToken cancellationToken = default)
         {
+            Prompts.Add(request.Task);
             if (request.Task.Contains("Planning round", StringComparison.OrdinalIgnoreCase))
                 return Task.FromResult($"{request.Role.Title} unit plan draft.");
 

@@ -36,6 +36,7 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
     public async Task<CompanyRun> PlanAsync(
         CompanyStore store,
         string directive,
+        string? previousRunId = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(store);
@@ -50,6 +51,16 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
         }
 
         var runs = new CompanyRunStore(store.Root);
+        CompanyRun? previous = null;
+        if (!string.IsNullOrWhiteSpace(previousRunId))
+        {
+            previous = runs.Load(previousRunId)
+                ?? throw new InvalidOperationException("The previous run was not found.");
+            if (previous.Phase != CompanyPhase.Completed)
+                throw new InvalidOperationException(
+                    "Only a completed run can be used as the previous cycle.");
+        }
+
         using var scope = scopes.CreateScope();
         ICompanyAgentInvoker invoker = scope.ServiceProvider
             .GetRequiredService<ICompanyAgentInvoker>();
@@ -57,12 +68,16 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
         {
             CompanyId = company.Id,
             Directive = directive.Trim(),
+            PreviousRunId = previous?.Id,
+            Cycle = (previous?.Cycle ?? 0) + 1,
             Phase = CompanyPhase.Planning,
         };
         runs.Save(run);
         Notify();
         return await PlanRunAsync(
-            store, company, run, runs, invoker, cancellationToken).ConfigureAwait(false);
+            store, company, run, runs, invoker,
+            previous is null ? "" : PreviousContext(store, previous),
+            cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -124,8 +139,13 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
         using var scope = scopes.CreateScope();
         ICompanyAgentInvoker invoker = scope.ServiceProvider
             .GetRequiredService<ICompanyAgentInvoker>();
+        CompanyRun? previous = string.IsNullOrWhiteSpace(run.PreviousRunId)
+            ? null
+            : runs.Load(run.PreviousRunId);
         return await PlanRunAsync(
-            store, company, run, runs, invoker, cancellationToken).ConfigureAwait(false);
+            store, company, run, runs, invoker,
+            previous is null ? "" : PreviousContext(store, previous),
+            cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<CompanyRun> PlanRunAsync(
@@ -134,6 +154,7 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
         CompanyRun run,
         CompanyRunStore runs,
         ICompanyAgentInvoker invoker,
+        string previousContext,
         CancellationToken cancellationToken)
     {
         string feedback = run.PlanFeedback.Trim();
@@ -159,6 +180,9 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
                 $"Planning round for the {unit.Name} unit. The CEO's directive is: "
                 + $"{run.Directive}\n\n"
                 + $"Unit mission: {unit.Mission}\n\n"
+                + (previousContext.Length > 0
+                    ? $"Previous cycle result:\n{previousContext}\n\n"
+                    : "")
                 + (combined.Length > 0
                     ? $"The CEO rejected the previous plan with this feedback: {combined}\n\n"
                     : "")
@@ -208,6 +232,9 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
                     $"- {company.Unit(pair.Key)?.Name ?? pair.Key}: {pair.Value}"));
             string prompt =
                 $"The CEO's directive is: {run.Directive}\n\n"
+                + (previousContext.Length > 0
+                    ? $"Previous cycle result:\n{previousContext}\n\n"
+                    : "")
                 + (feedback.Length > 0
                     ? $"The CEO rejected the previous plan with this feedback: {feedback}\n\n"
                     : "")
@@ -553,6 +580,51 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
             run.Tasks.Select(task =>
                 $"### {task.Title} ({task.Status})\n{task.Result}\n"
                 + $"Artifacts: {string.Join(", ", task.ArtifactPaths)}"));
+
+    private static string PreviousContext(CompanyStore store, CompanyRun previous)
+    {
+        var text = new StringBuilder();
+        text.AppendLine($"Cycle {previous.Cycle}: {previous.Directive}");
+        string? report = ReadPreviousReport(store, previous);
+        if (!string.IsNullOrWhiteSpace(report))
+        {
+            text.AppendLine("Executive report:");
+            text.AppendLine(Truncate(report, 8000));
+        }
+        if (previous.ArtifactPaths.Count > 0)
+        {
+            text.AppendLine("Artifacts:");
+            text.AppendLine(string.Join("\n", previous.ArtifactPaths));
+        }
+        return text.ToString().Trim();
+    }
+
+    private static string? ReadPreviousReport(CompanyStore store, CompanyRun previous)
+    {
+        string? relative = previous.ArtifactPaths.FirstOrDefault(path =>
+            path.EndsWith("exec-report.md", StringComparison.OrdinalIgnoreCase));
+        if (relative is not null)
+        {
+            try
+            {
+                string full = CompanyArtifacts.Resolve(store, relative);
+                if (File.Exists(full)) return File.ReadAllText(full);
+            }
+            catch
+            {
+                // Fall through to the message body.
+            }
+        }
+
+        return previous.Messages.LastOrDefault(message =>
+            message.Kind == CompanyMessageKind.Report
+            && message.Subject.Contains("report", StringComparison.OrdinalIgnoreCase))?.Body
+            ?? previous.Messages.LastOrDefault(message =>
+                message.Kind == CompanyMessageKind.Report)?.Body;
+    }
+
+    private static string Truncate(string text, int max) =>
+        text.Length <= max ? text : text[..max].TrimEnd() + "\n[truncated]";
 
     private static bool IsEmptyAnswer(string text) =>
         string.IsNullOrWhiteSpace(text)

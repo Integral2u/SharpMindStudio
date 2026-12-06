@@ -94,6 +94,13 @@ public sealed record CompanyRun
     public string Id { get; init; } = Guid.NewGuid().ToString("n")[..12];
     public string CompanyId { get; init; } = "";
     public string Directive { get; init; } = "";
+
+    /// <summary>The run this cycle followed, when planning from a previous report.</summary>
+    public string? PreviousRunId { get; init; }
+
+    /// <summary>1 for the first directive, 2 for the next cycle, and so on.</summary>
+    public int Cycle { get; init; } = 1;
+
     public CompanyPhase Phase { get; init; } = CompanyPhase.Draft;
     public CompanyPlan? Plan { get; init; }
     public List<CompanyTask> Tasks { get; init; } = [];

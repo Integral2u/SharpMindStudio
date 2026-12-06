@@ -383,7 +383,14 @@ else
             @if (_run is not null)
             {
                 <div class="small faint">
-                    Run @_run.Id · <span class="status @PhaseClass(_run.Phase)">@_run.Phase</span>
+                    Cycle @_run.Cycle · Run @_run.Id · <span class="status @PhaseClass(_run.Phase)">@_run.Phase</span>
+                    @if (!string.IsNullOrWhiteSpace(_run.PreviousRunId))
+                    {
+                        <button type="button" class="link-button"
+                                @onclick="() => SelectRunById(_run.PreviousRunId)">
+                            previous cycle
+                        </button>
+                    }
                     @if (!string.IsNullOrWhiteSpace(_run.Error))
                     {
                         <span class="error-line"> @_run.Error</span>
@@ -563,6 +570,18 @@ else
                         </div>
                     }
                 </div>
+                <div class="field">
+                    <label class="field-label">Plan the next cycle</label>
+                    <textarea class="input" rows="2" @bind="_nextDirective" @bind:event="oninput"></textarea>
+                    <div class="row" style="margin-top:.4rem;">
+                        <button type="button" class="button primary" @onclick="PlanNextCycleAsync" disabled="@_busy">
+                            Plan next cycle with this report
+                        </button>
+                    </div>
+                    <span class="small faint">
+                        The new plan receives this run's executive report and artifact paths as context.
+                    </span>
+                </div>
             </div>
         </section>
     }
@@ -684,6 +703,8 @@ else
     private bool _showReject;
     private string _rejectUnitId = "";
     private string _rejectFeedback = "";
+    private string _nextDirective =
+        "Review the previous cycle and plan the next cycle toward the company mission.";
     private string? _previewPath;
     private string _newName = "";
     private string _templateId = "entertainment-game";
@@ -863,6 +884,36 @@ else
         string id = args.Value?.ToString() ?? "";
         _run = _runs.FirstOrDefault(run => run.Id == id) ?? _run;
         await Task.CompletedTask;
+    }
+
+    private void SelectRunById(string? id)
+    {
+        if (string.IsNullOrWhiteSpace(id)) return;
+        _run = _runs.FirstOrDefault(run => run.Id == id) ?? _run;
+    }
+
+    private async Task PlanNextCycleAsync()
+    {
+        if (_store is null || _run is null || _run.Phase != CompanyPhase.Completed) return;
+        string directive = string.IsNullOrWhiteSpace(_nextDirective)
+            ? "Review the previous cycle and plan the next cycle toward the company mission."
+            : _nextDirective.Trim();
+        _busy = true;
+        _error = null;
+        try
+        {
+            string previousId = _run.Id;
+            _run = await Runs.PlanAsync(_store, directive, previousId);
+            await ReloadRunsAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
     }
 
     private void ToggleEdit() => _editing = !_editing;
