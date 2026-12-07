@@ -17,9 +17,16 @@ _Planned for 1.1.4._
   and the CEO approves the first plan before execution. Work runs sequentially;
   reports and escalations are the default timeline, with a per-company **Show all
   activity** toggle. External access is off by default, the spend limit starts at
-  $0, and HTML artifacts open in a sandboxed preview. The first template is an
-  Entertainment company for ideating, designing and prototyping a tiny 2D game on
-  `opencode-go` / `deepseek-v4.1-flash`.
+  $0, and HTML artifacts open in a sandboxed preview. Offline gets one company;
+  a signed-in free account gets three and can use samples; Starter gets ten and
+  personal templates; internal accounts are unlimited.
+
+- **Company templates.** A company can be saved as a local JSON template and used
+  again later. Personal templates keep the owner's model choices, include the
+  editable handbook, and remap every unit, role and agent id on import. Built-in
+  samples (Entertainment and Software team) default every agent to Inherit and are
+  available to signed-in free accounts. No runs, decisions, artifacts or model
+  binaries are stored in a template.
 
 - **The assistant knows the date and time.** Every Chat and Work turn now carries
   the current local date, time and time zone, plus UTC, in the system prompt.

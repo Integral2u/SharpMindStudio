@@ -52,9 +52,7 @@ public sealed class CompanyTests : IDisposable
         Assert.Equal(12, agents.Agents.Count);
         Assert.All(agents.Agents, agent =>
             Assert.Contains(agent.ModelChain, choice =>
-                choice.Kind == AgentModelKind.Remote
-                && choice.ProviderId == "opencode-go"
-                && choice.Model == "deepseek-v4.1-flash"));
+                choice.Kind == AgentModelKind.Inherit));
     }
 
     [Fact]

@@ -37,13 +37,14 @@
         <div class="tool-warning" style="margin-bottom:1rem;">
             <div>
                 <strong>@(!_companyAccess.SignedIn
-                    ? "Sign in to use Company."
+                    ? "Offline allows one company."
                     : _companyAccess.CanUse ? "Company limit reached." : "Company is a paid feature.")</strong>
                 <span class="small faint">
                     @(!_companyAccess.SignedIn
-                        ? "Internal accounts are unlimited. Sign in with your account, or create one."
-                        : $"Free accounts do not include companies. The $5 plan includes one; "
-                          + $"internal accounts are unlimited. {_companyAccess.Label}.")
+                        ? "Sign in for 3 companies, samples, and Starter personal templates. "
+                          + "Internal accounts are unlimited."
+                        : $"Samples are included with a free account. Starter adds personal "
+                          + $"templates. {_companyAccess.Label}.")
                 </span>
             </div>
             <a class="button" href="/settings?tab=account">
@@ -59,18 +60,102 @@
                 <input id="company-name" class="input" @bind="_newName" @bind:event="oninput" placeholder="Company name" />
             </div>
             <button type="button" class="button" @onclick="CreateBlankAsync" disabled="@_busy">Create empty</button>
-            <div class="field" style="min-width:18rem;">
-                <label class="field-label" for="company-template">Template</label>
-                <select id="company-template" class="input" @bind="_templateId">
-                    @foreach (CompanyTemplates.Template template in CompanyTemplates.All)
-                    {
-                        <option value="@template.Id">@template.Name</option>
-                    }
-                </select>
+        </div>
+        @if (!_companyAccess.SignedIn)
+        {
+            <div class="small faint" style="margin-bottom:1rem;">
+                Offline allows one company. Sign in for 3 companies, samples, and Starter
+                personal templates.
             </div>
-            <button type="button" class="button primary" @onclick="CreateFromTemplateAsync" disabled="@_busy">
-                Create from template
-            </button>
+        }
+    }
+
+    @if (_companyAccess.CanUseSamples)
+    {
+        <section class="panel" style="margin-bottom:1rem;">
+            <div class="panel-head">
+                <div><div class="eyebrow">Samples</div><h2>Start from a sample</h2></div>
+                <span class="small faint">Read-only starts. Agents inherit your current model.</span>
+            </div>
+            <div class="panel-body stack">
+                @foreach (CompanyTemplates.Template sample in CompanyTemplates.All)
+                {
+                    <div class="spread company-unit">
+                        <div>
+                            <strong>@sample.Name</strong>
+                            <div class="small faint">@sample.Description</div>
+                            <div class="small faint">
+                                @sample.Document.Units.Count unit(s) ·
+                                @sample.Document.Roles.Count role(s) · Sample
+                            </div>
+                        </div>
+                        <button type="button" class="button primary"
+                                @onclick="() => UseSampleAsync(sample)"
+                                disabled="@(_busy || !_companyAccess.CanCreate)">
+                            Use sample
+                        </button>
+                    </div>
+                }
+            </div>
+        </section>
+    }
+
+    @if (_companyAccess.CanUsePersonalTemplates)
+    {
+        <section class="panel" style="margin-bottom:1rem;">
+            <div class="panel-head">
+                <div><div class="eyebrow">My templates</div><h2>@_personalTemplates.Count saved</h2></div>
+                <span class="small faint">Your own companies, saved as reusable JSON templates.</span>
+            </div>
+            <div class="panel-body stack">
+                @if (_personalTemplates.Count == 0)
+                {
+                    <div class="empty">
+                        No personal templates yet. Open a company and press Save as template.
+                    </div>
+                }
+                else
+                {
+                    @foreach (CompanyTemplateDocument template in _personalTemplates)
+                    {
+                        <div class="spread company-unit">
+                            <div>
+                                <strong>@template.Name</strong>
+                                <div class="small faint">@template.Description</div>
+                                <div class="small faint">
+                                    @template.Units.Count unit(s) · @template.Roles.Count role(s) ·
+                                    @template.UpdatedUtc.ToLocalTime().ToString("g")
+                                </div>
+                            </div>
+                            <div class="row">
+                                <button type="button" class="button primary"
+                                        @onclick="() => UsePersonalTemplateAsync(template)"
+                                        disabled="@(_busy || !_companyAccess.CanCreate)">
+                                    Use template
+                                </button>
+                                <button type="button" class="button danger"
+                                        @onclick="() => DeleteTemplateAsync(template)"
+                                        disabled="@_busy">
+                                    Delete
+                                </button>
+                            </div>
+                        </div>
+                    }
+                }
+            </div>
+        </section>
+    }
+    else if (_companyAccess.SignedIn)
+    {
+        <div class="tool-warning" style="margin-bottom:1rem;">
+            <div>
+                <strong>Personal templates are part of the Starter plan.</strong>
+                <span class="small faint">
+                    Free accounts can use the samples above. Starter adds personal templates
+                    and 10 companies.
+                </span>
+            </div>
+            <a class="button" href="/settings?tab=account">Manage plan</a>
         </div>
     }
 
@@ -85,7 +170,7 @@
         <div class="panel-body">
             @if (_companies.Count == 0)
             {
-                <div class="empty">No companies yet. Create an empty company or start from the game template.</div>
+                <div class="empty">No companies yet. Create an empty company or use a sample above.</div>
             }
             else
             {
@@ -125,6 +210,12 @@ else
         </div>
         <div class="row">
             <a class="button" href="/company">All companies</a>
+            @if (_companyAccess.CanUsePersonalTemplates)
+            {
+                <button type="button" class="button" @onclick="() => _showSaveTemplate = !_showSaveTemplate" disabled="@_busy">
+                    Save as template
+                </button>
+            }
             <button type="button" class="button" @onclick="ToggleEdit" disabled="@_busy">
                 @(_editing ? "Close editor" : "Edit")
             </button>
@@ -134,6 +225,39 @@ else
     @if (_error is not null)
     {
         <div class="error-line" style="margin-bottom:1rem;">@_error</div>
+    }
+
+    @if (_showSaveTemplate && _companyAccess.CanUsePersonalTemplates)
+    {
+        <section class="panel" style="margin-bottom:1rem;">
+            <div class="panel-head">
+                <div><div class="eyebrow">Template</div><h2>Save this company for later</h2></div>
+                <span class="small faint">Mission, org, agents, model choices and handbook.</span>
+            </div>
+            <div class="panel-body stack">
+                <div class="row" style="gap:.6rem; flex-wrap:wrap;">
+                    <div class="field grow">
+                        <label class="field-label">Template name</label>
+                        <input class="input" @bind="_templateName" @bind:event="oninput"
+                               placeholder="@(_draftCompany?.Name)" />
+                    </div>
+                    <div class="field grow">
+                        <label class="field-label">Description</label>
+                        <input class="input" @bind="_templateDescription" @bind:event="oninput"
+                               placeholder="What this company is for" />
+                    </div>
+                </div>
+                <div class="row" style="gap:.5rem;">
+                    <button type="button" class="button primary" @onclick="SaveAsTemplateAsync" disabled="@_busy">
+                        Save template
+                    </button>
+                    @if (_templateStatus is not null)
+                    {
+                        <span class="small faint">@_templateStatus</span>
+                    }
+                </div>
+            </div>
+        </section>
     }
 
     @if (_editing)
@@ -721,7 +845,13 @@ else
     public string? Id { get; set; }
 
     private IReadOnlyList<CompanySummary> _companies = [];
-    private CompanyEntitlement _companyAccess = new(0, 0, "free", false);
+    private CompanyEntitlement _companyAccess = new(1, 0, "free", false);
+    private readonly CompanyTemplateStore _templateStore = new();
+    private IReadOnlyList<CompanyTemplateDocument> _personalTemplates = [];
+    private bool _showSaveTemplate;
+    private string _templateName = "";
+    private string _templateDescription = "";
+    private string? _templateStatus;
     private CompanyStore? _store;
     private CompanyDocument? _draftCompany;
     private StudioAgentsDocument _draftAgents = new();
@@ -739,7 +869,6 @@ else
         "Review the previous cycle and plan the next cycle toward the company mission.";
     private string? _previewPath;
     private string _newName = "";
-    private string _templateId = "entertainment-game";
     private string _missionDraft = "";
     private string _newUnitName = "";
     private string _newUnitParent = "";
@@ -781,6 +910,7 @@ else
     {
         _companies = CompanyWorkspaces.List();
         _companyAccess = Entitlements.Get();
+        _personalTemplates = _templateStore.List();
         if (string.Equals(_loadedId, Id, StringComparison.OrdinalIgnoreCase)) return;
         _loadedId = Id;
         await LoadAsync();
@@ -857,7 +987,7 @@ else
         }
     }
 
-    private async Task CreateFromTemplateAsync()
+    private async Task UseSampleAsync(CompanyTemplates.Template sample)
     {
         if (!_companyAccess.CanCreate)
         {
@@ -867,16 +997,48 @@ else
         _busy = true;
         try
         {
-            CompanyTemplates.Template template =
-                CompanyTemplates.All.First(item => item.Id == _templateId);
-            string name = string.IsNullOrWhiteSpace(_newName) ? template.Document.Name : _newName;
-            CompanyStore store = CompanyWorkspaces.CreateFromTemplate(template, name);
+            string name = string.IsNullOrWhiteSpace(_newName)
+                ? sample.Document.Name
+                : _newName;
+            CompanyStore store = CompanyWorkspaces.CreateFromTemplate(sample, name);
             Nav.NavigateTo($"/company?id={store.Load().Id}");
         }
         finally
         {
             _busy = false;
         }
+    }
+
+    private async Task UsePersonalTemplateAsync(CompanyTemplateDocument template)
+    {
+        if (!_companyAccess.CanCreate)
+        {
+            _error = "Your plan does not allow another company. " + _companyAccess.Label;
+            return;
+        }
+        _busy = true;
+        try
+        {
+            CompanyStore store = CompanyTemplateImporter.CreateCompany(
+                template,
+                string.IsNullOrWhiteSpace(_newName) ? null : _newName);
+            Nav.NavigateTo($"/company?id={store.Load().Id}");
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task DeleteTemplateAsync(CompanyTemplateDocument template)
+    {
+        bool confirmed = await JS.InvokeAsync<bool>(
+            "confirm",
+            $"Delete the template \"{template.Name}\"? Companies already created from it are not touched.");
+        if (!confirmed) return;
+        _templateStore.Delete(template.Id);
+        _personalTemplates = _templateStore.List();
+        _templateStatus = $"Deleted template \"{template.Name}\".";
     }
 
     private async Task PlanAsync()
@@ -1095,9 +1257,29 @@ else
         }
     }
 
-    private async Task SaveOrgAsync()
+    private async Task SaveAsTemplateAsync()
     {
         if (_store is null || _draftCompany is null) return;
+        string name = string.IsNullOrWhiteSpace(_templateName)
+            ? _draftCompany.Name
+            : _templateName.Trim();
+        CompanyTemplateDocument template = CompanyTemplateStore.FromCompany(
+            _draftCompany,
+            _draftAgents,
+            _store.ReadHandbook(),
+            name,
+            _templateDescription);
+        CompanyTemplateDocument saved = _templateStore.Save(template);
+        _personalTemplates = _templateStore.List();
+        _templateStatus = $"Saved template \"{saved.Name}\".";
+        _templateName = "";
+        _templateDescription = "";
+        _showSaveTemplate = false;
+        await Task.CompletedTask;
+    }
+
+    private async Task SaveOrgAsync()
+    {        if (_store is null || _draftCompany is null) return;
         CompanyDocument candidate = _draftCompany with { Mission = _missionDraft.Trim() };
         IReadOnlyList<string> errors = CompanyGraph.Validate(candidate);
         var agentIds = _draftAgents.Agents
