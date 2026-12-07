@@ -26,7 +26,8 @@ _Planned for 1.1.4._
   editable handbook, and remap every unit, role and agent id on import. Built-in
   samples (Entertainment and Software team) default every agent to Inherit and are
   available to signed-in free accounts. No runs, decisions, artifacts or model
-  binaries are stored in a template.
+  binaries are stored in a template. The wiki has a new Company guide and a
+  playable game example from the first Entertainment run.
 
 - **The assistant knows the date and time.** Every Chat and Work turn now carries
   the current local date, time and time zone, plus UTC, in the system prompt.

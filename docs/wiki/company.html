@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Company - SharpMind Studio Wiki</title>
+    <meta name="description" content="Run a Company in SharpMind Studio: mission, teams, reporting lines, Executive Assistant authority, CEO approval, personal templates and samples." />
+    <link rel="stylesheet" href="../styles.css" />
+    <style>
+        .company-example {
+            width: 100%;
+            aspect-ratio: 16 / 9;
+            border: 1px solid var(--line);
+            border-radius: 10px;
+            background: #05060a;
+        }
+        .company-example iframe {
+            width: 100%;
+            height: 100%;
+            border: 0;
+            border-radius: 10px;
+            display: block;
+        }
+    </style>
+</head>
+<body>
+<div class="top-links">
+    <a class="account" href="https://app.integral2u.com/account">Sign in</a>
+    <a class="account" href="https://app.integral2u.com/register">Sign up</a>
+    <a href="https://github.com/Integral2u/SharpMind" target="_blank" rel="noopener">Powered by SharpMind</a>
+    <a class="sponsor" href="https://github.com/sponsors/Integral2u" target="_blank" rel="noopener">&#9829; Sponsor</a>
+</div>
+<aside class="sidebar">
+    <a class="brand" href="../index.html">
+        <span class="brand-mark">S</span>
+        <span>SharpMind <em>Studio</em></span>
+    </a>
+    <nav class="nav">
+        <a href="../index.html"><span class="nav-index">01</span> Home</a>
+        <a href="index.html"><span class="nav-index">02</span> Wiki</a>
+        <a href="pricing.html">Pricing</a>
+        <span class="nav-group">Set up</span>
+        <a href="providers.html">Providers</a>
+        <a href="local-docker.html">Local Docker</a>
+        <a href="runpod.html">Runpod</a>
+        <a href="vultr.html">Vultr + SSH</a>
+        <a href="akamai.html">Akamai Cloud</a>
+        <span class="nav-group">Use</span>
+        <a href="training.html">Training</a>
+        <a href="inference.html">Models &amp; chat</a>
+        <a href="huggingface.html">HuggingFace</a>
+        <a href="openrouter.html">OpenRouter</a>
+        <a href="work.html">Work</a>
+        <a class="active" href="company.html">Company</a>
+        <a href="labs.html">Labs</a>
+        <a href="settings.html">Settings</a>
+        <a href="pairing.html">Phone pairing</a>
+        <a href="troubleshooting.html">Troubleshooting</a>
+        <a href="privacy.html">Privacy</a>
+    </nav>
+    <div class="sidebar-foot">
+        <span class="pill"><span class="dot"></span> 1.1.4</span>
+        <span>Local-first.<br />GPU when you need it.</span>
+        <a class="github-link" href="https://github.com/Integral2u/SharpMindStudio">github.com/Integral2u/SharpMindStudio</a>
+    </div>
+</aside>
+
+<main class="main">
+    <div class="wrap wiki-layout">
+        <aside class="toc">
+            <strong>On this page</strong>
+            <a href="#what">What Company is</a>
+            <a href="#plans">Plans and limits</a>
+            <a href="#create">Create a company</a>
+            <a href="#samples">Samples and templates</a>
+            <a href="#org">Org chart and authority</a>
+            <a href="#run">Run a directive</a>
+            <a href="#approve">Approve or reject</a>
+            <a href="#review">Review the result</a>
+            <a href="#example">Example result</a>
+            <a href="#next">Next cycle</a>
+        </aside>
+
+        <article class="content">
+            <div class="page-head">
+                <div class="eyebrow">Company mode</div>
+                <h1>Give the work a structure.</h1>
+                <p class="lead">
+                    Company is a third workspace beside Chat and Work. It has a mission,
+                    teams, reporting lines and a CEO approval gate. The Executive Assistant
+                    is the bridge between you and the teams.
+                </p>
+            </div>
+
+            <h2 id="what">What Company is</h2>
+            <p>
+                A company is separate from a Work project. It gets its own workspace,
+                agent roster, handbook, decisions, artifacts and run history under
+                <span class="mono">%USERPROFILE%\SharpMind\Companies</span>. Work projects
+                are not touched.
+            </p>
+            <ul>
+                <li><strong>You are the CEO.</strong> You set the mission and approve or reject plans.</li>
+                <li><strong>The Executive Assistant</strong> consolidates manager plans, reports to you and escalates decisions.</li>
+                <li><strong>Managers</strong> plan their unit and report to the Executive Assistant.</li>
+                <li><strong>Members</strong> do the unit work and report to their manager.</li>
+            </ul>
+            <p>
+                The runtime, not the model, owns the org chart. Tasks are routed along
+                reporting lines, and the company timeline records tasks, reports,
+                questions, decisions and escalations.
+            </p>
+
+            <h2 id="plans">Plans and limits</h2>
+            <table>
+                <thead><tr><th>State</th><th>Companies</th><th>Samples</th><th>Personal templates</th></tr></thead>
+                <tbody>
+                    <tr><td>Offline</td><td>1</td><td>No</td><td>No</td></tr>
+                    <tr><td>Free account</td><td>3</td><td>Use and edit</td><td>No</td></tr>
+                    <tr><td>Starter ($5)</td><td>10</td><td>Yes</td><td>Yes</td></tr>
+                    <tr><td>Team and higher</td><td>Server-set</td><td>Yes</td><td>Yes</td></tr>
+                    <tr><td>Internal</td><td>Unlimited</td><td>Yes</td><td>Yes</td></tr>
+                </tbody>
+            </table>
+            <p>
+                The server owns <span class="mono">MaxCompanies</span>. The client falls
+                back to one offline, three free, ten Starter and unlimited internal.
+                Existing companies stay viewable when a plan changes; only new creation
+                is blocked.
+            </p>
+
+            <h2 id="create">Create a company</h2>
+            <ol>
+                <li>Open <strong>Company</strong> from the sidebar or Home.</li>
+                <li>Name a new company, or choose a sample.</li>
+                <li>Open <strong>Edit</strong> to change the mission, units, roles, authority and agents.</li>
+                <li>Write a directive and press <strong>Plan</strong>.</li>
+            </ol>
+            <p>
+                Offline allows one company and no template gallery. Sign in for three
+                companies, samples, and the Starter personal-template library.
+            </p>
+
+            <h2 id="samples">Samples and templates</h2>
+            <p>
+                <strong>Samples</strong> are read-only starts. Their agents default to
+                <strong>Inherit</strong> so they use whichever model you have loaded.
+                Two ship today:
+            </p>
+            <ul>
+                <li><strong>Entertainment — Simple Game</strong>: ideation, design, art, prototype and playtest.</li>
+                <li><strong>Software team</strong>: product, design, engineering and QA.</li>
+            </ul>
+            <p>
+                Free accounts can use a sample and edit the resulting company. Starter
+                accounts can also save a company as a <strong>personal template</strong>.
+                A personal template is local JSON: mission, principles, handbook, units,
+                roles and agents. It keeps your model choices, contains no runs, decisions,
+                artifacts or models, and gets fresh ids on import.
+            </p>
+            <p>
+                To save one, open a company and press <strong>Save as template</strong>.
+                The template appears under <strong>My templates</strong> and can be used
+                or deleted there.
+            </p>
+
+            <h2 id="org">Org chart and authority</h2>
+            <p>
+                Units nest to arbitrary depth. Each unit may have a manager and members;
+                a solo unit runs directly. Every role points at an agent and reports to
+                another role.
+            </p>
+            <p>Authority is per role:</p>
+            <ul>
+                <li><strong>Decide internal work</strong> — ordinary internal decisions.</li>
+                <li><strong>Ask when unsure</strong> — the safe default; ambiguous decisions go to the CEO.</li>
+                <li><strong>Ask for external</strong> — anything leaving the company goes to the CEO.</li>
+            </ul>
+            <p>
+                External access and spend are separate company policies. The default is
+                all external categories off and a $0 spend limit. Managers escalate to the
+                Executive Assistant; the Executive Assistant escalates to you.
+            </p>
+
+            <h2 id="run">Run a directive</h2>
+            <p>
+                The plan phase is deterministic at the unit level: one task per unit in
+                order. Managers write plan drafts, the Executive Assistant consolidates
+                them into a plan summary, and you approve the plan before anything runs.
+            </p>
+            <p>
+                Execution is sequential. Each unit writes its deliverable into the company
+                artifacts folder; the manager summarizes the unit, and the Executive
+                Assistant writes the executive report at the end. Runs are scoped by run id,
+                so a second run cannot overwrite the first prototype.
+            </p>
+
+            <h2 id="approve">Approve or reject</h2>
+            <p>
+                The plan card shows the Executive Assistant summary and collapsed unit
+                details. You can:
+            </p>
+            <ul>
+                <li><strong>Approve all and run</strong> — the whole plan starts.</li>
+                <li><strong>Reject plan</strong> — send feedback and re-plan the whole company.</li>
+                <li><strong>Reject this unit</strong> — expand a unit, send feedback to that unit, and let the Executive Assistant re-plan.</li>
+            </ul>
+            <p>
+                The task list remains the deterministic unit plan; the Executive Assistant
+                can revise the summary and guidance, not silently add or remove units.
+            </p>
+
+            <h2 id="review">Review the result</h2>
+            <p>
+                When the run completes, the <strong>Final product</strong> panel appears with
+                the executive report, the prototype and every artifact. <strong>Preview</strong>
+                opens HTML, images and audio in a sandboxed panel; <strong>Open</strong> opens
+                the file directly.
+            </p>
+            <p>
+                The timeline defaults to reports, escalations, decisions and approvals.
+                <strong>Filter by unit</strong> shows one unit's full activity, including
+                the Executive Assistant. Previous runs can be selected and deleted; deleting
+                a run also removes its run-scoped artifacts.
+            </p>
+
+            <h2 id="example">Example result</h2>
+            <p>
+                The first Entertainment company run produced a single-file, playable canvas
+                game. This is the actual generated prototype, with no external assets and no
+                network access. Click into it and use the keyboard controls shown on screen.
+            </p>
+            <div class="company-example">
+                <iframe src="examples/company-game/index.html" title="Generated Company game prototype"
+                        loading="lazy" sandbox="allow-scripts"></iframe>
+            </div>
+            <p class="small faint">
+                <a href="examples/company-game/index.html" target="_blank" rel="noopener">Open the prototype full screen</a>.
+                The run also produced a concept shortlist, game design document, art direction,
+                playtest plan and executive report.
+            </p>
+            <div class="callout">
+                <strong>What the executive report said.</strong>
+                The first run was a useful stress test: the units diverged on the concept,
+                and the Executive Assistant's report said so plainly. That is the point of the
+                CEO gate. The playable build was kept as the canonical result; the report
+                recommended one alignment pass and the missing playtest before new design work.
+            </div>
+            <p>
+                The template itself contains only text/JSON. The playable prototype is an
+                example artifact from that run, not a binary stored in the Entertainment
+                sample.
+            </p>
+
+            <h2 id="next">Next cycle</h2>
+            <p>
+                The <strong>Final product</strong> panel has <strong>Plan next cycle with this
+                report</strong>. The new plan receives the previous executive report, directive
+                and artifact paths as context, and runs as cycle 2. You can express branching
+                in the directive, for example: if no open bugs remain, optimize or plan the next
+                feature; otherwise fix the bugs first.
+            </p>
+            <p>
+                Automatic continuation, seats, collaboration, scheduled cycles and run sync
+                are later tiers. The current release keeps the CEO in the loop on each plan.
+            </p>
+
+            <p class="small faint" style="margin-top:2rem;">
+                SharpMind Studio 1.1.4 · Company mode. See <a href="work.html">Work</a> for the
+                project-scoped code harness.
+            </p>
+        </article>
+    </div>
+
+    <footer class="footer">
+        <span>SharpMind Studio &copy; 1.1.4</span>
+        <a href="index.html">All guides</a>
+    </footer>
+</main>
+</body>
+</html>
