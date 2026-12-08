@@ -215,6 +215,7 @@
 
 .chat-text.markdown {
     white-space: normal;
+    overflow-x: auto;
 }
 
 .chat-text.markdown > :first-child {

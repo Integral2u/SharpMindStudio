@@ -1445,6 +1445,77 @@ details.panel.settings-collapsible > summary.panel-head:hover {
     overflow: auto;
 }
 
+.company-message-body.markdown {
+    white-space: normal;
+}
+
+.company-message-body.markdown > :first-child {
+    margin-top: 0;
+}
+
+.company-message-body.markdown > :last-child {
+    margin-bottom: 0;
+}
+
+.company-message-body.markdown p,
+.company-message-body.markdown ul,
+.company-message-body.markdown ol,
+.company-message-body.markdown pre,
+.company-message-body.markdown blockquote,
+.company-message-body.markdown table {
+    margin: .5rem 0;
+}
+
+.company-message-body.markdown ul,
+.company-message-body.markdown ol {
+    padding-left: 1.2rem;
+}
+
+.company-message-body.markdown h1,
+.company-message-body.markdown h2,
+.company-message-body.markdown h3,
+.company-message-body.markdown h4 {
+    margin: .75rem 0 .35rem;
+    font-size: 1rem;
+}
+
+.company-message-body.markdown table {
+    border-collapse: collapse;
+    width: 100%;
+    font-size: .85rem;
+}
+
+.company-message-body.markdown th,
+.company-message-body.markdown td {
+    border: 1px solid var(--line);
+    padding: .3rem .45rem;
+    text-align: left;
+    vertical-align: top;
+}
+
+.company-message-body.markdown code {
+    font-family: var(--mono);
+    font-size: .83em;
+}
+
+.company-message-body.markdown :not(pre) > code {
+    padding: .1rem .28rem;
+    border-radius: .25rem;
+    background: var(--overlay);
+}
+
+.company-message-body.markdown pre {
+    padding: .7rem;
+    border: 1px solid var(--line);
+    border-radius: .5rem;
+    background: var(--code-bg);
+    overflow-x: auto;
+}
+
+.company-message-body.markdown a {
+    color: var(--accent);
+}
+
 .company-preview {
     width: min(1040px, 94vw);
     height: min(760px, 90vh);

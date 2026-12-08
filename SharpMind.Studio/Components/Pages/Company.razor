@@ -9,6 +9,7 @@
 @inject CompanyRunService Runs
 @inject CompanyEntitlementService Entitlements
 @inject CompanyRepositoryService Repositories
+@inject MarkdownService Markdown
 @inject StudioAgentService ProjectAgents
 @inject NavigationManager Nav
 @inject IJSRuntime JS
@@ -652,14 +653,14 @@ else
                 {
                     <div class="company-message is-decision">
                         <strong>Locked concept</strong>
-                        <div class="company-message-body">@_run.LockedConcept</div>
+                        <div class="company-message-body markdown">@MarkdownBody(_run.LockedConcept)</div>
                     </div>
                 }
                 @if (!string.IsNullOrWhiteSpace(_run.Guidance))
                 {
                     <div class="company-message is-decision">
                         <strong>CEO guidance</strong>
-                        <div class="company-message-body">@_run.Guidance</div>
+                        <div class="company-message-body markdown">@MarkdownBody(_run.Guidance)</div>
                     </div>
                 }
             }
@@ -707,14 +708,14 @@ else
                                     <strong>@summary.Subject</strong>
                                     <span class="small faint">Executive Assistant → CEO</span>
                                 </div>
-                                <div class="company-message-body">@summary.Body</div>
+                                <div class="company-message-body markdown">@MarkdownBody(summary.Body)</div>
                             </div>
                         }
                         @if (!string.IsNullOrWhiteSpace(_run.PlanFeedback))
                         {
                             <div class="company-message is-escalation">
                                 <strong>CEO feedback</strong>
-                                <div class="company-message-body">@_run.PlanFeedback</div>
+                                <div class="company-message-body markdown">@MarkdownBody(_run.PlanFeedback)</div>
                             </div>
                         }
                         <div class="small faint">
@@ -760,7 +761,7 @@ else
                                     {
                                         <details>
                                             <summary class="small">Manager plan draft</summary>
-                                            <div class="company-message-body">@draft.Body</div>
+                                            <div class="company-message-body markdown">@MarkdownBody(draft.Body)</div>
                                         </details>
                                     }
                                     @if (task.ArtifactPaths.Count > 0)
@@ -773,7 +774,7 @@ else
                                     {
                                         <div class="company-message is-escalation">
                                             <strong>CEO feedback</strong>
-                                            <div class="company-message-body">@unitFeedback</div>
+                                            <div class="company-message-body markdown">@MarkdownBody(unitFeedback)</div>
                                         </div>
                                     }
                                     @if (_run.Phase == CompanyPhase.AwaitingApproval)
@@ -932,7 +933,7 @@ else
                 {
                     <div class="company-message">
                         <strong>Proposal</strong>
-                        <div class="company-message-body">@decision.Proposal</div>
+                        <div class="company-message-body markdown">@MarkdownBody(decision.Proposal)</div>
                     </div>
                 }
                 @if (!string.IsNullOrWhiteSpace(decision.Recommendation))
@@ -1000,7 +1001,7 @@ else
                 {
                     <div class="company-message">
                         <strong>Executive report</strong>
-                        <div class="company-message-body">@report</div>
+                        <div class="company-message-body markdown">@MarkdownBody(report)</div>
                     </div>
                 }
                 @if (PrototypePath is { } prototype)
@@ -1135,7 +1136,7 @@ else
                             <span class="small faint">@message.Kind · @message.CreatedUtc.ToLocalTime().ToString("HH:mm:ss")</span>
                         </div>
                         <div class="small faint">@RoleTitle(message.FromRoleId) → @(string.IsNullOrWhiteSpace(message.ToRoleId) ? "CEO" : RoleTitle(message.ToRoleId))</div>
-                        <div class="company-message-body">@message.Body</div>
+                        <div class="company-message-body markdown">@MarkdownBody(message.Body)</div>
                     </div>
                 }
             </div>
@@ -1582,6 +1583,9 @@ else
             return null;
         }
     }
+
+    private MarkupString MarkdownBody(string? text) =>
+        (MarkupString)Markdown.ToHtml(text);
 
     private static bool CanPreview(string path) => PreviewKind(path).Length > 0;
 
