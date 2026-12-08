@@ -13,7 +13,39 @@ public static class CompanyTemplates
         CompanyDocument Document,
         StudioAgentsDocument Agents);
 
-    public static Template EntertainmentGame(string companyName = "Entertainment Studio")
+    public const string RetroArcadeExample =
+        "Create a retro 1980s arcade game. One screen, one clear core loop. "
+        + "Include a playable single-file HTML build, update the repository README, "
+        + "and publish the game to the company repository.";
+
+    public const string SoftwareExample =
+        "Ship a small, useful software increment. Include a testable acceptance "
+        + "criterion, update the README, and publish the change to the company "
+        + "repository.";
+
+    public const string GenericExample =
+        "Describe the outcome you want. Include the deliverable, how to verify it, "
+        + "and where it should be published.";
+
+    /// <summary>The company's own example, or one inferred from its mission.</summary>
+    public static string ExampleDirectiveFor(CompanyDocument company)
+    {
+        ArgumentNullException.ThrowIfNull(company);
+        if (!string.IsNullOrWhiteSpace(company.ExampleDirective))
+            return company.ExampleDirective.Trim();
+
+        string mission = company.Mission ?? "";
+        if (mission.Contains("arcade", StringComparison.OrdinalIgnoreCase)
+            || mission.Contains("game", StringComparison.OrdinalIgnoreCase))
+        {
+            return RetroArcadeExample;
+        }
+        if (mission.Contains("software", StringComparison.OrdinalIgnoreCase))
+            return SoftwareExample;
+        return GenericExample;
+    }
+
+    public static Template EntertainmentGame(string companyName = "SharpMind Entertainment")
     {
         var agents = new StudioAgentsDocument();
         var roles = new List<CompanyRole>();
@@ -337,6 +369,7 @@ public static class CompanyTemplates
                 + "Every game is a single self-contained HTML file. Write the game and a "
                 + "clear README into the repository, and nothing else. Every task produces "
                 + "an artifact. External spend is always the CEO's call.",
+            ExampleDirective = RetroArcadeExample,
             ExecutiveRoleId = eaRole.Id,
             External = new CompanyExternalPolicy(),
             Budget = new CompanyBudget
@@ -351,8 +384,6 @@ public static class CompanyTemplates
             Repository = new CompanyRepository
             {
                 Enabled = true,
-                Branch = "main",
-                Folder = "games",
                 AutoPublish = false,
             },
             ShowAllActivity = false,
@@ -370,7 +401,7 @@ public static class CompanyTemplates
             agents);
     }
 
-    public static Template SoftwareTeam(string companyName = "Software Studio")
+    public static Template SoftwareTeam(string companyName = "SharpMind Software")
     {
         var agents = new StudioAgentsDocument();
         var roles = new List<CompanyRole>();
@@ -563,6 +594,7 @@ public static class CompanyTemplates
             Principles =
                 "Keep scope small. Every task produces an artifact. Prefer a working change "
                 + "over a large plan. External spend is always the CEO's call.",
+            ExampleDirective = SoftwareExample,
             ExecutiveRoleId = eaRole.Id,
             External = new CompanyExternalPolicy(),
             Budget = new CompanyBudget

@@ -220,6 +220,10 @@ else
             <button type="button" class="button" @onclick="ToggleEdit" disabled="@_busy">
                 @(_editing ? "Close editor" : "Edit")
             </button>
+            <button type="button" class="button danger" @onclick="DeleteCompanyAsync"
+                    disabled="@(_busy || Runs.IsRunning(company.Id))">
+                Delete company
+            </button>
         </div>
     </div>
 
@@ -270,8 +274,20 @@ else
             </div>
             <div class="panel-body stack">
                 <div class="field">
+                    <label class="field-label" for="company-name">Company name</label>
+                    <input id="company-name" class="input" @bind="_nameDraft" @bind:event="oninput" />
+                </div>
+                <div class="field">
                     <label class="field-label" for="company-mission">Mission</label>
                     <textarea id="company-mission" class="input" rows="3" @bind="_missionDraft" @bind:event="oninput"></textarea>
+                </div>
+                <div class="field">
+                    <label class="field-label">Example directive (Use example)</label>
+                    <textarea class="input" rows="2" value="@company.ExampleDirective"
+                              @onchange="SetExampleDirective"></textarea>
+                    <span class="small faint">
+                        Shown by the Use example link under the directive box. Adapt it to this company.
+                    </span>
                 </div>
                 <div class="row" style="gap:.6rem; align-items:flex-end; flex-wrap:wrap;">
                     <div class="field">
@@ -567,7 +583,7 @@ else
                       placeholder="@DirectiveExample"></textarea>
             <div class="spread" style="margin-top:-.4rem;">
                 <span class="small faint">
-                    Example: a retro 80s arcade game with a repository release.
+                    Example directive for this company.
                 </span>
                 <button type="button" class="link-button" @onclick="UseExampleDirective">
                     Use example
@@ -810,7 +826,7 @@ else
         <summary class="panel-head">
             <div>
                 <div class="eyebrow">Repository</div>
-                <h3>Publish games and deliverables</h3>
+                <h3>Publish deliverables</h3>
             </div>
             <span class="small faint">
                 @(_draftCompany.Repository.IsConfigured
@@ -836,19 +852,18 @@ else
                     <label class="field-label">Repository URL</label>
                     <input class="input" value="@_draftCompany.Repository.Url"
                            @onchange="e => UpdateRepository(r => r with { Url = Text(e).Trim() })"
-                           placeholder="https://github.com/your-org/sharpmind-games.git or git@github.com:..." />
+                           placeholder="https://github.com/your-org/your-repo.git or git@github.com:..." />
                 </div>
-                <div class="field" style="width:10rem;">
-                    <label class="field-label">Branch</label>
+                <div class="field" style="width:12rem;">
+                    <label class="field-label">Branch (optional)</label>
                     <input class="input" value="@_draftCompany.Repository.Branch"
-                           @onchange="e => UpdateRepository(r => r with { Branch = Text(e).Trim() })" />
+                           @onchange="e => UpdateRepository(r => r with { Branch = Text(e).Trim() })"
+                           placeholder="default" />
                 </div>
-                <div class="field" style="width:10rem;">
-                    <label class="field-label">Deliverables folder</label>
-                    <input class="input" value="@_draftCompany.Repository.Folder"
-                           @onchange="e => UpdateRepository(r => r with { Folder = Text(e).Trim() })"
-                           placeholder="games" />
-                </div>
+            </div>
+            <div class="small faint">
+                Leave the branch blank to use the repository's default branch. The company
+                decides the repository structure; put any structure guidance in the mission.
             </div>
             <label class="tool-toggle small">
                 <input type="checkbox" checked="@_draftCompany.Repository.AutoPublish"
@@ -1206,10 +1221,11 @@ else
     private string _guidanceDraft = "";
     private bool _repositoryBusy;
     private string _repositoryStatus = "";
-    private const string DirectiveExample =
-        "Create a retro 1980s arcade game. One screen, one clear core loop. "
-        + "Include a playable single-file HTML build, update the repository README, "
-        + "and publish the game to the company repository.";
+    private string _nameDraft = "";
+    private string DirectiveExample =>
+        _draftCompany is null
+            ? CompanyTemplates.GenericExample
+            : CompanyTemplates.ExampleDirectiveFor(_draftCompany);
     private string _nextDirective =
         "Review the previous cycle and plan the next cycle toward the company mission.";
     private string? _previewPath;
@@ -1302,6 +1318,7 @@ else
         }
 
         _draftAgents = _store.Agents.Load();
+        _nameDraft = _draftCompany.Name;
         _missionDraft = _draftCompany.Mission;
         _repositoryStatus = _draftCompany.Repository.LastStatus;
         _showAllUnits.Clear();
@@ -1486,6 +1503,20 @@ else
     }
 
     private void ToggleEdit() => _editing = !_editing;
+
+    private async Task DeleteCompanyAsync()
+    {
+        if (_store is null || _draftCompany is null || _busy) return;
+        if (Runs.IsRunning(_draftCompany.Id)) return;
+        bool confirmed = await JS.InvokeAsync<bool>(
+            "confirm",
+            $"Delete the company \"{_draftCompany.Name}\" and all of its runs, artifacts "
+            + "and agents? This cannot be undone.");
+        if (!confirmed) return;
+
+        CompanyWorkspaces.Delete(_draftCompany.Id);
+        Nav.NavigateTo("/company");
+    }
 
     private bool IsUnitActivity(string unitId) =>
         _showAllUnits.Contains(unitId);
@@ -1767,6 +1798,12 @@ else
 
     private void UseExampleDirective() => _directive = DirectiveExample;
 
+    private void SetExampleDirective(ChangeEventArgs args)
+    {
+        if (_draftCompany is null) return;
+        _draftCompany = _draftCompany with { ExampleDirective = Text(args).Trim() };
+    }
+
     private void UpdateRepository(Func<CompanyRepository, CompanyRepository> update)
     {
         if (_draftCompany is null) return;
@@ -1884,7 +1921,17 @@ else
 
     private async Task SaveOrgAsync()
     {        if (_store is null || _draftCompany is null) return;
-        CompanyDocument candidate = _draftCompany with { Mission = _missionDraft.Trim() };
+        string name = _nameDraft.Trim();
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            _error = "Enter a company name.";
+            return;
+        }
+        CompanyDocument candidate = _draftCompany with
+        {
+            Name = name,
+            Mission = _missionDraft.Trim(),
+        };
         IReadOnlyList<string> errors = CompanyGraph.Validate(candidate);
         var agentIds = _draftAgents.Agents
             .Select(agent => agent.Id)

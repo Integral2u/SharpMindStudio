@@ -19,6 +19,7 @@ public sealed record CompanyTemplateDocument
     public string Description { get; init; } = "";
     public string Mission { get; init; } = "";
     public string Principles { get; init; } = "";
+    public string ExampleDirective { get; init; } = "";
     public string Handbook { get; init; } = "";
 
     public string? ExecutiveRoleId { get; init; }
@@ -103,6 +104,7 @@ public sealed class CompanyTemplateStore
             Description = document.Description?.Trim() ?? "",
             Mission = document.Mission?.Trim() ?? "",
             Principles = document.Principles?.Trim() ?? "",
+            ExampleDirective = document.ExampleDirective?.Trim() ?? "",
             Handbook = document.Handbook ?? "",
             Units = [.. (document.Units ?? [])],
             Roles = [.. (document.Roles ?? [])],
@@ -148,6 +150,7 @@ public sealed class CompanyTemplateStore
             Description = description,
             Mission = company.Mission,
             Principles = company.Principles,
+            ExampleDirective = company.ExampleDirective,
             Handbook = handbook,
             ExecutiveRoleId = company.ExecutiveRoleId,
             External = company.External,
@@ -235,6 +238,7 @@ public static class CompanyTemplateImporter
             Name = string.IsNullOrWhiteSpace(name) ? template.Name : name.Trim(),
             Mission = template.Mission,
             Principles = template.Principles,
+            ExampleDirective = template.ExampleDirective,
             ExecutiveRoleId = MapRole(template.ExecutiveRoleId),
             External = template.External,
             Budget = template.Budget,

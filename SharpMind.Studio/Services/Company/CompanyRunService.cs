@@ -592,7 +592,7 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
         string runRoot = $"Artifacts/{run.Id}";
         string priorWork = PriorWorkContext(store, run, unit.Id);
         string acceptance = AcceptanceText(task);
-        string repository = RepositoryPrompt(company, run);
+        string repository = RepositoryPrompt(company);
 
         foreach (CompanyRole role in members)
         {
@@ -1434,21 +1434,21 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
         return text.ToString().Trim();
     }
 
-    private static string RepositoryPrompt(CompanyDocument company, CompanyRun run)
+    private static string RepositoryPrompt(CompanyDocument company)
     {
         if (!company.Repository.IsConfigured) return "";
-        string folder = company.Repository.FolderOrDefault;
-        string slug = CompanyRepositoryService.Slug(run);
+        string branch = company.Repository.BranchOrDefault;
+        string where = branch.Length > 0
+            ? $"on branch {branch}"
+            : "on the repository's default branch";
         return "Company git repository: the working copy is the local folder "
-            + $"'Repository' inside the company workspace, on branch "
-            + $"{company.Repository.Branch}. If your deliverable is the game or the "
-            + "release, write the playable build to "
-            + $"`Repository/{folder}/{slug}/index.html` and update "
-            + "`Repository/README.md` with the game name, one-line hook and controls. "
-            + "A short report can go at "
-            + $"`Repository/{folder}/{slug}/REPORT.md`. Use relative paths and do "
-            + "not touch files outside the repository README and its "
-            + $"{folder} folder.\n\n";
+            + $"'Repository' inside the company workspace, {where}. The repository "
+            + "structure is yours to decide: follow any structure named in the company "
+            + "mission, or put each deliverable in a clear, self-describing folder with "
+            + "its own short README. Keep the root README up to date with the deliverable "
+            + "name, a one-line description and how to use it. Write only the deliverable, "
+            + "its notes and the relevant README; do not touch unrelated files. Use "
+            + "relative paths.\n\n";
     }
 
     private static string PriorWorkContext(

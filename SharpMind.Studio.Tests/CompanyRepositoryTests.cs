@@ -47,8 +47,13 @@ public sealed class CompanyRepositoryTests : IDisposable
         Assert.True(CompanyRepositoryService.IsValidBranch(branch));
     }
 
+    [Fact]
+    public void Branch_BlankMeansTheRepositoryDefault()
+    {
+        Assert.True(CompanyRepositoryService.IsValidBranch(""));
+    }
+
     [Theory]
-    [InlineData("")]
     [InlineData("-main")]
     [InlineData("a..b")]
     [InlineData("a b")]
@@ -106,8 +111,6 @@ public sealed class CompanyRepositoryTests : IDisposable
             {
                 Enabled = true,
                 Url = origin,
-                Branch = "main",
-                Folder = "games",
             },
         };
         store.Save(company);
@@ -136,9 +139,9 @@ public sealed class CompanyRepositoryTests : IDisposable
 
         string slug = CompanyRepositoryService.Slug(run);
         Assert.True(File.Exists(Path.Combine(
-            store.RepositoryPath, "games", slug, "index.html")));
+            store.RepositoryPath, "deliverables", slug, "index.html")));
         Assert.True(File.Exists(Path.Combine(
-            store.RepositoryPath, "games", slug, "REPORT.md")));
+            store.RepositoryPath, "deliverables", slug, "REPORT.md")));
         Assert.Contains(slug, File.ReadAllText(
             Path.Combine(store.RepositoryPath, "README.md")),
             StringComparison.OrdinalIgnoreCase);

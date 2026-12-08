@@ -145,6 +145,26 @@ public sealed class CompanyRunTests : IDisposable
     }
 
     [Fact]
+    public void ExampleDirective_MatchesTheCompanyMission()
+    {
+        var arcade = new CompanyDocument { Mission = "Create retro arcade games." };
+        var software = new CompanyDocument { Mission = "Ship software increments." };
+        var custom = new CompanyDocument { Mission = "Write a novel." };
+
+        Assert.Contains("arcade", CompanyTemplates.ExampleDirectiveFor(arcade),
+            StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("software", CompanyTemplates.ExampleDirectiveFor(software),
+            StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(CompanyTemplates.GenericExample,
+            CompanyTemplates.ExampleDirectiveFor(custom));
+        Assert.Equal("Do this.",
+            CompanyTemplates.ExampleDirectiveFor(custom with
+            {
+                ExampleDirective = "Do this.",
+            }));
+    }
+
+    [Fact]
     public async Task StartGate_WaitsForTheCeoByDefault()
     {
         CompanyStore store = CompanyWorkspaces.CreateFromTemplate(
@@ -410,7 +430,6 @@ public sealed class CompanyRunTests : IDisposable
                 Enabled = true,
                 Url = "https://example.com/games.git",
                 Branch = "main",
-                Folder = "games",
                 AutoPublish = true,
                 LastPublishedUtc = DateTimeOffset.UtcNow,
                 LastStatus = "Published.",
@@ -439,10 +458,10 @@ public sealed class CompanyRunTests : IDisposable
         Assert.NotEmpty(ideation.AcceptanceChecklist);
         Assert.Equal("https://example.com/games.git", copy.Repository.Url);
         Assert.True(copy.Repository.AutoPublish);
-        Assert.Equal("games", copy.Repository.FolderOrDefault);
         Assert.Equal("", copy.Repository.LastStatus);
         Assert.Equal("", copy.Repository.LastCommit);
         Assert.Null(copy.Repository.LastPublishedUtc);
+        Assert.Contains("arcade", copy.ExampleDirective, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -454,7 +473,7 @@ public sealed class CompanyRunTests : IDisposable
 
         Assert.Contains("retro", document.Mission, StringComparison.OrdinalIgnoreCase);
         Assert.True(document.Repository.Enabled);
-        Assert.Equal("games", document.Repository.FolderOrDefault);
+        Assert.Contains("arcade", document.ExampleDirective, StringComparison.OrdinalIgnoreCase);
         Assert.Contains(document.Units, unit => unit.Id == "unit-release");
         Assert.Contains(document.Roles, role => role.Id == "role-release");
         Assert.All(

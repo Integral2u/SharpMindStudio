@@ -66,10 +66,8 @@ public sealed record CompanyRepository
     /// <summary>HTTPS, SSH or local path. Empty means the repository is not configured yet.</summary>
     public string Url { get; init; } = "";
 
-    public string Branch { get; init; } = "main";
-
-    /// <summary>Folder inside the repository that holds one subfolder per game or deliverable.</summary>
-    public string Folder { get; init; } = "games";
+    /// <summary>Leave empty to use the repository's default branch.</summary>
+    public string Branch { get; init; } = "";
 
     /// <summary>Commit and push automatically after a completed run.</summary>
     public bool AutoPublish { get; init; }
@@ -81,8 +79,8 @@ public sealed record CompanyRepository
 
     public bool IsConfigured => Enabled && !string.IsNullOrWhiteSpace(Url);
 
-    public string FolderOrDefault =>
-        string.IsNullOrWhiteSpace(Folder) ? "games" : Folder.Trim().Trim('/');
+    public string BranchOrDefault =>
+        string.IsNullOrWhiteSpace(Branch) ? "" : Branch.Trim();
 }
 
 /// <summary>What a company may touch outside its own workspace.</summary>
@@ -161,6 +159,9 @@ public sealed record CompanyDocument
     public string Name { get; init; } = "";
     public string Mission { get; init; } = "";
     public string Principles { get; init; } = "";
+
+    /// <summary>Example directive shown by the Use example button. Empty uses a generic one.</summary>
+    public string ExampleDirective { get; init; } = "";
 
     /// <summary>The Executive Assistant role. Null means the company has no EA yet.</summary>
     public string? ExecutiveRoleId { get; init; }
@@ -288,6 +289,7 @@ public sealed class CompanyStore
             Name = document.Name?.Trim() ?? "",
             Mission = document.Mission?.Trim() ?? "",
             Principles = document.Principles?.Trim() ?? "",
+            ExampleDirective = document.ExampleDirective?.Trim() ?? "",
             Units = NormalizeUnits(document.Units),
             Roles = [.. (document.Roles ?? [])],
             Autonomy = document.Autonomy ?? new CompanyAutonomy(),

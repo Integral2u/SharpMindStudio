@@ -150,9 +150,14 @@
                 Two ship today:
             </p>
             <ul>
-                <li><strong>Entertainment — Retro Arcade</strong>: ideation, design, art, prototype, playtest and a repository release for a 1980s-style arcade game.</li>
-                <li><strong>Software team</strong>: product, design, engineering and QA.</li>
+                <li><strong>Entertainment — Retro Arcade</strong>: starts as <strong>SharpMind Entertainment</strong>. Ideation, design, art, prototype, playtest and a repository release for a 1980s-style arcade game.</li>
+                <li><strong>Software team</strong>: starts as <strong>SharpMind Software</strong>. Product, design, engineering and QA.</li>
             </ul>
+            <p>
+                Each company has its own example directive behind the <strong>Use example</strong>
+                link. Open <strong>Edit</strong> to change the company name, mission or example
+                directive.
+            </p>
             <p>
                 Free accounts can use a sample and edit the resulting company. Starter
                 accounts can also save a company as a <strong>personal template</strong>.
@@ -171,22 +176,31 @@
                 A company can publish its deliverables to a git repository. The working
                 copy lives inside the company workspace at
                 <span class="mono">Repository</span>, so agents can write into it with
-                relative paths. The Entertainment sample uses it for free retro arcade
-                games: the game goes in <span class="mono">games/&lt;slug&gt;/index.html</span>
-                and the release unit updates the root <span class="mono">README.md</span>.
+                relative paths. The repository structure is up to the company: it follows
+                the mission, or each unit and release step chooses a clear folder and
+                updates the README. The Entertainment sample is set up for free retro
+                arcade games; its release unit writes the game and updates the root
+                <span class="mono">README.md</span>.
             </p>
             <ol>
                 <li>Open the <strong>Repository</strong> panel and enable it.</li>
-                <li>Paste an HTTPS, SSH or local URL, a branch and a games folder.</li>
+                <li>Paste an HTTPS, SSH or local URL. The branch is optional; blank uses the repository default.</li>
                 <li>Press <strong>Connect repository</strong>. The first connect clones; later connects pull.</li>
-                <li>Run a directive. The engineering and release units can write the game and README.</li>
+                <li>Run a directive. The company writes the deliverable into the repository.</li>
                 <li>Press <strong>Publish this run</strong>, or enable <strong>auto-publish</strong>.</li>
             </ol>
             <p>
-                After a run, the app also copies the playable prototype and the executive
-                report into the repository if the units did not, and adds a line to the
-                README. Existing games are not deleted. Authentication uses the machine's
-                git credentials or SSH agent; no token is stored in the company document.
+                If the units did not write into the repository, the app stages the
+                playable prototype and executive report under
+                <span class="mono">deliverables/&lt;slug&gt;/</span> and adds a README
+                entry. Work the units already published keeps its own structure.
+                Authentication uses the machine's git credentials or SSH agent; no token
+                is stored in the company document.
+            </p>
+            <p>
+                SharpMind's own Entertainment company publishes to
+                <a href="https://github.com/Integral2u/SharpMindEntertainment" target="_blank" rel="noopener">github.com/Integral2u/SharpMindEntertainment</a>.
+                Games are linked there from the 1.1.4 line as they are generated.
             </p>
             <p class="small faint">
                 A company created before this feature does not change automatically.

@@ -37,25 +37,28 @@ public sealed partial class CompanyRepositoryService
         if (!IsSafeUrl(repository.Url))
             return Fail(repository, "Enter an HTTPS, SSH or local git URL.");
         if (!IsValidBranch(repository.Branch))
-            return Fail(repository, "Enter a valid branch name, for example main.");
+            return Fail(repository, "Enter a valid branch name, or leave it blank for the default.");
 
         string path = store.RepositoryPath;
+        string branch = repository.BranchOrDefault;
         GitResult result;
 
         if (Directory.Exists(Path.Combine(path, ".git")))
         {
             result = await GitAsync(
                 path, ["fetch", "--prune", "origin"], cancellationToken).ConfigureAwait(false);
-            if (result.Ok)
+            if (result.Ok && branch.Length > 0)
             {
                 result = await GitAsync(
-                    path, ["checkout", repository.Branch], cancellationToken).ConfigureAwait(false);
+                    path, ["checkout", branch], cancellationToken).ConfigureAwait(false);
             }
             if (result.Ok)
             {
                 result = await GitAsync(
                     path,
-                    ["pull", "--ff-only", "origin", repository.Branch],
+                    branch.Length > 0
+                        ? ["pull", "--ff-only", "origin", branch]
+                        : ["pull", "--ff-only"],
                     cancellationToken).ConfigureAwait(false);
             }
         }
@@ -70,15 +73,21 @@ public sealed partial class CompanyRepositoryService
                     + "Move it away or clear it before connecting.");
             }
 
-            result = await GitAsync(
-                store.Root,
-                [
-                    "clone", "--branch", repository.Branch, "--single-branch",
-                    repository.Url.Trim(), path,
-                ],
-                cancellationToken).ConfigureAwait(false);
+            result = branch.Length > 0
+                ? await GitAsync(
+                    store.Root,
+                    [
+                        "clone", "--branch", branch, "--single-branch",
+                        repository.Url.Trim(), path,
+                    ],
+                    cancellationToken).ConfigureAwait(false)
+                : await GitAsync(
+                    store.Root,
+                    ["clone", repository.Url.Trim(), path],
+                    cancellationToken).ConfigureAwait(false);
 
             if (!result.Ok
+                && branch.Length > 0
                 && result.Output.Contains("Remote branch", StringComparison.OrdinalIgnoreCase))
             {
                 // A brand-new empty remote has no branch yet. Clone it and create
@@ -92,7 +101,7 @@ public sealed partial class CompanyRepositoryService
                 {
                     result = await GitAsync(
                         path,
-                        ["checkout", "-B", repository.Branch],
+                        ["checkout", "-B", branch],
                         cancellationToken).ConfigureAwait(false);
                 }
             }
@@ -132,9 +141,15 @@ public sealed partial class CompanyRepositoryService
             repository = connected.Repository;
         }
 
-        // Make sure the playable build and report are in the repository even if
-        // the engineering or release unit did not write them itself.
-        StageRun(store, company, run, path);
+        // Make sure the playable build and report are published even if the
+        // units did not write them — but never impose a structure over work the
+        // units already did.
+        string branch = repository.BranchOrDefault;
+        GitResult before = await GitAsync(path, ["status", "--porcelain"], cancellationToken)
+            .ConfigureAwait(false);
+        if (!before.Ok) return Fail(repository, before.Output);
+        if (string.IsNullOrWhiteSpace(before.Output))
+            StageRun(store, run, path);
 
         GitResult add = await GitAsync(path, ["add", "-A"], cancellationToken)
             .ConfigureAwait(false);
@@ -162,7 +177,9 @@ public sealed partial class CompanyRepositoryService
 
         GitResult push = await GitAsync(
             path,
-            ["push", "-u", "origin", repository.Branch],
+            branch.Length > 0
+                ? ["push", "-u", "origin", branch]
+                : ["push", "-u", "origin", "HEAD"],
             cancellationToken).ConfigureAwait(false);
         if (!push.Ok) return Fail(repository, push.Output);
 
@@ -212,7 +229,7 @@ public sealed partial class CompanyRepositoryService
 
     public static bool IsValidBranch(string? branch)
     {
-        if (string.IsNullOrWhiteSpace(branch)) return false;
+        if (string.IsNullOrWhiteSpace(branch)) return true; // use the repository default
         string value = branch.Trim();
         if (value.Length > 120) return false;
         if (value.StartsWith('-') || value.EndsWith('/') || value.Contains(".."))
@@ -224,7 +241,6 @@ public sealed partial class CompanyRepositoryService
 
     private static void StageRun(
         CompanyStore store,
-        CompanyDocument company,
         CompanyRun run,
         string repositoryPath)
     {
@@ -235,7 +251,7 @@ public sealed partial class CompanyRepositoryService
         string source = CompanyArtifacts.Resolve(store, prototype);
         if (!File.Exists(source) || !IsHtmlFile(source)) return;
 
-        string folder = company.Repository.FolderOrDefault;
+        string folder = "deliverables";
         string slug = Slug(run);
         string targetDirectory = Path.Combine(repositoryPath, folder, slug);
         Directory.CreateDirectory(targetDirectory);
@@ -259,7 +275,7 @@ public sealed partial class CompanyRepositoryService
         string marker = $"{folder}/{slug}/";
         string readme = File.Exists(readmePath)
             ? File.ReadAllText(readmePath)
-            : "# Games\n\nGames built by this SharpMind company.\n";
+            : "# Deliverables\n\nPublished by this SharpMind company.\n";
         if (!readme.Contains(marker, StringComparison.OrdinalIgnoreCase))
         {
             if (!readme.EndsWith('\n')) readme += "\n";
@@ -298,6 +314,10 @@ public sealed partial class CompanyRepositoryService
         };
         foreach (string argument in arguments)
             startInfo.ArgumentList.Add(argument);
+
+        // Never block the UI on an interactive git or credential-manager prompt.
+        startInfo.Environment["GIT_TERMINAL_PROMPT"] = "0";
+        startInfo.Environment["GCM_INTERACTIVE"] = "never";
 
         try
         {
