@@ -29,6 +29,19 @@ _Planned for 1.1.4._
   binaries are stored in a template. The wiki has a new Company guide and a
   playable game example from the first Entertainment run.
 
+- **Company autonomy and alignment.** Every run now starts at a CEO gate by
+  default, and a company can opt into Executive Assistant autonomy for run starts
+  and failed units. Autonomy only applies when the Executive Assistant's authority
+  is **Decide**; external access and spend still go to the CEO. Any unit can pause
+  for a CEO checkpoint; approving it locks the concept for later units. Later
+  units receive earlier summaries, artifact paths, short excerpts, the locked
+  concept and CEO guidance, and are told not to invent a divergent concept. Empty
+  answers are failures. A failed unit produces a decision: retry once, skip, stop,
+  or ask the CEO. The CEO can interrupt after the current unit, send guidance,
+  edit the company while paused, and resume. Units carry free-text acceptance
+  criteria plus an optional checklist, and the timeline and unit cards show
+  delivered, retried, skipped and failed quality states.
+
 - **The assistant knows the date and time.** Every Chat and Work turn now carries
   the current local date, time and time zone, plus UTC, in the system prompt.
   `GetCurrentDateTime` is available in Chat as well as Work for an exact time

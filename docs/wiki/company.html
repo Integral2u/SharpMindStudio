@@ -76,6 +76,7 @@
             <a href="#org">Org chart and authority</a>
             <a href="#run">Run a directive</a>
             <a href="#approve">Approve or reject</a>
+            <a href="#interrupt">Interrupt and guide</a>
             <a href="#review">Review the result</a>
             <a href="#example">Example result</a>
             <a href="#next">Next cycle</a>
@@ -182,6 +183,20 @@
                 Executive Assistant; the Executive Assistant escalates to you.
             </p>
 
+            <h3>Autonomy</h3>
+            <p>
+                Every run starts at a CEO gate by default. The company has two policy
+                switches, both defaulting to <strong>Ask the CEO</strong>:
+            </p>
+            <ul>
+                <li><strong>Run start</strong> — <em>Ask the CEO</em> waits for you. <em>Executive Assistant decides</em> lets it approve the start itself, but only when its role authority is <strong>Decide</strong> and the work is internal.</li>
+                <li><strong>Failed unit</strong> — <em>Ask the CEO</em> escalates the first failure. <em>Executive Assistant decides</em> lets it continue, retry once, stop, or ask you.</li>
+            </ul>
+            <p>
+                Autonomy never grants external access or spend. Those still go to you,
+                and every decision the Executive Assistant makes is written to the
+                timeline.</p>
+
             <h2 id="run">Run a directive</h2>
             <p>
                 The plan phase is deterministic at the unit level: one task per unit in
@@ -193,6 +208,18 @@
                 artifacts folder; the manager summarizes the unit, and the Executive
                 Assistant writes the executive report at the end. Runs are scoped by run id,
                 so a second run cannot overwrite the first prototype.
+            </p>
+            <p>
+                Later units receive the earlier deliverables. The prompt includes the
+                completed unit summaries, their artifact paths and short excerpts, the
+                locked concept and any CEO guidance. A unit is told not to invent a
+                different concept, and to report a conflict instead of silently diverging.
+            </p>
+            <p>
+                Each unit can carry <strong>acceptance criteria</strong> as free text plus an
+                optional checklist. They travel with the task into the prompt, and the unit
+                card shows whether the work was delivered, delivered after a retry, skipped
+                or failed. An empty answer is a failure, not a success.
             </p>
 
             <h2 id="approve">Approve or reject</h2>
@@ -208,6 +235,43 @@
             <p>
                 The task list remains the deterministic unit plan; the Executive Assistant
                 can revise the summary and guidance, not silently add or remove units.
+            </p>
+            <p>
+                Any unit can also be marked <strong>Pause for the CEO</strong>. When it
+                finishes, the run stops at a <strong>decision card</strong> with the actual
+                deliverable, its acceptance criteria and its artifacts. Approve and continue,
+                or send it back with feedback; a sent-back unit re-runs and the gate appears
+                again. The Entertainment sample gates Ideation, so the concept is locked
+                before Design, Art, Engineering and QA run.
+            </p>
+            <p>
+                When a unit fails, the run stops at a decision card. With the default policy
+                it comes straight to you: <strong>Retry the unit</strong>,
+                <strong>Skip the unit</strong> or <strong>Stop the run</strong>. With
+                <em>Executive Assistant decides</em> and <strong>Decide</strong> authority,
+                the Executive Assistant chooses first, with one retry at most; a second
+                failure comes back to you. An empty answer or an empty artifact is a
+                failure even when the model says it succeeded.
+            </p>
+
+            <h2 id="interrupt">Interrupt and guide</h2>
+            <p>
+                While a run is executing you can press <strong>Pause after this unit</strong>.
+                The run finishes the unit in flight and then pauses; it never cuts a model call
+                mid-stream. Add a guidance note and it is recorded in the timeline and added to
+                every later unit prompt.
+            </p>
+            <p>
+                While paused you can also edit the mission, principles, handbook, org chart,
+                roles or acceptance criteria. The company document is reloaded before each
+                unit, so those edits apply to the remaining work. Press <strong>Resume</strong>
+                to continue from the next pending unit.
+            </p>
+            <p>
+                On completion, failure or a stop, the run shows an outcome panel with the
+                executive report and artifacts. From there you can plan the next cycle with
+                the report as context, send guidance and resume, edit the company, or write a
+                new directive.
             </p>
 
             <h2 id="review">Review the result</h2>

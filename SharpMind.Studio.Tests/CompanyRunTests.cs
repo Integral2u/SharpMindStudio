@@ -35,7 +35,7 @@ public sealed class CompanyRunTests : IDisposable
         Assert.Equal(5, planned.Tasks.Count);
         Assert.Contains(planned.Messages, message => message.Subject.Contains("Plan ready"));
 
-        CompanyRun completed = await service.ExecuteAsync(store, planned.Id);
+        CompanyRun completed = await RunToCompletionAsync(service, store, planned);
         Assert.Equal(CompanyPhase.Completed, completed.Phase);
         Assert.All(completed.Tasks, task => Assert.Equal(CompanyTaskStatus.Done, task.Status));
         Assert.Contains($"Artifacts/{planned.Id}/prototype/index.html", completed.ArtifactPaths);
@@ -130,8 +130,8 @@ public sealed class CompanyRunTests : IDisposable
         var service = new CompanyRunService(
             provider.GetRequiredService<IServiceScopeFactory>());
 
-        CompanyRun first = await service.PlanAsync(store, "Design a tiny 2D game.");
-        first = await service.ExecuteAsync(store, first.Id);
+        CompanyRun first = await RunToCompletionAsync(
+            service, store, await service.PlanAsync(store, "Design a tiny 2D game."));
         Assert.Equal(CompanyPhase.Completed, first.Phase);
 
         invoker.Prompts.Clear();
@@ -144,37 +144,401 @@ public sealed class CompanyRunTests : IDisposable
             prompt.Contains("Previous cycle result", StringComparison.OrdinalIgnoreCase));
     }
 
+    [Fact]
+    public async Task StartGate_WaitsForTheCeoByDefault()
+    {
+        CompanyStore store = CompanyWorkspaces.CreateFromTemplate(
+            CompanyTemplates.EntertainmentGame());
+        var invoker = new FakeInvoker();
+        var service = NewService(invoker);
+
+        CompanyRun planned = await service.PlanAsync(store, "Design a tiny 2D game.");
+
+        Assert.Equal(CompanyPhase.AwaitingApproval, planned.Phase);
+        Assert.Null(planned.PendingDecision);
+        Assert.DoesNotContain(invoker.Prompts, prompt =>
+            prompt.Contains("START: approve", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task EaDecides_WithAuthorityDecide_StartsWithoutTheCeo()
+    {
+        CompanyStore store = CompanyWorkspaces.CreateFromTemplate(
+            CompanyTemplates.EntertainmentGame());
+        store.Save(WithAutonomy(store.Load(),
+            CompanyStartApproval.EaDecides,
+            CompanyFailureHandling.AskCeo,
+            CompanyAuthority.Decide,
+            requiresCeoApproval: false));
+        var invoker = new FakeInvoker { EaStartAnswer = "START: approve" };
+        var service = NewService(invoker);
+
+        CompanyRun run = await service.PlanAsync(store, "Design a tiny 2D game.");
+
+        Assert.Equal(CompanyPhase.Completed, run.Phase);
+        Assert.Contains(invoker.Prompts, prompt =>
+            prompt.Contains("START: approve", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task EaDecides_WithAskWhenUnsure_StillWaitsForTheCeo()
+    {
+        CompanyStore store = CompanyWorkspaces.CreateFromTemplate(
+            CompanyTemplates.EntertainmentGame());
+        store.Save(WithAutonomy(store.Load(),
+            CompanyStartApproval.EaDecides,
+            CompanyFailureHandling.AskCeo,
+            CompanyAuthority.AskWhenUnsure,
+            requiresCeoApproval: false));
+        var invoker = new FakeInvoker { EaStartAnswer = "START: approve" };
+        var service = NewService(invoker);
+
+        CompanyRun run = await service.PlanAsync(store, "Design a tiny 2D game.");
+
+        Assert.Equal(CompanyPhase.AwaitingApproval, run.Phase);
+        Assert.DoesNotContain(invoker.Prompts, prompt =>
+            prompt.Contains("START: approve", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task UnitGate_PausesAfterTheUnitAndLocksTheConcept()
+    {
+        CompanyStore store = CompanyWorkspaces.CreateFromTemplate(
+            CompanyTemplates.EntertainmentGame());
+        var invoker = new FakeInvoker();
+        var service = NewService(invoker);
+
+        CompanyRun planned = await service.PlanAsync(store, "Design a tiny 2D game.");
+        CompanyRun gated = await service.ExecuteAsync(store, planned.Id);
+
+        Assert.Equal(CompanyPhase.AwaitingDecision, gated.Phase);
+        Assert.NotNull(gated.PendingDecision);
+        Assert.Equal(CompanyDecisionKind.UnitGate, gated.PendingDecision!.Kind);
+        Assert.Equal("unit-ideation", gated.PendingDecision.UnitId);
+        Assert.Equal("", gated.LockedConcept);
+        Assert.Equal(CompanyTaskStatus.Done,
+            gated.Tasks.First(task => task.UnitId == "unit-ideation").Status);
+
+        invoker.Prompts.Clear();
+        CompanyRun resumed = await service.ApproveDecisionAsync(store, gated.Id);
+
+        Assert.Equal(CompanyPhase.Completed, resumed.Phase);
+        Assert.False(string.IsNullOrWhiteSpace(resumed.LockedConcept));
+        Assert.Contains(invoker.Prompts, prompt =>
+            prompt.Contains("Locked concept", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task UnitGate_RejectionRerunsTheUnitWithFeedback()
+    {
+        CompanyStore store = CompanyWorkspaces.CreateFromTemplate(
+            CompanyTemplates.EntertainmentGame());
+        var invoker = new FakeInvoker();
+        var service = NewService(invoker);
+
+        CompanyRun planned = await service.PlanAsync(store, "Design a tiny 2D game.");
+        CompanyRun gated = await service.ExecuteAsync(store, planned.Id);
+        invoker.Prompts.Clear();
+
+        CompanyRun rejected = await service.RejectDecisionAsync(
+            store, gated.Id, "The concept is too generic. Pick something stranger.");
+
+        Assert.True(rejected.Phase is CompanyPhase.AwaitingDecision or CompanyPhase.Completed);
+        Assert.Contains("stranger", rejected.Guidance, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(invoker.Prompts, prompt =>
+            prompt.Contains("stranger", StringComparison.OrdinalIgnoreCase));
+        Assert.NotEqual("", rejected.Tasks.First(task => task.UnitId == "unit-ideation").Result);
+    }
+
+    [Fact]
+    public async Task Failure_AsksTheCeoByDefault()
+    {
+        CompanyStore store = CompanyWorkspaces.CreateFromTemplate(
+            CompanyTemplates.EntertainmentGame());
+        var invoker = new FakeInvoker { FailRoleId = "role-concept", FailCalls = 10 };
+        var service = NewService(invoker);
+
+        CompanyRun planned = await service.PlanAsync(store, "Design a tiny 2D game.");
+        CompanyRun failed = await service.ExecuteAsync(store, planned.Id);
+
+        Assert.Equal(CompanyPhase.AwaitingDecision, failed.Phase);
+        Assert.NotNull(failed.PendingDecision);
+        Assert.Equal(CompanyDecisionKind.Failure, failed.PendingDecision!.Kind);
+        Assert.Equal("unit-ideation", failed.PendingDecision.UnitId);
+
+        CompanyTask task = failed.Tasks.First(task => task.UnitId == "unit-ideation");
+        Assert.Equal(CompanyTaskStatus.Failed, task.Status);
+        Assert.Contains("no deliverable", task.LastError, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task Failure_EaRetriesOnceAndAppliesTheChangeNote()
+    {
+        CompanyStore store = CompanyWorkspaces.CreateFromTemplate(
+            CompanyTemplates.EntertainmentGame());
+        store.Save(WithAutonomy(store.Load(),
+            CompanyStartApproval.AskCeo,
+            CompanyFailureHandling.EaDecides,
+            CompanyAuthority.Decide,
+            requiresCeoApproval: false));
+        var invoker = new FakeInvoker
+        {
+            FailRoleId = "role-concept",
+            FailCalls = 1,
+            FailureAnswer = "DECISION: retry\nCHANGE: give the concept a concrete name.",
+        };
+        var service = NewService(invoker);
+
+        CompanyRun planned = await service.PlanAsync(store, "Design a tiny 2D game.");
+        CompanyRun completed = await service.ExecuteAsync(store, planned.Id);
+
+        Assert.Equal(CompanyPhase.Completed, completed.Phase);
+        CompanyTask ideation = completed.Tasks.First(task => task.UnitId == "unit-ideation");
+        Assert.Equal(1, ideation.Retries);
+        Assert.Contains("concrete name", completed.Guidance, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(invoker.Prompts, prompt =>
+            prompt.Contains("concrete name", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task Failure_SecondAttemptGoesToTheCeo()
+    {
+        CompanyStore store = CompanyWorkspaces.CreateFromTemplate(
+            CompanyTemplates.EntertainmentGame());
+        store.Save(WithAutonomy(store.Load(),
+            CompanyStartApproval.AskCeo,
+            CompanyFailureHandling.EaDecides,
+            CompanyAuthority.Decide,
+            requiresCeoApproval: false));
+        var invoker = new FakeInvoker
+        {
+            FailRoleId = "role-concept",
+            FailCalls = 10,
+            FailureAnswer = "DECISION: retry\nCHANGE: try again.",
+        };
+        var service = NewService(invoker);
+
+        CompanyRun planned = await service.PlanAsync(store, "Design a tiny 2D game.");
+        CompanyRun failed = await service.ExecuteAsync(store, planned.Id);
+
+        Assert.Equal(CompanyPhase.AwaitingDecision, failed.Phase);
+        Assert.Equal(CompanyDecisionKind.Failure, failed.PendingDecision!.Kind);
+        Assert.Equal(1, failed.Tasks.First(task => task.UnitId == "unit-ideation").Retries);
+    }
+
+    [Fact]
+    public async Task Interrupt_PausesAfterTheUnitAndGuidanceReachesLaterUnits()
+    {
+        CompanyStore store = CompanyWorkspaces.CreateFromTemplate(
+            CompanyTemplates.EntertainmentGame());
+        var invoker = new FakeInvoker();
+        var service = NewService(invoker);
+
+        CompanyRun planned = await service.PlanAsync(store, "Design a tiny 2D game.");
+        invoker.InterruptAfterCall = () =>
+            service.PauseAsync(store, planned.Id, "Keep the game very small.");
+
+        CompanyRun paused = await service.ExecuteAsync(store, planned.Id);
+
+        Assert.Equal(CompanyPhase.Paused, paused.Phase);
+        Assert.Contains("very small", paused.Guidance, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(CompanyTaskStatus.Done,
+            paused.Tasks.First(task => task.UnitId == "unit-ideation").Status);
+
+        invoker.Prompts.Clear();
+        CompanyRun completed = await RunToCompletionAsync(service, store, paused);
+
+        Assert.Equal(CompanyPhase.Completed, completed.Phase);
+        Assert.Contains(invoker.Prompts, prompt =>
+            prompt.Contains("very small", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task PriorWork_FlowsIntoLaterUnits()
+    {
+        CompanyStore store = CompanyWorkspaces.CreateFromTemplate(
+            CompanyTemplates.EntertainmentGame());
+        var invoker = new FakeInvoker();
+        var service = NewService(invoker);
+
+        CompanyRun planned = await service.PlanAsync(store, "Design a tiny 2D game.");
+        invoker.Prompts.Clear();
+        CompanyRun completed = await RunToCompletionAsync(service, store, planned);
+        Assert.Equal(CompanyPhase.Completed, completed.Phase);
+
+        Assert.Contains(invoker.Prompts, prompt =>
+            prompt.Contains("Completed units", StringComparison.OrdinalIgnoreCase)
+            && prompt.Contains("unit-ideation", StringComparison.OrdinalIgnoreCase)
+            && prompt.Contains("unit-design", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(invoker.Prompts, prompt =>
+            prompt.Contains("Locked concept", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task AcceptanceCriteria_TravelWithThePlanAndThePrompt()
+    {
+        CompanyStore store = CompanyWorkspaces.CreateFromTemplate(
+            CompanyTemplates.EntertainmentGame());
+        var invoker = new FakeInvoker();
+        var service = NewService(invoker);
+
+        CompanyRun planned = await service.PlanAsync(store, "Design a tiny 2D game.");
+        CompanyTask ideation = planned.Tasks.First(task => task.UnitId == "unit-ideation");
+
+        Assert.False(string.IsNullOrWhiteSpace(ideation.AcceptanceCriteria));
+        Assert.NotEmpty(ideation.AcceptanceChecklist);
+
+        await service.ExecuteAsync(store, planned.Id);
+        Assert.Contains(invoker.Prompts, prompt =>
+            prompt.Contains("Acceptance criteria", StringComparison.OrdinalIgnoreCase)
+            && prompt.Contains("core loop", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task PersonalTemplate_KeepsAutonomyAndUnitQualityFields()
+    {
+        CompanyStore store = CompanyWorkspaces.CreateFromTemplate(
+            CompanyTemplates.EntertainmentGame());
+        store.Save(WithAutonomy(store.Load(),
+            CompanyStartApproval.EaDecides,
+            CompanyFailureHandling.EaDecides,
+            CompanyAuthority.Decide,
+            requiresCeoApproval: true));
+
+        var templateStore = new CompanyTemplateStore();
+        CompanyDocument company = store.Load();
+        CompanyTemplateDocument saved = templateStore.Save(CompanyTemplateStore.FromCompany(
+            company,
+            store.Agents.Load(),
+            store.ReadHandbook(),
+            "Quality template",
+            "Keeps autonomy and acceptance"));
+
+        CompanyStore imported = CompanyTemplateImporter.CreateCompany(saved);
+        CompanyDocument copy = imported.Load();
+        CompanyUnit ideation = copy.Units.First(unit => unit.Mission.Contains(
+            "concept", StringComparison.OrdinalIgnoreCase));
+
+        Assert.Equal(CompanyStartApproval.EaDecides, copy.Autonomy.StartApproval);
+        Assert.Equal(CompanyFailureHandling.EaDecides, copy.Autonomy.FailureHandling);
+        Assert.True(ideation.RequiresCeoApproval);
+        Assert.False(string.IsNullOrWhiteSpace(ideation.AcceptanceCriteria));
+        Assert.NotEmpty(ideation.AcceptanceChecklist);
+    }
+
+    private static CompanyRunService NewService(ICompanyAgentInvoker invoker)
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton(invoker);
+        // Keep the provider alive for the service's scopes.
+        ServiceProvider provider = services.BuildServiceProvider();
+        return new CompanyRunService(
+            provider.GetRequiredService<IServiceScopeFactory>());
+    }
+
+    private static CompanyDocument WithAutonomy(
+        CompanyDocument document,
+        CompanyStartApproval start,
+        CompanyFailureHandling failure,
+        CompanyAuthority eaAuthority,
+        bool requiresCeoApproval)
+    {
+        return document with
+        {
+            Autonomy = document.Autonomy with
+            {
+                StartApproval = start,
+                FailureHandling = failure,
+                MaxRetries = 1,
+            },
+            Units =
+            [
+                .. document.Units.Select(unit => unit with
+                {
+                    RequiresCeoApproval = requiresCeoApproval && unit.RequiresCeoApproval,
+                }),
+            ],
+            Roles =
+            [
+                .. document.Roles.Select(role => role.Id == document.ExecutiveRoleId
+                    ? role with { Authority = eaAuthority }
+                    : role),
+            ],
+        };
+    }
+
+    private static async Task<CompanyRun> RunToCompletionAsync(
+        CompanyRunService service,
+        CompanyStore store,
+        CompanyRun run)
+    {
+        run = await service.ExecuteAsync(store, run.Id);
+        int guard = 0;
+        while (run.Phase == CompanyPhase.AwaitingDecision && guard++ < 20)
+        {
+            run = await service.ApproveDecisionAsync(store, run.Id);
+        }
+
+        return run;
+    }
+
     private sealed class FakeInvoker : ICompanyAgentInvoker
     {
         public bool EmptyPlanSummary { get; init; }
+        public string EaStartAnswer { get; init; } = "START: approve";
+        public string FailureAnswer { get; init; } = "DECISION: ask CEO";
+        public string FailRoleId { get; init; } = "";
+        public int FailCalls { get; init; }
+        public Func<Task>? InterruptAfterCall { get; set; }
         public List<string> Prompts { get; } = [];
+        private int _failCalls;
+        private bool _interrupted;
 
-        public Task<string> RunAsync(
+        public async Task<string> RunAsync(
             CompanyAgentRequest request,
             CancellationToken cancellationToken = default)
         {
             Prompts.Add(request.Task);
+
+            if (!string.IsNullOrWhiteSpace(FailRoleId)
+                && string.Equals(request.Role.Id, FailRoleId, StringComparison.OrdinalIgnoreCase)
+                && _failCalls++ < FailCalls)
+            {
+                return "";
+            }
+
+            if (InterruptAfterCall is not null && !_interrupted)
+            {
+                _interrupted = true;
+                await InterruptAfterCall();
+            }
+
+            if (request.Task.Contains("START: approve", StringComparison.OrdinalIgnoreCase))
+                return EaStartAnswer;
+
+            if (request.Task.Contains("DECISION: retry", StringComparison.OrdinalIgnoreCase))
+                return FailureAnswer;
+
             if (request.Task.Contains("Planning round", StringComparison.OrdinalIgnoreCase))
-                return Task.FromResult($"{request.Role.Title} unit plan draft.");
+                return $"{request.Role.Title} unit plan draft.";
 
             if (request.Task.Contains("consolidated plan", StringComparison.OrdinalIgnoreCase))
             {
-                return Task.FromResult(EmptyPlanSummary
+                return EmptyPlanSummary
                     ? "Role 'Executive Assistant' produced no text."
-                    : "Plan ready. One risk: scope.");
+                    : "Plan ready. One risk: scope.";
             }
 
             if (request.Task.Contains("executive report", StringComparison.OrdinalIgnoreCase))
-                return Task.FromResult("Executive report with artifact paths.");
+                return "Executive report with artifact paths.";
 
             if (request.Task.Contains("Consolidate the team's work", StringComparison.OrdinalIgnoreCase))
-                return Task.FromResult($"{request.Unit?.Name} summary.");
+                return $"{request.Unit?.Name} summary.";
 
             if (request.Role.Id == "role-gameplay")
-                return Task.FromResult(
-                    "<!doctype html><html><body><canvas id=\"game\"></canvas></body></html>");
+                return "<!doctype html><html><body><canvas id=\"game\"></canvas></body></html>";
 
-            return Task.FromResult($"# {request.Role.Title}\n\nDeliverable for {request.Unit?.Name}.");
+            return $"# {request.Role.Title}\n\nDeliverable for {request.Unit?.Name}.";
         }
     }
 }

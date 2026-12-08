@@ -11,10 +11,20 @@ public enum CompanyPhase
     PlanReady,
     AwaitingApproval,
     Executing,
+    AwaitingDecision,
+    Paused,
     Reviewing,
     Completed,
     Stopped,
     Failed,
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<CompanyDecisionKind>))]
+public enum CompanyDecisionKind
+{
+    StartApproval,
+    UnitGate,
+    Failure,
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<CompanyMessageKind>))]
@@ -26,6 +36,7 @@ public enum CompanyMessageKind
     Decision,
     Escalation,
     Approval,
+    Guidance,
     Note,
 }
 
@@ -58,7 +69,24 @@ public sealed record CompanyMessage
         CompanyMessageKind.Report or
         CompanyMessageKind.Escalation or
         CompanyMessageKind.Decision or
-        CompanyMessageKind.Approval;
+        CompanyMessageKind.Approval or
+        CompanyMessageKind.Guidance;
+}
+
+/// <summary>A pause point that asks the CEO for a decision.</summary>
+public sealed record CompanyDecision
+{
+    public string Id { get; init; } = Guid.NewGuid().ToString("n")[..12];
+    public CompanyDecisionKind Kind { get; init; }
+    public string? UnitId { get; init; }
+    public string Subject { get; init; } = "";
+    public string Question { get; init; } = "";
+    public string Recommendation { get; init; } = "";
+    public string Proposal { get; init; } = "";
+    public List<string> Options { get; init; } = [];
+    public string Context { get; init; } = "";
+    public List<string> ArtifactPaths { get; init; } = [];
+    public DateTimeOffset CreatedUtc { get; init; } = DateTimeOffset.UtcNow;
 }
 
 /// <summary>One unit of work assigned to one role.</summary>
@@ -71,8 +99,12 @@ public sealed record CompanyTask
     public string OwnerRoleId { get; init; } = "";
     public List<string> DependsOn { get; init; } = [];
     public string Deliverable { get; init; } = "";
+    public string AcceptanceCriteria { get; init; } = "";
+    public List<string> AcceptanceChecklist { get; init; } = [];
     public CompanyTaskStatus Status { get; init; } = CompanyTaskStatus.Pending;
     public int Attempts { get; init; }
+    public int Retries { get; init; }
+    public string LastError { get; init; } = "";
     public string Result { get; init; } = "";
     public List<string> ArtifactPaths { get; init; } = [];
 }
@@ -107,6 +139,21 @@ public sealed record CompanyRun
     public List<CompanyMessage> Messages { get; init; } = [];
     public List<string> ArtifactPaths { get; init; } = [];
     public string? Error { get; init; }
+
+    /// <summary>The concept the CEO locked before downstream units ran.</summary>
+    public string LockedConcept { get; init; } = "";
+
+    /// <summary>Accumulated CEO guidance for later units.</summary>
+    public string Guidance { get; init; } = "";
+
+    /// <summary>A pending CEO decision that paused the run.</summary>
+    public CompanyDecision? PendingDecision { get; init; }
+
+    /// <summary>Set by the CEO while executing; the run pauses after the current unit.</summary>
+    public bool InterruptRequested { get; init; }
+
+    /// <summary>Unit gates the CEO has already approved.</summary>
+    public List<string> ApprovedUnitIds { get; init; } = [];
 
     /// <summary>The CEO's latest rejection note for the plan.</summary>
     public string PlanFeedback { get; init; } = "";

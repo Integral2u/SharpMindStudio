@@ -25,6 +25,34 @@ public enum ExternalAccess
     Allow,
 }
 
+[JsonConverter(typeof(JsonStringEnumConverter<CompanyStartApproval>))]
+public enum CompanyStartApproval
+{
+    /// <summary>Every new run waits for the CEO. This is the default.</summary>
+    AskCeo,
+
+    /// <summary>The Executive Assistant may approve the start when its authority is Decide.</summary>
+    EaDecides,
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<CompanyFailureHandling>))]
+public enum CompanyFailureHandling
+{
+    /// <summary>A failed unit goes straight to the CEO.</summary>
+    AskCeo,
+
+    /// <summary>The Executive Assistant may continue, retry once, or stop.</summary>
+    EaDecides,
+}
+
+/// <summary>Who approves a run start, and how a failed unit is handled.</summary>
+public sealed record CompanyAutonomy
+{
+    public CompanyStartApproval StartApproval { get; init; } = CompanyStartApproval.AskCeo;
+    public CompanyFailureHandling FailureHandling { get; init; } = CompanyFailureHandling.AskCeo;
+    public int MaxRetries { get; init; } = 1;
+}
+
 /// <summary>What a company may touch outside its own workspace.</summary>
 public sealed record CompanyExternalPolicy
 {
@@ -80,6 +108,15 @@ public sealed record CompanyUnit
     public string? ParentUnitId { get; init; }
     public string? ManagerRoleId { get; init; }
     public List<string> MemberRoleIds { get; init; } = [];
+
+    /// <summary>Pause before this unit and ask the CEO to approve it.</summary>
+    public bool RequiresCeoApproval { get; init; }
+
+    /// <summary>Free-text acceptance criteria the unit and QA must satisfy.</summary>
+    public string AcceptanceCriteria { get; init; } = "";
+
+    /// <summary>Optional checkable acceptance items, one per line in the editor.</summary>
+    public List<string> AcceptanceChecklist { get; init; } = [];
 }
 
 /// <summary>The company document. Agents live beside it in agents.json.</summary>
@@ -98,6 +135,7 @@ public sealed record CompanyDocument
 
     public CompanyExternalPolicy External { get; init; } = new();
     public CompanyBudget Budget { get; init; } = new();
+    public CompanyAutonomy Autonomy { get; init; } = new();
 
     /// <summary>Default false: the console shows reports, escalations, decisions and approvals.</summary>
     public bool ShowAllActivity { get; init; }
@@ -190,10 +228,11 @@ public sealed class CompanyStore
 
             return document with
             {
-                Units = [.. (document.Units ?? [])],
+                Units = NormalizeUnits(document.Units),
                 Roles = [.. (document.Roles ?? [])],
                 External = document.External ?? new CompanyExternalPolicy(),
                 Budget = document.Budget ?? new CompanyBudget(),
+                Autonomy = document.Autonomy ?? new CompanyAutonomy(),
                 ShowAllUnits = [.. (document.ShowAllUnits ?? [])],
             };
         }
@@ -214,12 +253,22 @@ public sealed class CompanyStore
             Name = document.Name?.Trim() ?? "",
             Mission = document.Mission?.Trim() ?? "",
             Principles = document.Principles?.Trim() ?? "",
-            Units = [.. (document.Units ?? [])],
+            Units = NormalizeUnits(document.Units),
             Roles = [.. (document.Roles ?? [])],
+            Autonomy = document.Autonomy ?? new CompanyAutonomy(),
             ShowAllUnits = [.. (document.ShowAllUnits ?? [])],
             UpdatedUtc = DateTimeOffset.UtcNow,
         });
     }
+
+    private static List<CompanyUnit> NormalizeUnits(IEnumerable<CompanyUnit>? units) =>
+        [.. (units ?? [])
+            .Where(unit => !string.IsNullOrWhiteSpace(unit.Id))
+            .Select(unit => unit with
+            {
+                MemberRoleIds = [.. (unit.MemberRoleIds ?? [])],
+                AcceptanceChecklist = [.. (unit.AcceptanceChecklist ?? [])],
+            })];
 
     public string ReadHandbook()
     {

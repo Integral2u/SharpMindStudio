@@ -24,6 +24,7 @@ public sealed record CompanyTemplateDocument
     public string? ExecutiveRoleId { get; init; }
     public CompanyExternalPolicy External { get; init; } = new();
     public CompanyBudget Budget { get; init; } = new();
+    public CompanyAutonomy Autonomy { get; init; } = new();
     public List<CompanyUnit> Units { get; init; } = [];
     public List<CompanyRole> Roles { get; init; } = [];
     public List<StudioAgentDefinition> Agents { get; init; } = [];
@@ -127,6 +128,7 @@ public sealed class CompanyTemplateStore
             Agents = [.. (document.Agents ?? [])],
             External = document.External ?? new CompanyExternalPolicy(),
             Budget = document.Budget ?? new CompanyBudget(),
+            Autonomy = document.Autonomy ?? new CompanyAutonomy(),
         };
 
     public static CompanyTemplateDocument FromCompany(
@@ -148,6 +150,7 @@ public sealed class CompanyTemplateStore
             ExecutiveRoleId = company.ExecutiveRoleId,
             External = company.External,
             Budget = company.Budget,
+            Autonomy = company.Autonomy,
             Units = [.. company.Units],
             Roles = [.. company.Roles],
             Agents = [.. agents.Agents],
@@ -226,6 +229,7 @@ public static class CompanyTemplateImporter
             ExecutiveRoleId = MapRole(template.ExecutiveRoleId),
             External = template.External,
             Budget = template.Budget,
+            Autonomy = template.Autonomy,
             Units = units,
             Roles = roles,
             RequireCeoPlanApproval = true,

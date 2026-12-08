@@ -74,10 +74,47 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
         };
         runs.Save(run);
         Notify();
-        return await PlanRunAsync(
+        CompanyRun planned = await PlanRunAsync(
             store, company, run, runs, invoker,
             previous is null ? "" : PreviousContext(store, previous),
             cancellationToken).ConfigureAwait(false);
+
+        if (planned.Phase != CompanyPhase.AwaitingApproval ||
+            company.Autonomy.StartApproval != CompanyStartApproval.EaDecides)
+        {
+            return planned;
+        }
+
+        CompanyRole? executive = company.ExecutiveRole;
+        if (executive is not { Authority: CompanyAuthority.Decide }
+            || FindAgent(store, executive) is not { } eaAgent)
+        {
+            return planned;
+        }
+
+        string decision = await EaStartDecisionAsync(
+            company, store, planned, executive, eaAgent, invoker, cancellationToken)
+            .ConfigureAwait(false);
+        planned = planned with
+        {
+            Messages =
+            [
+                .. planned.Messages,
+                new CompanyMessage
+                {
+                    FromRoleId = executive.Id,
+                    Kind = CompanyMessageKind.Decision,
+                    Subject = "EA start decision",
+                    Body = decision,
+                },
+            ],
+        };
+        runs.Save(planned);
+        Notify();
+
+        return decision.Contains("START: approve", StringComparison.OrdinalIgnoreCase)
+            ? await ExecuteAsync(store, planned.Id, cancellationToken).ConfigureAwait(false)
+            : planned;
     }
 
     /// <summary>
@@ -301,6 +338,7 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
         if (existing.Phase is not (
                 CompanyPhase.AwaitingApproval
                 or CompanyPhase.Executing
+                or CompanyPhase.Paused
                 or CompanyPhase.Stopped
                 or CompanyPhase.Failed))
         {
@@ -314,20 +352,72 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         lock (_gate) _running[company.Id] = cts;
 
+        // A stopped or failed run resumes from the pending work. A task that was
+        // still running when the process stopped goes back to pending.
         CompanyRun run = existing with
         {
             Phase = CompanyPhase.Executing,
+            Error = null,
+            PendingDecision = null,
+            InterruptRequested = false,
             ApprovedUtc = existing.ApprovedUtc ?? DateTimeOffset.UtcNow,
+            Tasks =
+            [
+                .. existing.Tasks.Select(task =>
+                    task.Status is CompanyTaskStatus.Running or CompanyTaskStatus.Revision
+                        ? task with { Status = CompanyTaskStatus.Pending }
+                        : task),
+            ],
         };
         runs.Save(run);
         Notify();
 
         try
         {
-            foreach (CompanyTask task in run.Tasks.ToList())
+            int guard = Math.Max(
+                16, run.Tasks.Count * (Math.Clamp(company.Autonomy.MaxRetries, 0, 1) + 3));
+            while (guard-- > 0)
             {
                 cts.Token.ThrowIfCancellationRequested();
-                if (task.Status == CompanyTaskStatus.Done) continue;
+
+                // Company edits and CEO guidance are re-read before every unit.
+                company = store.Load();
+                run = runs.Load(run.Id) ?? run;
+
+                if (run.InterruptRequested)
+                {
+                    run = run with
+                    {
+                        InterruptRequested = false,
+                        Phase = CompanyPhase.Paused,
+                    };
+                    runs.Save(run);
+                    Notify();
+                    return run;
+                }
+
+                // A completed unit can require a CEO checkpoint. Present it even
+                // when the run was resumed after an interrupt.
+                if (PendingUnitGate(company, run) is { } gate)
+                {
+                    run = run with
+                    {
+                        Phase = CompanyPhase.AwaitingDecision,
+                        PendingDecision = UnitGateDecision(gate.Unit, gate.Task),
+                    };
+                    runs.Save(run);
+                    Notify();
+                    return run;
+                }
+
+                CompanyTask? pending = run.Tasks.FirstOrDefault(task =>
+                    task.Status is not (CompanyTaskStatus.Done or CompanyTaskStatus.Skipped));
+                if (pending is null) break;
+
+                CompanyTask task = pending;
+                CompanyUnit? unit = company.Unit(task.UnitId)
+                    ?? throw new InvalidOperationException(
+                        $"Unit '{task.UnitId}' was not found.");
 
                 run = ReplaceTask(run, task.Id, task with { Status = CompanyTaskStatus.Running });
                 runs.Save(run);
@@ -336,16 +426,32 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
                 UnitRun result = await RunUnitAsync(
                     store, company, run, task, invoker, cts.Token).ConfigureAwait(false);
 
-                run = ReplaceTask(run, task.Id, task with
+                // Keep any guidance or interrupt that arrived while the unit ran.
+                CompanyRun latest = runs.Load(run.Id) ?? run;
+
+                if (!result.Succeeded)
+                {
+                    CompanyRun afterFailure = await HandleFailureAsync(
+                        store, company, latest, task, result, runs, invoker, cts.Token)
+                        .ConfigureAwait(false);
+                    if (afterFailure.Phase != CompanyPhase.Executing)
+                        return afterFailure;
+                    run = afterFailure;
+                    continue;
+                }
+
+                CompanyTask done = task with
                 {
                     Status = CompanyTaskStatus.Done,
                     Attempts = task.Attempts + 1,
                     Result = result.Summary,
+                    LastError = "",
                     ArtifactPaths = [.. result.Artifacts],
-                }) with
+                };
+                run = ReplaceTask(latest, task.Id, done) with
                 {
-                    Messages = [.. run.Messages, .. result.Messages],
-                    ArtifactPaths = [.. run.ArtifactPaths.Union(
+                    Messages = [.. latest.Messages, .. result.Messages],
+                    ArtifactPaths = [.. latest.ArtifactPaths.Union(
                         result.Artifacts, StringComparer.OrdinalIgnoreCase)],
                 };
                 runs.Save(run);
@@ -361,11 +467,14 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
             {
                 string prompt =
                     $"The CEO's directive was: {run.Directive}\n\n"
+                    + (string.IsNullOrWhiteSpace(run.LockedConcept)
+                        ? ""
+                        : $"The locked concept was:\n{run.LockedConcept}\n\n")
                     + $"The plan was:\n{PlanText(run.Plan)}\n\n"
                     + $"The unit results are:\n{ResultsText(run)}\n\n"
                     + "Write the executive report for the CEO. Cover what was produced, "
-                    + "the artifact paths, what is still weak, and the next decision. "
-                    + "Keep it concise.";
+                    + "the artifact paths, whether the units actually converged, what is "
+                    + "still weak, and the next decision. Keep it concise.";
                 string report = await invoker.RunAsync(
                     new CompanyAgentRequest(
                         company, store, executive, company.Unit(executive.UnitId), eaAgent,
@@ -412,14 +521,24 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
         }
         catch (OperationCanceledException)
         {
-            run = run with { Phase = CompanyPhase.Stopped, Error = "Stopped." };
+            run = (runs.Load(run.Id) ?? run) with
+            {
+                Phase = CompanyPhase.Stopped,
+                Error = "Stopped.",
+                InterruptRequested = false,
+            };
             runs.Save(run);
             Notify();
             return run;
         }
         catch (Exception ex)
         {
-            run = run with { Phase = CompanyPhase.Failed, Error = ex.Message };
+            run = (runs.Load(run.Id) ?? run) with
+            {
+                Phase = CompanyPhase.Failed,
+                Error = ex.Message,
+                InterruptRequested = false,
+            };
             runs.Save(run);
             Notify();
             return run;
@@ -453,7 +572,10 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
         var messages = new List<CompanyMessage>();
         var artifacts = new List<string>();
         var summaries = new List<string>();
+        var failures = new List<string>();
         string runRoot = $"Artifacts/{run.Id}";
+        string priorWork = PriorWorkContext(store, run, unit.Id);
+        string acceptance = AcceptanceText(task);
 
         foreach (CompanyRole role in members)
         {
@@ -461,11 +583,13 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
             StudioAgentDefinition? agent = FindAgent(store, role);
             if (agent is null)
             {
+                string missing = $"{role.Title} has no agent in the company roster.";
+                failures.Add(missing);
                 messages.Add(new CompanyMessage
                 {
                     Kind = CompanyMessageKind.Note,
                     Subject = $"{role.Title} has no agent",
-                    Body = "The role points at an agent that is not in the company roster.",
+                    Body = missing,
                     TaskId = task.Id,
                 });
                 continue;
@@ -480,8 +604,13 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
 
             string prompt =
                 $"Company directive: {run.Directive}\n\n"
+                + (priorWork.Length > 0 ? $"Prior work:\n{priorWork}\n\n" : "")
                 + $"Unit task: {task.Title} — {task.Description}\n\n"
+                + (acceptance.Length > 0 ? $"Acceptance criteria:\n{acceptance}\n\n" : "")
                 + $"Your role: {role.Title}. {role.DeliverableScope}\n\n"
+                + "Build on the prior work and the locked concept. Do not invent a "
+                + "different concept; if the prior work conflicts, say so instead of "
+                + "silently diverging.\n\n"
                 + (prototype
                     ? "Produce a tiny playable prototype as one self-contained HTML file "
                       + "using canvas 2D. No external assets, no libraries, no network. "
@@ -501,10 +630,27 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
                 result = File.Exists(existingPath) && new FileInfo(existingPath).Length > 0
                     ? await File.ReadAllTextAsync(existingPath, cancellationToken)
                         .ConfigureAwait(false)
-                    : $"{role.Title} returned no text for this task.";
+                    : "";
+            }
+
+            if (IsEmptyAnswer(result))
+            {
+                string missing = $"{role.Title} returned no deliverable for {task.Title}.";
+                failures.Add(missing);
+                messages.Add(new CompanyMessage
+                {
+                    FromRoleId = role.Id,
+                    ToRoleId = manager?.Id ?? company.ExecutiveRoleId,
+                    Kind = CompanyMessageKind.Note,
+                    Subject = $"{role.Title} — no deliverable",
+                    Body = missing,
+                    TaskId = task.Id,
+                });
+                continue;
             }
 
             bool looksHtml = LooksLikeHtml(result);
+            // A unit that writes HTML is the prototype, whichever role it is.
             if (looksHtml) artifactPath = $"{runRoot}/prototype/index.html";
             CompanyArtifacts.Ensure(store, artifactPath, result);
             artifacts.Add(artifactPath);
@@ -521,16 +667,23 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
         }
 
         if (manager is not null
+            && summaries.Count > 0
             && members.Any(role => !string.Equals(role.Id, manager.Id, StringComparison.OrdinalIgnoreCase))
             && FindAgent(store, manager) is { } managerAgent)
         {
             string synthesisPrompt =
                 $"Company directive: {run.Directive}\n\n"
+                + (priorWork.Length > 0 ? $"Prior work:\n{priorWork}\n\n" : "")
                 + $"Your unit task: {task.Title} — {task.Description}\n\n"
+                + (acceptance.Length > 0 ? $"Acceptance criteria:\n{acceptance}\n\n" : "")
                 + $"Your team reported:\n{string.Join("\n\n", summaries)}\n\n"
+                + (failures.Count > 0
+                    ? $"These parts failed and must be called out:\n"
+                      + string.Join("\n", failures) + "\n\n"
+                    : "")
                 + "Consolidate the team's work into the unit deliverable. Keep the "
-                + "artifact paths. Point out any gap. Return a short summary; the "
-                + "orchestrator will save it.";
+                + "artifact paths. Check the acceptance criteria and point out any gap. "
+                + "Return a short summary; the orchestrator will save it.";
             string synthesis = await invoker.RunAsync(
                 new CompanyAgentRequest(
                     company, store, manager, unit, managerAgent,
@@ -553,11 +706,776 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
             });
         }
 
+        bool succeeded = failures.Count == 0 && summaries.Count > 0;
+        string error = succeeded
+            ? ""
+            : failures.Count > 0
+                ? string.Join(" ", failures)
+                : $"{unit.Name} produced no deliverable.";
+
         return new UnitRun(
             [.. artifacts.Distinct(StringComparer.OrdinalIgnoreCase)],
             messages,
-            string.Join("\n\n", summaries));
+            string.Join("\n\n", summaries),
+            succeeded,
+            error);
     }
+
+    /// <summary>
+    /// Approves the pending CEO decision. A unit checkpoint continues the run and
+    /// locks the concept; a failure decision retries the unit.
+    /// </summary>
+    public async Task<CompanyRun> ApproveDecisionAsync(
+        CompanyStore store,
+        string runId,
+        string? feedback = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        ArgumentException.ThrowIfNullOrWhiteSpace(runId);
+
+        var runs = new CompanyRunStore(store.Root);
+        CompanyRun run = runs.Load(runId)
+            ?? throw new InvalidOperationException("The company run was not found.");
+        CompanyDecision decision = run.PendingDecision
+            ?? throw new InvalidOperationException("The run is not waiting for a decision.");
+
+        string note = feedback?.Trim() ?? "";
+        var messages = new List<CompanyMessage>();
+        if (note.Length > 0) messages.Add(GuidanceMessage(note));
+        string guidance = AppendGuidance(run.Guidance, note);
+
+        switch (decision.Kind)
+        {
+            case CompanyDecisionKind.UnitGate:
+            {
+                string unitId = decision.UnitId ?? "";
+                string locked = run.LockedConcept;
+                if (string.IsNullOrWhiteSpace(locked))
+                {
+                    CompanyTask? done = run.Tasks.FirstOrDefault(task =>
+                        string.Equals(task.UnitId, unitId, StringComparison.OrdinalIgnoreCase));
+                    locked = ExtractConcept(done?.Result ?? "");
+                }
+
+                run = run with
+                {
+                    Phase = CompanyPhase.Executing,
+                    PendingDecision = null,
+                    Guidance = guidance,
+                    LockedConcept = locked,
+                    ApprovedUnitIds =
+                    [
+                        .. run.ApprovedUnitIds.Union(
+                            [unitId], StringComparer.OrdinalIgnoreCase),
+                    ],
+                    Messages =
+                    [
+                        .. run.Messages,
+                        .. messages,
+                        new CompanyMessage
+                        {
+                            Kind = CompanyMessageKind.Approval,
+                            Subject = "CEO approved the unit checkpoint",
+                            Body = string.IsNullOrWhiteSpace(locked)
+                                ? "Approved. Execution continues with the remaining units."
+                                : $"Approved and locked: {Truncate(locked, 600)}",
+                        },
+                    ],
+                };
+                break;
+            }
+
+            case CompanyDecisionKind.Failure:
+            {
+                CompanyTask? failed = run.Tasks.FirstOrDefault(task =>
+                    string.Equals(task.UnitId, decision.UnitId, StringComparison.OrdinalIgnoreCase)
+                    && task.Status == CompanyTaskStatus.Failed);
+                if (failed is not null)
+                {
+                    run = ReplaceTask(run, failed.Id, failed with
+                    {
+                        Status = CompanyTaskStatus.Pending,
+                        LastError = "",
+                    });
+                }
+
+                run = run with
+                {
+                    Phase = CompanyPhase.Executing,
+                    PendingDecision = null,
+                    Guidance = guidance,
+                    Error = null,
+                    Messages =
+                    [
+                        .. run.Messages,
+                        .. messages,
+                        new CompanyMessage
+                        {
+                            Kind = CompanyMessageKind.Approval,
+                            Subject = "CEO approved a retry",
+                            Body = note.Length > 0 ? note : "Retry the failed unit once more.",
+                        },
+                    ],
+                };
+                break;
+            }
+
+            default:
+                run = run with
+                {
+                    Phase = CompanyPhase.Executing,
+                    PendingDecision = null,
+                    Guidance = guidance,
+                    Messages = [.. run.Messages, .. messages],
+                };
+                break;
+        }
+
+        runs.Save(run);
+        Notify();
+        return await ExecuteAsync(store, run.Id, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Rejects the pending decision. A unit checkpoint sends the work back with
+    /// feedback; a failure decision stops the run.
+    /// </summary>
+    public async Task<CompanyRun> RejectDecisionAsync(
+        CompanyStore store,
+        string runId,
+        string feedback,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        ArgumentException.ThrowIfNullOrWhiteSpace(runId);
+
+        var runs = new CompanyRunStore(store.Root);
+        CompanyRun run = runs.Load(runId)
+            ?? throw new InvalidOperationException("The company run was not found.");
+        CompanyDecision decision = run.PendingDecision
+            ?? throw new InvalidOperationException("The run is not waiting for a decision.");
+
+        string note = string.IsNullOrWhiteSpace(feedback)
+            ? "The CEO sent this back for another pass."
+            : feedback.Trim();
+
+        if (decision.Kind == CompanyDecisionKind.Failure)
+        {
+            run = run with
+            {
+                Phase = CompanyPhase.Stopped,
+                PendingDecision = null,
+                Error = note,
+                Messages =
+                [
+                    .. run.Messages,
+                    GuidanceMessage(note),
+                    new CompanyMessage
+                    {
+                        Kind = CompanyMessageKind.Decision,
+                        Subject = "CEO stopped the run",
+                        Body = note,
+                    },
+                ],
+            };
+            runs.Save(run);
+            Notify();
+            return run;
+        }
+
+        if (decision.Kind == CompanyDecisionKind.UnitGate)
+        {
+            CompanyTask? done = run.Tasks.FirstOrDefault(task =>
+                string.Equals(task.UnitId, decision.UnitId, StringComparison.OrdinalIgnoreCase));
+            if (done is not null)
+            {
+                run = ReplaceTask(run, done.Id, done with
+                {
+                    Status = CompanyTaskStatus.Pending,
+                    Result = "",
+                    LastError = "",
+                    ArtifactPaths = [],
+                }) with
+                {
+                    Phase = CompanyPhase.Executing,
+                    PendingDecision = null,
+                    Guidance = AppendGuidance(run.Guidance, note),
+                    LockedConcept = "",
+                    Messages =
+                    [
+                        .. run.Messages,
+                        GuidanceMessage(note),
+                        new CompanyMessage
+                        {
+                            Kind = CompanyMessageKind.Decision,
+                            Subject = "CEO sent the unit back",
+                            Body = note,
+                        },
+                    ],
+                };
+                runs.Save(run);
+                Notify();
+                return await ExecuteAsync(store, run.Id, cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        run = run with
+        {
+            Phase = CompanyPhase.AwaitingApproval,
+            PendingDecision = null,
+            PlanFeedback = note,
+            Messages = [.. run.Messages, GuidanceMessage(note)],
+        };
+        runs.Save(run);
+        Notify();
+        return run;
+    }
+
+    /// <summary>Skips the failed unit and continues with the remaining units.</summary>
+    public async Task<CompanyRun> SkipUnitAsync(
+        CompanyStore store,
+        string runId,
+        string? feedback = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        ArgumentException.ThrowIfNullOrWhiteSpace(runId);
+
+        var runs = new CompanyRunStore(store.Root);
+        CompanyRun run = runs.Load(runId)
+            ?? throw new InvalidOperationException("The company run was not found.");
+        CompanyDecision decision = run.PendingDecision
+            ?? throw new InvalidOperationException("The run is not waiting for a decision.");
+        string unitId = decision.UnitId ?? "";
+        string note = string.IsNullOrWhiteSpace(feedback)
+            ? "Continue with the remaining units."
+            : feedback.Trim();
+
+        CompanyTask? failed = run.Tasks.FirstOrDefault(task =>
+            string.Equals(task.UnitId, unitId, StringComparison.OrdinalIgnoreCase)
+            && task.Status == CompanyTaskStatus.Failed);
+        if (failed is not null)
+        {
+            run = ReplaceTask(run, failed.Id, failed with
+            {
+                Status = CompanyTaskStatus.Skipped,
+                LastError = failed.LastError,
+            });
+        }
+
+        run = run with
+        {
+            Phase = CompanyPhase.Executing,
+            PendingDecision = null,
+            Error = null,
+            Guidance = AppendGuidance(run.Guidance, note),
+            Messages =
+            [
+                .. run.Messages,
+                GuidanceMessage(note),
+                new CompanyMessage
+                {
+                    Kind = CompanyMessageKind.Decision,
+                    Subject = "CEO skipped the failed unit",
+                    Body = note,
+                },
+            ],
+        };
+        runs.Save(run);
+        Notify();
+        return await ExecuteAsync(store, run.Id, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Stops the run with a CEO note.</summary>
+    public Task<CompanyRun> StopRunAsync(
+        CompanyStore store,
+        string runId,
+        string? feedback = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        ArgumentException.ThrowIfNullOrWhiteSpace(runId);
+
+        var runs = new CompanyRunStore(store.Root);
+        CompanyRun run = runs.Load(runId)
+            ?? throw new InvalidOperationException("The company run was not found.");
+        string note = string.IsNullOrWhiteSpace(feedback)
+            ? "The CEO stopped the run."
+            : feedback.Trim();
+
+        run = run with
+        {
+            Phase = CompanyPhase.Stopped,
+            PendingDecision = null,
+            InterruptRequested = false,
+            Error = note,
+            Messages =
+            [
+                .. run.Messages,
+                GuidanceMessage(note),
+                new CompanyMessage
+                {
+                    Kind = CompanyMessageKind.Decision,
+                    Subject = "CEO stopped the run",
+                    Body = note,
+                },
+            ],
+        };
+        runs.Save(run);
+        Notify();
+        return Task.FromResult(run);
+    }
+
+    /// <summary>
+    /// Records CEO guidance and asks the run to pause after the current unit.
+    /// Guidance is included in every later unit prompt.
+    /// </summary>
+    public Task<CompanyRun> SendGuidanceAsync(
+        CompanyStore store,
+        string runId,
+        string guidance,
+        CancellationToken cancellationToken = default) =>
+        PauseAsync(store, runId, guidance, cancellationToken);
+
+    /// <summary>Pauses after the current unit. An empty note still pauses.</summary>
+    public Task<CompanyRun> PauseAsync(
+        CompanyStore store,
+        string runId,
+        string? guidance = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        ArgumentException.ThrowIfNullOrWhiteSpace(runId);
+
+        var runs = new CompanyRunStore(store.Root);
+        CompanyRun run = runs.Load(runId)
+            ?? throw new InvalidOperationException("The company run was not found.");
+        string note = string.IsNullOrWhiteSpace(guidance)
+            ? "The CEO paused the run after the current unit."
+            : guidance.Trim();
+        bool running = IsRunning(run.CompanyId);
+
+        run = run with
+        {
+            Guidance = AppendGuidance(run.Guidance, note),
+            Messages = [.. run.Messages, GuidanceMessage(note)],
+            InterruptRequested = running && run.Phase == CompanyPhase.Executing,
+            Phase = !running && run.Phase == CompanyPhase.Executing
+                ? CompanyPhase.Paused
+                : run.Phase,
+        };
+        runs.Save(run);
+        Notify();
+        return Task.FromResult(run);
+    }
+
+    /// <summary>Resumes a paused, stopped or failed run with optional new guidance.</summary>
+    public async Task<CompanyRun> ResumeAsync(
+        CompanyStore store,
+        string runId,
+        string? guidance = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        ArgumentException.ThrowIfNullOrWhiteSpace(runId);
+
+        var runs = new CompanyRunStore(store.Root);
+        CompanyRun run = runs.Load(runId)
+            ?? throw new InvalidOperationException("The company run was not found.");
+        if (run.Phase is CompanyPhase.Completed
+            or CompanyPhase.AwaitingApproval
+            or CompanyPhase.AwaitingDecision
+            or CompanyPhase.Planning)
+        {
+            throw new InvalidOperationException(
+                $"The run is {run.Phase} and cannot resume.");
+        }
+
+        string note = guidance?.Trim() ?? "";
+        run = run with
+        {
+            Phase = CompanyPhase.Executing,
+            PendingDecision = null,
+            InterruptRequested = false,
+            Error = null,
+            Guidance = AppendGuidance(run.Guidance, note),
+            Messages = note.Length > 0
+                ? [.. run.Messages, GuidanceMessage(note)]
+                : run.Messages,
+        };
+        runs.Save(run);
+        Notify();
+        return await ExecuteAsync(store, run.Id, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<CompanyRun> HandleFailureAsync(
+        CompanyStore store,
+        CompanyDocument company,
+        CompanyRun run,
+        CompanyTask task,
+        UnitRun result,
+        CompanyRunStore runs,
+        ICompanyAgentInvoker invoker,
+        CancellationToken cancellationToken)
+    {
+        string unitName = company.Unit(task.UnitId)?.Name ?? task.Title;
+        string error = string.IsNullOrWhiteSpace(result.Error)
+            ? $"{unitName} produced no deliverable."
+            : result.Error;
+
+        CompanyTask failedTask = task with
+        {
+            Status = CompanyTaskStatus.Failed,
+            Attempts = task.Attempts + 1,
+            LastError = error,
+        };
+        run = ReplaceTask(run, task.Id, failedTask) with
+        {
+            Messages = [.. run.Messages, .. result.Messages],
+            ArtifactPaths = [.. run.ArtifactPaths.Union(
+                result.Artifacts, StringComparer.OrdinalIgnoreCase)],
+        };
+        runs.Save(run);
+        Notify();
+
+        CompanyRole? executive = company.ExecutiveRole;
+        StudioAgentDefinition? eaAgent = executive is null ? null : FindAgent(store, executive);
+        bool eaMayDecide =
+            company.Autonomy.FailureHandling == CompanyFailureHandling.EaDecides
+            && executive is { Authority: CompanyAuthority.Decide }
+            && eaAgent is not null;
+
+        int maxRetries = Math.Clamp(company.Autonomy.MaxRetries, 0, 1);
+        if (eaMayDecide
+            && failedTask.Retries < maxRetries)
+        {
+            string decision = await EaFailureDecisionAsync(
+                company, store, run, failedTask, error, executive!, eaAgent!, invoker,
+                cancellationToken).ConfigureAwait(false);
+            string normalized = decision.ToLowerInvariant();
+
+            if (normalized.Contains("retry", StringComparison.Ordinal))
+            {
+                string change = ExtractChangeNote(decision);
+                run = ReplaceTask(run, task.Id, failedTask with
+                {
+                    Status = CompanyTaskStatus.Pending,
+                    Retries = failedTask.Retries + 1,
+                }) with
+                {
+                    Guidance = AppendGuidance(run.Guidance, change),
+                    Messages =
+                    [
+                        .. run.Messages,
+                        new CompanyMessage
+                        {
+                            FromRoleId = executive!.Id,
+                            Kind = CompanyMessageKind.Decision,
+                            Subject = "Executive Assistant retry decision",
+                            Body = decision,
+                            TaskId = task.Id,
+                        },
+                    ],
+                };
+                runs.Save(run);
+                Notify();
+                return run;
+            }
+
+            if (normalized.Contains("continue", StringComparison.Ordinal))
+            {
+                run = ReplaceTask(run, task.Id, failedTask with
+                {
+                    Status = CompanyTaskStatus.Done,
+                    Result = string.IsNullOrWhiteSpace(failedTask.Result)
+                        ? "The Executive Assistant continued after a failed deliverable."
+                        : failedTask.Result,
+                }) with
+                {
+                    Messages =
+                    [
+                        .. run.Messages,
+                        new CompanyMessage
+                        {
+                            FromRoleId = executive!.Id,
+                            Kind = CompanyMessageKind.Decision,
+                            Subject = "Executive Assistant continued after a failure",
+                            Body = decision,
+                            TaskId = task.Id,
+                        },
+                    ],
+                };
+                runs.Save(run);
+                Notify();
+                return run;
+            }
+
+            if (normalized.Contains("stop", StringComparison.Ordinal))
+            {
+                run = run with
+                {
+                    Phase = CompanyPhase.Failed,
+                    PendingDecision = null,
+                    Error = $"The Executive Assistant stopped after {unitName}: {error}",
+                    Messages =
+                    [
+                        .. run.Messages,
+                        new CompanyMessage
+                        {
+                            FromRoleId = executive!.Id,
+                            Kind = CompanyMessageKind.Decision,
+                            Subject = "Executive Assistant stopped the run",
+                            Body = decision,
+                            TaskId = task.Id,
+                        },
+                    ],
+                };
+                runs.Save(run);
+                Notify();
+                return run;
+            }
+        }
+
+        run = run with
+        {
+            Phase = CompanyPhase.AwaitingDecision,
+            PendingDecision = FailureDecision(company, failedTask, error, result.Artifacts),
+        };
+        runs.Save(run);
+        Notify();
+        return run;
+    }
+
+    private static (CompanyUnit Unit, CompanyTask Task)? PendingUnitGate(
+        CompanyDocument company,
+        CompanyRun run)
+    {
+        CompanyTask? latestDone = run.Tasks.LastOrDefault(task =>
+            task.Status == CompanyTaskStatus.Done);
+        if (latestDone is null) return null;
+
+        CompanyUnit? unit = company.Unit(latestDone.UnitId);
+        if (unit is null || !unit.RequiresCeoApproval) return null;
+        if (run.ApprovedUnitIds.Contains(unit.Id, StringComparer.OrdinalIgnoreCase))
+            return null;
+
+        return (unit, latestDone);
+    }
+
+    private static CompanyDecision UnitGateDecision(CompanyUnit unit, CompanyTask task) =>
+        new()
+        {
+            Kind = CompanyDecisionKind.UnitGate,
+            UnitId = unit.Id,
+            Subject = $"Approve the {unit.Name} deliverable",
+            Question = "Approve this unit and continue, or send it back with feedback?",
+            Recommendation = string.IsNullOrWhiteSpace(unit.AcceptanceCriteria)
+                ? "Review the deliverable before the next unit runs."
+                : unit.AcceptanceCriteria,
+            Proposal = task.Result,
+            Context = task.Deliverable,
+            ArtifactPaths = [.. task.ArtifactPaths],
+            Options = ["Approve and continue", "Send back with feedback"],
+        };
+
+    private static CompanyDecision FailureDecision(
+        CompanyDocument company,
+        CompanyTask task,
+        string error,
+        IReadOnlyList<string> artifacts)
+    {
+        string unitName = company.Unit(task.UnitId)?.Name ?? task.Title;
+        return new CompanyDecision
+        {
+            Kind = CompanyDecisionKind.Failure,
+            UnitId = task.UnitId,
+            Subject = $"{unitName} failed",
+            Question = "Retry the unit, skip it, or stop the run?",
+            Recommendation = "Retry once with a stricter prompt, or stop and change the directive.",
+            Proposal = task.Result,
+            Context = error,
+            ArtifactPaths = [.. artifacts],
+            Options = ["Retry the unit", "Skip the unit", "Stop the run"],
+        };
+    }
+
+    private static async Task<string> EaStartDecisionAsync(
+        CompanyDocument company,
+        CompanyStore store,
+        CompanyRun run,
+        CompanyRole executive,
+        StudioAgentDefinition eaAgent,
+        ICompanyAgentInvoker invoker,
+        CancellationToken cancellationToken)
+    {
+        string prompt =
+            $"The CEO asked the company to: {run.Directive}\n\n"
+            + $"The plan is:\n{PlanText(run.Plan)}\n\n"
+            + "Decide whether to start this run now or ask the CEO first. Start only "
+            + "when the work is internal, the plan fits the company mission, and "
+            + "nothing external or over budget is involved. You may not grant "
+            + "external access or extra spend. Reply with exactly one line: "
+            + "START: approve or START: ask CEO.";
+        string answer = await invoker.RunAsync(
+            new CompanyAgentRequest(
+                company, store, executive, company.Unit(executive.UnitId), eaAgent,
+                run.Directive, prompt, AllowTools: false),
+            cancellationToken).ConfigureAwait(false);
+        return IsEmptyAnswer(answer) ? "START: ask CEO" : answer.Trim();
+    }
+
+    private static async Task<string> EaFailureDecisionAsync(
+        CompanyDocument company,
+        CompanyStore store,
+        CompanyRun run,
+        CompanyTask task,
+        string error,
+        CompanyRole executive,
+        StudioAgentDefinition eaAgent,
+        ICompanyAgentInvoker invoker,
+        CancellationToken cancellationToken)
+    {
+        string unitName = company.Unit(task.UnitId)?.Name ?? task.Title;
+        string prompt =
+            $"The {unitName} unit failed.\n\n"
+            + $"Error: {error}\n\n"
+            + (string.IsNullOrWhiteSpace(task.AcceptanceCriteria)
+                ? ""
+                : $"Acceptance criteria: {task.AcceptanceCriteria}\n\n")
+            + $"The CEO's directive is: {run.Directive}\n\n"
+            + "Decide what to do. You may retry once with a specific change, continue "
+            + "and record the gap, stop the run, or ask the CEO. You may not grant "
+            + "external access or extra spend. Reply with one line: DECISION: retry, "
+            + "DECISION: continue, DECISION: stop, or DECISION: ask CEO. If you retry, "
+            + "add a second line starting with CHANGE:.";
+        string answer = await invoker.RunAsync(
+            new CompanyAgentRequest(
+                company, store, executive, company.Unit(executive.UnitId), eaAgent,
+                run.Directive, prompt, AllowTools: false),
+            cancellationToken).ConfigureAwait(false);
+        return IsEmptyAnswer(answer) ? "DECISION: ask CEO" : answer.Trim();
+    }
+
+    private static CompanyMessage GuidanceMessage(string body) => new()
+    {
+        Kind = CompanyMessageKind.Guidance,
+        Subject = "CEO guidance",
+        Body = body,
+    };
+
+    private static string AppendGuidance(string current, string note)
+    {
+        if (string.IsNullOrWhiteSpace(note)) return current;
+        string line = "- " + note.Trim();
+        return string.IsNullOrWhiteSpace(current) ? line : current + "\n" + line;
+    }
+
+    private static string ExtractChangeNote(string decision)
+    {
+        string? change = decision
+            .Split('\n')
+            .Select(line => line.Trim())
+            .FirstOrDefault(line =>
+                line.StartsWith("CHANGE:", StringComparison.OrdinalIgnoreCase));
+        return change is null
+            ? ""
+            : change["CHANGE:".Length..].Trim();
+    }
+
+    private static string AcceptanceText(CompanyTask task)
+    {
+        var text = new StringBuilder();
+        if (!string.IsNullOrWhiteSpace(task.AcceptanceCriteria))
+            text.AppendLine(task.AcceptanceCriteria.Trim());
+        foreach (string item in task.AcceptanceChecklist.Where(item =>
+            !string.IsNullOrWhiteSpace(item)))
+        {
+            text.AppendLine("- " + item.Trim());
+        }
+        return text.ToString().Trim();
+    }
+
+    private static string PriorWorkContext(
+        CompanyStore store,
+        CompanyRun run,
+        string unitId)
+    {
+        var text = new StringBuilder();
+        if (!string.IsNullOrWhiteSpace(run.LockedConcept))
+        {
+            text.AppendLine("Locked concept (do not replace it):");
+            text.AppendLine(run.LockedConcept.Trim());
+            text.AppendLine();
+        }
+
+        if (!string.IsNullOrWhiteSpace(run.Guidance))
+        {
+            text.AppendLine("CEO guidance for the remaining units:");
+            text.AppendLine(run.Guidance.Trim());
+            text.AppendLine();
+        }
+
+        List<CompanyTask> completed =
+        [
+            .. run.Tasks.Where(task =>
+                task.Status == CompanyTaskStatus.Done
+                && !string.Equals(
+                    task.UnitId, unitId, StringComparison.OrdinalIgnoreCase)),
+        ];
+        if (completed.Count == 0) return text.ToString().Trim();
+
+        text.AppendLine("Completed units (build on this work; do not invent a different concept):");
+        foreach (CompanyTask task in completed)
+        {
+            text.AppendLine($"- {task.Title} ({task.UnitId})");
+            if (!string.IsNullOrWhiteSpace(task.Result))
+            {
+                text.AppendLine("  Summary: "
+                    + Truncate(task.Result, 1200).Replace("\n", "\n  "));
+            }
+            if (task.ArtifactPaths.Count > 0)
+            {
+                text.AppendLine("  Artifacts: " + string.Join(", ", task.ArtifactPaths));
+                foreach (string path in task.ArtifactPaths
+                    .Where(IsTextArtifact)
+                    .Take(3))
+                {
+                    string? excerpt = ReadArtifactExcerpt(store, path);
+                    if (excerpt is not null)
+                        text.AppendLine($"  Excerpt ({path}): {excerpt}");
+                }
+            }
+        }
+
+        return text.ToString().Trim();
+    }
+
+    private static bool IsTextArtifact(string path)
+    {
+        string extension = Path.GetExtension(path).ToLowerInvariant();
+        return extension is ".md" or ".txt" or ".json" or ".csv";
+    }
+
+    private static string? ReadArtifactExcerpt(CompanyStore store, string path)
+    {
+        try
+        {
+            string full = CompanyArtifacts.Resolve(store, path);
+            if (!File.Exists(full)) return null;
+            string text = File.ReadAllText(full);
+            return string.IsNullOrWhiteSpace(text)
+                ? null
+                : Truncate(text, 1500).Replace("\n", "\n    ");
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static string ExtractConcept(string result) =>
+        string.IsNullOrWhiteSpace(result) ? "" : Truncate(result.Trim(), 1200);
 
     private static StudioAgentDefinition? FindAgent(CompanyStore store, CompanyRole role)
     {
@@ -659,5 +1577,7 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
     private sealed record UnitRun(
         IReadOnlyList<string> Artifacts,
         IReadOnlyList<CompanyMessage> Messages,
-        string Summary);
+        string Summary,
+        bool Succeeded,
+        string Error);
 }

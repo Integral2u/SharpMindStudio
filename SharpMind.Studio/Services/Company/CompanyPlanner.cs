@@ -42,6 +42,8 @@ public static class CompanyPlanner
                 OwnerRoleId = owner.Id,
                 DependsOn = previous is null ? [] : [previous],
                 Deliverable = deliverable,
+                AcceptanceCriteria = unit.AcceptanceCriteria,
+                AcceptanceChecklist = [.. unit.AcceptanceChecklist],
             };
             tasks.Add(task);
             previous = task.Id;

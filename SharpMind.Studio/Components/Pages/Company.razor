@@ -273,6 +273,35 @@ else
                     <textarea id="company-mission" class="input" rows="3" @bind="_missionDraft" @bind:event="oninput"></textarea>
                 </div>
                 <div class="row" style="gap:.6rem; align-items:flex-end; flex-wrap:wrap;">
+                    <div class="field">
+                        <label class="field-label">Run start</label>
+                        <select class="input" value="@company.Autonomy.StartApproval"
+                                @onchange="e => UpdateAutonomy(a => a with { StartApproval = ParseStartApproval(e) })">
+                            <option value="AskCeo">Ask the CEO</option>
+                            <option value="EaDecides">Executive Assistant decides when it can</option>
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label class="field-label">Failed unit</label>
+                        <select class="input" value="@company.Autonomy.FailureHandling"
+                                @onchange="e => UpdateAutonomy(a => a with { FailureHandling = ParseFailureHandling(e) })">
+                            <option value="AskCeo">Ask the CEO</option>
+                            <option value="EaDecides">Executive Assistant decides</option>
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label class="field-label">Max retries</label>
+                        <input class="input" type="number" min="0" max="1"
+                               value="@company.Autonomy.MaxRetries"
+                               @onchange="e => UpdateAutonomy(a => a with { MaxRetries = Math.Clamp(ParseInt(e, 1), 0, 1) })" />
+                    </div>
+                </div>
+                <div class="small faint">
+                    The default is a CEO gate on every run. The Executive Assistant may only
+                    start or retry on its own when its authority is <strong>Decide</strong> and
+                    this policy allows it. External actions and spend still go to the CEO.
+                </div>
+                <div class="row" style="gap:.6rem; align-items:flex-end; flex-wrap:wrap;">
                     <div class="field" style="min-width:16rem;">
                         <label class="field-label">Add a unit</label>
                         <input class="input" @bind="_newUnitName" @bind:event="oninput" placeholder="Team name" />
@@ -323,6 +352,36 @@ else
                         </tbody>
                     </table>
                 </div>
+
+                <details class="panel settings-collapsible">
+                    <summary class="panel-head">
+                        <div>
+                            <div class="eyebrow">Checkpoints and quality</div>
+                            <h3>Unit approval and acceptance criteria</h3>
+                        </div>
+                        <span class="small faint">Optional; off by default</span>
+                    </summary>
+                    <div class="panel-body stack">
+                        @foreach (CompanyUnit unit in company.Units.OrderBy(UnitOrder))
+                        {
+                            <div class="field" style="border-bottom:1px solid var(--line); padding-bottom:.7rem;">
+                                <label class="tool-toggle small">
+                                    <input type="checkbox" checked="@unit.RequiresCeoApproval"
+                                           @onchange="e => UpdateUnit(unit.Id, u => u with { RequiresCeoApproval = e.Value is true })" />
+                                    <span>Pause for the CEO after @unit.Name</span>
+                                </label>
+                                <label class="field-label">Acceptance criteria</label>
+                                <textarea class="input" rows="2" value="@unit.AcceptanceCriteria"
+                                          @onchange="e => UpdateUnit(unit.Id, u => u with { AcceptanceCriteria = Text(e) })"
+                                          placeholder="What must be true for this unit to count as done?"></textarea>
+                                <label class="field-label">Checklist (one per line)</label>
+                                <textarea class="input" rows="2" value="@string.Join("\n", unit.AcceptanceChecklist)"
+                                          @onchange="e => UpdateUnit(unit.Id, u => u with { AcceptanceChecklist = Lines(e) })"
+                                          placeholder="Each line is a checkable statement."></textarea>
+                            </div>
+                        }
+                    </div>
+                </details>
 
                 <div class="table-scroll">
                     <table class="table">
@@ -510,15 +569,21 @@ else
                         disabled="@(_busy || Runs.IsRunning(company.Id))">
                     Plan
                 </button>
-                @if (_run is { Phase: CompanyPhase.Executing } && !Runs.IsRunning(company.Id))
+                @if (_run is { Phase: CompanyPhase.Executing })
                 {
-                    <button type="button" class="button primary" @onclick="ExecuteAsync" disabled="@_busy">
-                        Resume run
+                    <button type="button" class="button" @onclick="PauseAfterUnitAsync" disabled="@_busy">
+                        Pause after this unit
                     </button>
+                    @if (!Runs.IsRunning(company.Id))
+                    {
+                        <button type="button" class="button primary" @onclick="ResumeAsync" disabled="@_busy">
+                            Resume run
+                        </button>
+                    }
                 }
-                @if (_run is { Phase: CompanyPhase.Stopped or CompanyPhase.Failed })
+                @if (_run is { Phase: CompanyPhase.Paused or CompanyPhase.Stopped or CompanyPhase.Failed })
                 {
-                    <button type="button" class="button primary" @onclick="ExecuteAsync" disabled="@_busy">
+                    <button type="button" class="button primary" @onclick="ResumeAsync" disabled="@_busy">
                         Resume run
                     </button>
                 }
@@ -527,6 +592,21 @@ else
                     <button type="button" class="button danger" @onclick="() => Runs.Stop(company.Id)">Stop</button>
                 }
             </div>
+            @if (_run is { Phase: CompanyPhase.Executing or CompanyPhase.Paused or CompanyPhase.Stopped or CompanyPhase.Failed })
+            {
+                <div class="field">
+                    <label class="field-label">Guidance for the remaining units</label>
+                    <textarea class="input" rows="2" @bind="_guidanceDraft" @bind:event="oninput"
+                              placeholder="New direction, constraint or mandate update. It is added to every later unit prompt."></textarea>
+                    <div class="row" style="margin-top:.4rem; gap:.5rem; flex-wrap:wrap;">
+                        <button type="button" class="button" @onclick="SendGuidanceAsync"
+                                disabled="@(_busy || string.IsNullOrWhiteSpace(_guidanceDraft))">
+                            Send guidance and pause after this unit
+                        </button>
+                        <span class="small faint">Interrupt is checked after the current unit, never mid-stream.</span>
+                    </div>
+                </div>
+            }
             @if (_run is not null)
             {
                 <div class="small faint">
@@ -543,6 +623,20 @@ else
                         <span class="error-line"> @_run.Error</span>
                     }
                 </div>
+                @if (!string.IsNullOrWhiteSpace(_run.LockedConcept))
+                {
+                    <div class="company-message is-decision">
+                        <strong>Locked concept</strong>
+                        <div class="company-message-body">@_run.LockedConcept</div>
+                    </div>
+                }
+                @if (!string.IsNullOrWhiteSpace(_run.Guidance))
+                {
+                    <div class="company-message is-decision">
+                        <strong>CEO guidance</strong>
+                        <div class="company-message-body">@_run.Guidance</div>
+                    </div>
+                }
             }
             @if (_runs.Count > 1)
             {
@@ -611,11 +705,32 @@ else
                                         <div class="eyebrow">@UnitName(group.Key)</div>
                                         <h3>@task.Title</h3>
                                     </div>
-                                    <span class="status @TaskClass(task.Status)">@task.Status</span>
+                                    <span class="status @TaskClass(task.Status)">@TaskQuality(task)</span>
                                 </summary>
                                 <div class="panel-body stack">
                                     <div class="small faint">Owner: @RoleTitle(task.OwnerRoleId)</div>
                                     <div>@task.Deliverable</div>
+                                    @if (!string.IsNullOrWhiteSpace(task.AcceptanceCriteria))
+                                    {
+                                        <div class="small"><strong>Acceptance:</strong> @task.AcceptanceCriteria</div>
+                                    }
+                                    @if (task.AcceptanceChecklist.Count > 0)
+                                    {
+                                        <ul class="small">
+                                            @foreach (string item in task.AcceptanceChecklist)
+                                            {
+                                                <li>@item</li>
+                                            }
+                                        </ul>
+                                    }
+                                    @if (task.Retries > 0)
+                                    {
+                                        <div class="small faint">Retried @task.Retries time(s).</div>
+                                    }
+                                    @if (!string.IsNullOrWhiteSpace(task.LastError))
+                                    {
+                                        <div class="error-line">@task.LastError</div>
+                                    }
                                     @if (draft is not null)
                                     {
                                         <details>
@@ -681,6 +796,82 @@ else
         </div>
     </section>
 
+    @if (_run is { Phase: CompanyPhase.AwaitingDecision, PendingDecision: { } decision })
+    {
+        <section class="panel" style="margin-top:1rem;">
+            <div class="panel-head">
+                <div>
+                    <div class="eyebrow">Decision needed</div>
+                    <h2>@decision.Subject</h2>
+                </div>
+                <span class="status running">@decision.Kind</span>
+            </div>
+            <div class="panel-body stack">
+                <div>@decision.Question</div>
+                @if (!string.IsNullOrWhiteSpace(decision.Context))
+                {
+                    <div class="small faint">@decision.Context</div>
+                }
+                @if (!string.IsNullOrWhiteSpace(decision.Proposal))
+                {
+                    <div class="company-message">
+                        <strong>Proposal</strong>
+                        <div class="company-message-body">@decision.Proposal</div>
+                    </div>
+                }
+                @if (!string.IsNullOrWhiteSpace(decision.Recommendation))
+                {
+                    <div class="small faint"><strong>Recommendation:</strong> @decision.Recommendation</div>
+                }
+                @if (decision.ArtifactPaths.Count > 0)
+                {
+                    <div class="stack" style="gap:.3rem;">
+                        @foreach (string path in decision.ArtifactPaths)
+                        {
+                            <div class="spread">
+                                <span class="mono small">@path</span>
+                                <div class="row">
+                                    @if (CanPreview(path))
+                                    {
+                                        <button type="button" class="button primary" @onclick="() => _previewPath = path">Preview</button>
+                                    }
+                                    <a class="button" href="@ArtifactUrl(path)" target="_blank" rel="noopener">Open</a>
+                                </div>
+                            </div>
+                        }
+                    </div>
+                }
+                <div class="field">
+                    <label class="field-label">Feedback to the Executive Assistant (optional)</label>
+                    <textarea class="input" rows="3" @bind="_decisionFeedback" @bind:event="oninput"
+                              placeholder="What needs to change before this can continue?"></textarea>
+                </div>
+                <div class="row" style="gap:.5rem; flex-wrap:wrap;">
+                    <button type="button" class="button primary" @onclick="ApproveDecisionAsync" disabled="@_busy">
+                        @(decision.Kind == CompanyDecisionKind.Failure
+                            ? "Retry the unit"
+                            : "Approve and continue")
+                    </button>
+                    @if (decision.Kind == CompanyDecisionKind.UnitGate)
+                    {
+                        <button type="button" class="button danger" @onclick="RejectDecisionAsync" disabled="@_busy">
+                            Send back with feedback
+                        </button>
+                    }
+                    @if (decision.Kind == CompanyDecisionKind.Failure)
+                    {
+                        <button type="button" class="button" @onclick="SkipUnitAsync" disabled="@_busy">
+                            Skip the unit
+                        </button>
+                        <button type="button" class="button danger" @onclick="StopRunAsync" disabled="@_busy">
+                            Stop the run
+                        </button>
+                    }
+                </div>
+            </div>
+        </section>
+    }
+
     @if (_run is { Phase: CompanyPhase.Completed })
     {
         <section class="panel" style="margin-top:1rem;">
@@ -736,6 +927,42 @@ else
                     <span class="small faint">
                         The new plan receives this run's executive report and artifact paths as context.
                     </span>
+                </div>
+                <div class="row" style="gap:.5rem; flex-wrap:wrap;">
+                    <button type="button" class="button" @onclick="ToggleEdit">
+                        Edit mission and org chart
+                    </button>
+                    <span class="small faint">
+                        Or write a new directive above and press Plan to start a fresh cycle.
+                    </span>
+                </div>
+            </div>
+        </section>
+    }
+
+    @if (_run is { Phase: CompanyPhase.Failed or CompanyPhase.Stopped or CompanyPhase.Paused })
+    {
+        <section class="panel" style="margin-top:1rem;">
+            <div class="panel-head">
+                <div><div class="eyebrow">Run outcome</div><h2>@_run.Phase</h2></div>
+                <span class="status @PhaseClass(_run.Phase)">@_run.Phase</span>
+            </div>
+            <div class="panel-body stack">
+                @if (!string.IsNullOrWhiteSpace(_run.Error))
+                {
+                    <div class="error-line">@_run.Error</div>
+                }
+                <div class="small faint">
+                    Send guidance, resume from the last good unit, edit the mission and org
+                    chart, or start a new directive in the box above.
+                </div>
+                <div class="row" style="gap:.5rem; flex-wrap:wrap;">
+                    <button type="button" class="button primary" @onclick="ResumeAsync" disabled="@_busy">
+                        Resume from the last good unit
+                    </button>
+                    <button type="button" class="button" @onclick="ToggleEdit">
+                        Edit mission and org chart
+                    </button>
                 </div>
             </div>
         </section>
@@ -865,6 +1092,8 @@ else
     private bool _showReject;
     private string _rejectUnitId = "";
     private string _rejectFeedback = "";
+    private string _decisionFeedback = "";
+    private string _guidanceDraft = "";
     private string _nextDirective =
         "Review the previous cycle and plan the next cycle toward the company mission.";
     private string? _previewPath;
@@ -1257,6 +1486,175 @@ else
         }
     }
 
+    private async Task ApproveDecisionAsync()
+    {
+        if (_store is null || _run is null) return;
+        _busy = true;
+        _error = null;
+        try
+        {
+            _run = await Runs.ApproveDecisionAsync(_store, _run.Id, _decisionFeedback);
+            _decisionFeedback = "";
+            await ReloadRunsAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task RejectDecisionAsync()
+    {
+        if (_store is null || _run is null) return;
+        _busy = true;
+        _error = null;
+        try
+        {
+            _run = await Runs.RejectDecisionAsync(_store, _run.Id, _decisionFeedback);
+            _decisionFeedback = "";
+            await ReloadRunsAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task SkipUnitAsync()
+    {
+        if (_store is null || _run is null) return;
+        _busy = true;
+        _error = null;
+        try
+        {
+            _run = await Runs.SkipUnitAsync(_store, _run.Id, _decisionFeedback);
+            _decisionFeedback = "";
+            await ReloadRunsAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task StopRunAsync()
+    {
+        if (_store is null || _run is null) return;
+        _busy = true;
+        _error = null;
+        try
+        {
+            _run = await Runs.StopRunAsync(_store, _run.Id, _decisionFeedback);
+            _decisionFeedback = "";
+            await ReloadRunsAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task PauseAfterUnitAsync()
+    {
+        if (_store is null || _run is null) return;
+        _busy = true;
+        _error = null;
+        try
+        {
+            _run = await Runs.PauseAsync(_store, _run.Id, _guidanceDraft);
+            _guidanceDraft = "";
+            await ReloadRunsAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task SendGuidanceAsync()
+    {
+        if (_store is null || _run is null || string.IsNullOrWhiteSpace(_guidanceDraft)) return;
+        _busy = true;
+        _error = null;
+        try
+        {
+            _run = await Runs.SendGuidanceAsync(_store, _run.Id, _guidanceDraft);
+            _guidanceDraft = "";
+            await ReloadRunsAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task ResumeAsync()
+    {
+        if (_store is null || _run is null) return;
+        _busy = true;
+        _error = null;
+        try
+        {
+            string guidance = _guidanceDraft;
+            _guidanceDraft = "";
+            _run = await Runs.ResumeAsync(_store, _run.Id, guidance);
+            await ReloadRunsAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private void UpdateAutonomy(Func<CompanyAutonomy, CompanyAutonomy> update)
+    {
+        if (_draftCompany is null) return;
+        _draftCompany = _draftCompany with { Autonomy = update(_draftCompany.Autonomy) };
+    }
+
+    private static CompanyStartApproval ParseStartApproval(ChangeEventArgs args) =>
+        Enum.TryParse(args.Value?.ToString(), out CompanyStartApproval value)
+            ? value
+            : CompanyStartApproval.AskCeo;
+
+    private static CompanyFailureHandling ParseFailureHandling(ChangeEventArgs args) =>
+        Enum.TryParse(args.Value?.ToString(), out CompanyFailureHandling value)
+            ? value
+            : CompanyFailureHandling.AskCeo;
+
+    private static List<string> Lines(ChangeEventArgs args) =>
+        (args.Value?.ToString() ?? "")
+            .Split(['\n', '\r'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .ToList();
+
     private async Task SaveAsTemplateAsync()
     {
         if (_store is null || _draftCompany is null) return;
@@ -1620,7 +2018,11 @@ else
     {
         CompanyPhase.Completed => "ok",
         CompanyPhase.Failed or CompanyPhase.Stopped => "bad",
-        CompanyPhase.Executing or CompanyPhase.Planning or CompanyPhase.Reviewing => "running",
+        CompanyPhase.Executing
+            or CompanyPhase.Planning
+            or CompanyPhase.Reviewing
+            or CompanyPhase.AwaitingDecision
+            or CompanyPhase.Paused => "running",
         _ => "",
     };
 
@@ -1632,10 +2034,24 @@ else
         _ => "",
     };
 
+    private static string TaskQuality(CompanyTask task) => task.Status switch
+    {
+        CompanyTaskStatus.Done when task.Retries > 0 => "Delivered after a retry",
+        CompanyTaskStatus.Done => "Delivered",
+        CompanyTaskStatus.Failed => "Failed",
+        CompanyTaskStatus.Skipped => "Skipped",
+        CompanyTaskStatus.Running => "Running",
+        CompanyTaskStatus.AwaitingReview => "In review",
+        CompanyTaskStatus.Revision => "Revision",
+        _ => "Pending",
+    };
+
     private static string MessageClass(CompanyMessageKind kind) => kind switch
     {
         CompanyMessageKind.Escalation or CompanyMessageKind.Question => "is-escalation",
-        CompanyMessageKind.Decision or CompanyMessageKind.Approval => "is-decision",
+        CompanyMessageKind.Decision
+            or CompanyMessageKind.Approval
+            or CompanyMessageKind.Guidance => "is-decision",
         _ => "",
     };
 }

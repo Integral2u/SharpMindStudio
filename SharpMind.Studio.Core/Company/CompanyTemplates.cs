@@ -226,6 +226,63 @@ public static class CompanyTemplates
         Unit("unit-qa", "QA", "Review the build and prepare the CEO playtest.",
             "unit-executive", "role-playtest");
 
+        units = [.. units.Select(unit => unit.Id switch
+        {
+            "unit-ideation" => unit with
+            {
+                RequiresCeoApproval = true,
+                AcceptanceCriteria =
+                    "One concept is selected with a name, core loop, hook and risks.",
+                AcceptanceChecklist =
+                [
+                    "The concept has a name and one-sentence hook.",
+                    "The core loop and win/lose state are clear.",
+                    "The scope fits a tiny single-file prototype.",
+                ],
+            },
+            "unit-design" => unit with
+            {
+                AcceptanceCriteria =
+                    "The GDD names the locked concept and matches its core loop.",
+                AcceptanceChecklist =
+                [
+                    "Controls, screens and restart are specified.",
+                    "The prototype scope matches the locked concept.",
+                ],
+            },
+            "unit-art" => unit with
+            {
+                AcceptanceCriteria =
+                    "The palette and shapes are bound to the locked concept.",
+                AcceptanceChecklist =
+                [
+                    "Every visual element is drawable with canvas primitives.",
+                    "No external assets are required.",
+                ],
+            },
+            "unit-engineering" => unit with
+            {
+                AcceptanceCriteria =
+                    "The prototype implements the GDD core loop, controls, win/lose and restart.",
+                AcceptanceChecklist =
+                [
+                    "One self-contained HTML file.",
+                    "Keyboard controls, score and restart work.",
+                ],
+            },
+            "unit-qa" => unit with
+            {
+                AcceptanceCriteria =
+                    "The playtest checks the prototype against the GDD and checklist.",
+                AcceptanceChecklist =
+                [
+                    "The build loads and is playable.",
+                    "The review names what is missing or unverified.",
+                ],
+            },
+            _ => unit,
+        })];
+
         var document = new CompanyDocument
         {
             Id = "",
@@ -400,6 +457,49 @@ public static class CompanyTemplates
             "unit-executive", "role-engineering-lead", "role-engineer");
         Unit("unit-qa", "QA", "Review against the acceptance criteria.",
             "unit-executive", "role-qa");
+
+        units = [.. units.Select(unit => unit.Id switch
+        {
+            "unit-product" => unit with
+            {
+                RequiresCeoApproval = true,
+                AcceptanceCriteria =
+                    "The problem, smallest useful outcome and acceptance criteria are explicit.",
+                AcceptanceChecklist =
+                [
+                    "The outcome fits a small increment.",
+                    "The acceptance criteria are testable.",
+                ],
+            },
+            "unit-design" => unit with
+            {
+                AcceptanceCriteria =
+                    "The flow and interface detail match the accepted product scope.",
+                AcceptanceChecklist =
+                [
+                    "Empty, error and success states are covered.",
+                ],
+            },
+            "unit-engineering" => unit with
+            {
+                AcceptanceCriteria =
+                    "The change implements the accepted scope and keeps the build working.",
+                AcceptanceChecklist =
+                [
+                    "Files changed and checks run are reported.",
+                ],
+            },
+            "unit-qa" => unit with
+            {
+                AcceptanceCriteria =
+                    "QA checks the implementation against the product acceptance criteria.",
+                AcceptanceChecklist =
+                [
+                    "Each criterion is marked pass, fail or not checked.",
+                ],
+            },
+            _ => unit,
+        })];
 
         var document = new CompanyDocument
         {
