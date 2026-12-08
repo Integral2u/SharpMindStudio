@@ -233,6 +233,58 @@ else
         <div class="error-line" style="margin-bottom:1rem;">@_error</div>
     }
 
+    @if (_run is not null)
+    {
+        <section class="panel run-status @RunStatusClass(_run)" style="margin-bottom:1rem;">
+            <div class="panel-body stack">
+                <div class="spread" style="align-items:flex-start; gap:1rem;">
+                    <div>
+                        <div class="eyebrow">Run status</div>
+                        <h2>@RunStatusTitle(_run)</h2>
+                        <div class="small faint">@RunStatusDetail(_run)</div>
+                    </div>
+                    <div class="row" style="gap:.5rem; flex-wrap:wrap;">
+                        @if (RunCanResume)
+                        {
+                            <button type="button" class="button primary" @onclick="ResumeAsync"
+                                    disabled="@_busy">
+                                Resume run
+                            </button>
+                        }
+                        @if (RunCanPause)
+                        {
+                            <button type="button" class="button" @onclick="PauseAfterUnitAsync"
+                                    disabled="@_busy">
+                                Pause after this unit
+                            </button>
+                        }
+                        @if (RunCanStop)
+                        {
+                            <button type="button" class="button danger"
+                                    @onclick="() => Runs.Stop(company.Id)">
+                                Stop
+                            </button>
+                        }
+                    </div>
+                </div>
+                <div class="run-progress" title="@DoneUnits of @TotalUnits units done">
+                    <div class="run-progress-bar" style="width:@RunProgress%"></div>
+                </div>
+                <div class="small faint">
+                    @DoneUnits of @TotalUnits unit(s) done
+                    @if (CurrentUnitName is { } current)
+                    {
+                        <span> · Running @current</span>
+                    }
+                    else if (NextUnitName is { } next)
+                    {
+                        <span> · Next @next</span>
+                    }
+                </div>
+            </div>
+        </section>
+    }
+
     @if (_showSaveTemplate && _companyAccess.CanUsePersonalTemplates)
     {
         <section class="panel" style="margin-bottom:1rem;">
@@ -595,28 +647,9 @@ else
                         disabled="@(_busy || Runs.IsRunning(company.Id))">
                     Plan
                 </button>
-                @if (_run is { Phase: CompanyPhase.Executing })
-                {
-                    <button type="button" class="button" @onclick="PauseAfterUnitAsync" disabled="@_busy">
-                        Pause after this unit
-                    </button>
-                    @if (!Runs.IsRunning(company.Id))
-                    {
-                        <button type="button" class="button primary" @onclick="ResumeAsync" disabled="@_busy">
-                            Resume run
-                        </button>
-                    }
-                }
-                @if (_run is { Phase: CompanyPhase.Paused or CompanyPhase.Stopped or CompanyPhase.Failed })
-                {
-                    <button type="button" class="button primary" @onclick="ResumeAsync" disabled="@_busy">
-                        Resume run
-                    </button>
-                }
-                @if (_run is { Phase: CompanyPhase.Executing } || Runs.IsRunning(company.Id))
-                {
-                    <button type="button" class="button danger" @onclick="() => Runs.Stop(company.Id)">Stop</button>
-                }
+                <span class="small faint">
+                    Plan a new directive. Run controls appear in the status card above when a run is active.
+                </span>
             </div>
             @if (_run is { Phase: CompanyPhase.Executing or CompanyPhase.Paused or CompanyPhase.Stopped or CompanyPhase.Failed })
             {
@@ -636,17 +669,13 @@ else
             @if (_run is not null)
             {
                 <div class="small faint">
-                    Cycle @_run.Cycle · Run @_run.Id · <span class="status @PhaseClass(_run.Phase)">@_run.Phase</span>
+                    Cycle @_run.Cycle · Run @_run.Id
                     @if (!string.IsNullOrWhiteSpace(_run.PreviousRunId))
                     {
                         <button type="button" class="link-button"
                                 @onclick="() => SelectRunById(_run.PreviousRunId)">
                             previous cycle
                         </button>
-                    }
-                    @if (!string.IsNullOrWhiteSpace(_run.Error))
-                    {
-                        <span class="error-line"> @_run.Error</span>
                     }
                 </div>
                 @if (!string.IsNullOrWhiteSpace(_run.LockedConcept))
@@ -1263,6 +1292,83 @@ else
         _run?.ArtifactPaths.FirstOrDefault(path =>
             path.EndsWith("prototype/index.html", StringComparison.OrdinalIgnoreCase));
 
+    private CompanyTask? CurrentTask =>
+        _run?.Tasks.FirstOrDefault(task => task.Status == CompanyTaskStatus.Running);
+
+    private CompanyTask? NextTask =>
+        _run?.Tasks.FirstOrDefault(task => task.Status == CompanyTaskStatus.Pending);
+
+    private int TotalUnits => _run?.Tasks.Count ?? 0;
+
+    private int DoneUnits =>
+        _run?.Tasks.Count(task =>
+            task.Status is CompanyTaskStatus.Done or CompanyTaskStatus.Skipped) ?? 0;
+
+    private int RunProgress =>
+        TotalUnits == 0 ? 0 : (DoneUnits * 100) / TotalUnits;
+
+    private string? CurrentUnitName =>
+        CurrentTask is { } task ? UnitName(task.UnitId) : null;
+
+    private string? NextUnitName =>
+        NextTask is { } task ? UnitName(task.UnitId) : null;
+
+    private bool RunCanResume => _run is { Phase: CompanyPhase.Paused or CompanyPhase.Stopped or CompanyPhase.Failed }
+        || (_run is { Phase: CompanyPhase.Executing } && !Runs.IsRunning(_run.CompanyId));
+
+    private bool RunCanPause =>
+        _run is { Phase: CompanyPhase.Executing } && Runs.IsRunning(_run.CompanyId);
+
+    private bool RunCanStop =>
+        _run is not null && Runs.IsRunning(_run.CompanyId);
+
+    private string RunStatusTitle(CompanyRun run) => run.Phase switch
+    {
+        CompanyPhase.Planning => "Planning",
+        CompanyPhase.AwaitingApproval => "Waiting for your plan approval",
+        CompanyPhase.Executing when !Runs.IsRunning(run.CompanyId) => "Execution interrupted",
+        CompanyPhase.Executing when CurrentTask is { } task => $"Running {UnitName(task.UnitId)}",
+        CompanyPhase.Executing => "Running",
+        CompanyPhase.AwaitingDecision => "Waiting for your decision",
+        CompanyPhase.Paused => "Paused",
+        CompanyPhase.Reviewing => "Writing the executive report",
+        CompanyPhase.Completed => "Completed",
+        CompanyPhase.Failed => "Failed",
+        CompanyPhase.Stopped => "Stopped",
+        _ => run.Phase.ToString(),
+    };
+
+    private string RunStatusDetail(CompanyRun run) => run.Phase switch
+    {
+        CompanyPhase.Planning => "Managers are drafting the plan.",
+        CompanyPhase.AwaitingApproval => "Review the plan below, then approve or reject it.",
+        CompanyPhase.Executing when !Runs.IsRunning(run.CompanyId) =>
+            "Nothing is running. Resume to continue from the next pending unit.",
+        CompanyPhase.Executing =>
+            "The next unit starts automatically. Pause after the current unit to send guidance.",
+        CompanyPhase.AwaitingDecision => "Open the decision card below to continue.",
+        CompanyPhase.Paused => string.IsNullOrWhiteSpace(run.Error)
+            ? "Nothing is running. Send guidance or resume from the next pending unit."
+            : run.Error,
+        CompanyPhase.Reviewing =>
+            "The units are done; the Executive Assistant is writing the report.",
+        CompanyPhase.Completed => "Open Final product to review the report and artifacts.",
+        CompanyPhase.Failed => string.IsNullOrWhiteSpace(run.Error)
+            ? "The run failed. Review the outcome panel."
+            : run.Error,
+        CompanyPhase.Stopped => string.IsNullOrWhiteSpace(run.Error)
+            ? "The run was stopped. Resume or start a new directive."
+            : run.Error,
+        _ => "",
+    };
+
+    private static string RunStatusClass(CompanyRun run) => run.Phase switch
+    {
+        CompanyPhase.Completed => "is-complete",
+        CompanyPhase.Failed or CompanyPhase.Stopped => "is-bad",
+        _ => "",
+    };
+
     protected override void OnInitialized()
     {
         Runs.Changed += OnRunsChanged;
@@ -1333,6 +1439,7 @@ else
     private async Task ReloadRunsAsync()
     {
         if (_store is null) return;
+        Runs.RecoverInterruptedRuns(_store);
         _runs = new CompanyRunStore(_store.Root).List();
         if (_run is null || !_runs.Any(run => run.Id == _run.Id))
             _run = _runs.FirstOrDefault();

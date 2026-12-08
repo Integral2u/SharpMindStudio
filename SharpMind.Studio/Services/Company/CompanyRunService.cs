@@ -33,6 +33,56 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
         }
     }
 
+    /// <summary>
+    /// After a restart, a run can still say Executing even though its in-memory
+    /// loop is gone. Mark those runs Paused so the console offers Resume instead
+    /// of showing a dead run. Runs with a live loop are left alone.
+    /// </summary>
+    public IReadOnlyList<CompanyRun> RecoverInterruptedRuns(CompanyStore store)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        var runs = new CompanyRunStore(store.Root);
+        var recovered = new List<CompanyRun>();
+        foreach (CompanyRun run in runs.List())
+        {
+            if (run.Phase is not (CompanyPhase.Executing or CompanyPhase.Reviewing))
+                continue;
+            if (IsRunning(run.CompanyId)) continue;
+
+            CompanyRun paused = run with
+            {
+                Phase = CompanyPhase.Paused,
+                PendingDecision = null,
+                InterruptRequested = false,
+                Error = "Execution stopped when the app closed. Resume to continue "
+                    + "from the next pending unit.",
+                Tasks =
+                [
+                    .. run.Tasks.Select(task =>
+                        task.Status is CompanyTaskStatus.Running or CompanyTaskStatus.Revision
+                            ? task with { Status = CompanyTaskStatus.Pending }
+                            : task),
+                ],
+                Messages =
+                [
+                    .. run.Messages,
+                    new CompanyMessage
+                    {
+                        Kind = CompanyMessageKind.Note,
+                        Subject = "Run interrupted",
+                        Body = "The app stopped before this run finished, so no unit is "
+                            + "running. Resume to continue from the next pending unit.",
+                    },
+                ],
+            };
+            runs.Save(paused);
+            recovered.Add(paused);
+        }
+
+        if (recovered.Count > 0) Notify();
+        return recovered;
+    }
+
     public async Task<CompanyRun> PlanAsync(
         CompanyStore store,
         string directive,

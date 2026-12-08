@@ -1516,6 +1516,28 @@ details.panel.settings-collapsible > summary.panel-head:hover {
     color: var(--accent);
 }
 
+.run-status .run-progress {
+    height: .5rem;
+    border-radius: 999px;
+    background: var(--overlay);
+    overflow: hidden;
+}
+
+.run-status .run-progress-bar {
+    height: 100%;
+    border-radius: 999px;
+    background: var(--accent);
+    transition: width .2s ease;
+}
+
+.run-status.is-complete .run-progress-bar {
+    background: var(--good);
+}
+
+.run-status.is-bad .run-progress-bar {
+    background: var(--bad);
+}
+
 .company-preview {
     width: min(1040px, 94vw);
     height: min(760px, 90vh);

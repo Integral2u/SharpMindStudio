@@ -481,6 +481,68 @@ public sealed class CompanyRunTests : IDisposable
             unit => Assert.False(string.IsNullOrWhiteSpace(unit.AcceptanceCriteria)));
     }
 
+    [Fact]
+    public void RecoverInterruptedRuns_PausesAnOrphanedExecutingRun()
+    {
+        CompanyStore store = CompanyWorkspaces.CreateFromTemplate(
+            CompanyTemplates.EntertainmentGame());
+        var service = NewService(new FakeInvoker());
+        CompanyRun run = new()
+        {
+            CompanyId = store.Load().Id,
+            Directive = "Design a tiny 2D game.",
+            Phase = CompanyPhase.Executing,
+            Tasks =
+            [
+                new CompanyTask
+                {
+                    Id = "task-unit-ideation",
+                    UnitId = "unit-ideation",
+                    Title = "Ideation",
+                    Status = CompanyTaskStatus.Running,
+                },
+                new CompanyTask
+                {
+                    Id = "task-unit-design",
+                    UnitId = "unit-design",
+                    Title = "Game Design",
+                    Status = CompanyTaskStatus.Pending,
+                },
+            ],
+        };
+        new CompanyRunStore(store.Root).Save(run);
+
+        IReadOnlyList<CompanyRun> recovered = service.RecoverInterruptedRuns(store);
+
+        CompanyRun paused = Assert.Single(recovered);
+        Assert.Equal(CompanyPhase.Paused, paused.Phase);
+        Assert.Contains("Resume", paused.Error, StringComparison.OrdinalIgnoreCase);
+        Assert.All(paused.Tasks, task =>
+            Assert.NotEqual(CompanyTaskStatus.Running, task.Status));
+        Assert.Equal(CompanyPhase.Paused,
+            new CompanyRunStore(store.Root).Load(run.Id)!.Phase);
+    }
+
+    [Fact]
+    public async Task RecoverInterruptedRuns_LeavesALiveRunAlone()
+    {
+        CompanyStore store = CompanyWorkspaces.CreateFromTemplate(
+            CompanyTemplates.EntertainmentGame());
+        var invoker = new FakeInvoker();
+        var service = NewService(invoker);
+        CompanyRun planned = await service.PlanAsync(store, "Design a tiny 2D game.");
+
+        invoker.InterruptAfterCall = async () =>
+        {
+            Assert.Empty(service.RecoverInterruptedRuns(store));
+            await service.PauseAsync(store, planned.Id, "Pause after this unit.");
+        };
+
+        CompanyRun paused = await service.ExecuteAsync(store, planned.Id);
+
+        Assert.Equal(CompanyPhase.Paused, paused.Phase);
+    }
+
     private static CompanyRunService NewService(ICompanyAgentInvoker invoker)
     {
         var services = new ServiceCollection();
