@@ -8,6 +8,7 @@
 @using SharpMind.Studio.Services.Company
 @inject CompanyRunService Runs
 @inject CompanyEntitlementService Entitlements
+@inject CompanyRepositoryService Repositories
 @inject StudioAgentService ProjectAgents
 @inject NavigationManager Nav
 @inject IJSRuntime JS
@@ -563,7 +564,15 @@ else
         </div>
         <div class="panel-body stack">
             <textarea class="input" rows="4" @bind="_directive" @bind:event="oninput"
-                      placeholder="Ideate and design a simple 2D game. No 3D. Include a tiny playable prototype."></textarea>
+                      placeholder="@DirectiveExample"></textarea>
+            <div class="spread" style="margin-top:-.4rem;">
+                <span class="small faint">
+                    Example: a retro 80s arcade game with a repository release.
+                </span>
+                <button type="button" class="link-button" @onclick="UseExampleDirective">
+                    Use example
+                </button>
+            </div>
             <div class="row" style="gap:.5rem; flex-wrap:wrap;">
                 <button type="button" class="button primary" @onclick="PlanAsync"
                         disabled="@(_busy || Runs.IsRunning(company.Id))">
@@ -796,6 +805,98 @@ else
         </div>
     </section>
 
+    <details class="panel settings-collapsible" style="margin-top:1rem;"
+             open="@(_draftCompany.Repository.Enabled && !_draftCompany.Repository.IsConfigured)">
+        <summary class="panel-head">
+            <div>
+                <div class="eyebrow">Repository</div>
+                <h3>Publish games and deliverables</h3>
+            </div>
+            <span class="small faint">
+                @(_draftCompany.Repository.IsConfigured
+                    ? (string.IsNullOrWhiteSpace(_draftCompany.Repository.LastStatus)
+                        ? _draftCompany.Repository.Url
+                        : _draftCompany.Repository.LastStatus)
+                    : "Not connected")
+            </span>
+        </summary>
+        <div class="panel-body stack">
+            <div class="small faint">
+                The working copy is the company's local <span class="mono">Repository</span>
+                folder. Agents can write into it with relative paths. Authentication uses
+                your machine's git credentials or SSH agent; no token is stored here.
+            </div>
+            <label class="tool-toggle small">
+                <input type="checkbox" checked="@_draftCompany.Repository.Enabled"
+                       @onchange="e => UpdateRepository(r => r with { Enabled = e.Value is true })" />
+                <span>Enable a repository for this company</span>
+            </label>
+            <div class="row" style="gap:.6rem; flex-wrap:wrap; align-items:flex-end;">
+                <div class="field grow" style="min-width:20rem;">
+                    <label class="field-label">Repository URL</label>
+                    <input class="input" value="@_draftCompany.Repository.Url"
+                           @onchange="e => UpdateRepository(r => r with { Url = Text(e).Trim() })"
+                           placeholder="https://github.com/your-org/sharpmind-games.git or git@github.com:..." />
+                </div>
+                <div class="field" style="width:10rem;">
+                    <label class="field-label">Branch</label>
+                    <input class="input" value="@_draftCompany.Repository.Branch"
+                           @onchange="e => UpdateRepository(r => r with { Branch = Text(e).Trim() })" />
+                </div>
+                <div class="field" style="width:10rem;">
+                    <label class="field-label">Deliverables folder</label>
+                    <input class="input" value="@_draftCompany.Repository.Folder"
+                           @onchange="e => UpdateRepository(r => r with { Folder = Text(e).Trim() })"
+                           placeholder="games" />
+                </div>
+            </div>
+            <label class="tool-toggle small">
+                <input type="checkbox" checked="@_draftCompany.Repository.AutoPublish"
+                       @onchange="e => UpdateRepository(r => r with { AutoPublish = e.Value is true })" />
+                <span>Commit and push automatically when a run completes</span>
+            </label>
+            <div class="row" style="gap:.5rem; flex-wrap:wrap;">
+                <button type="button" class="button" @onclick="ConnectRepositoryAsync"
+                        disabled="@_repositoryBusy">
+                    @(_draftCompany.Repository.LastConnectedUtc is null
+                        ? "Connect repository"
+                        : "Update repository")
+                </button>
+                @if (_run is { Phase: CompanyPhase.Completed })
+                {
+                    <button type="button" class="button primary" @onclick="PublishRepositoryAsync"
+                            disabled="@_repositoryBusy">
+                        Publish this run
+                    </button>
+                }
+                <button type="button" class="button" @onclick="SaveRepository"
+                        disabled="@_repositoryBusy">
+                    Save settings
+                </button>
+            </div>
+            @if (!string.IsNullOrWhiteSpace(_repositoryStatus))
+            {
+                <div class="company-message is-decision">
+                    <strong>Repository status</strong>
+                    <div class="company-message-body">@_repositoryStatus</div>
+                </div>
+            }
+            @if (!string.IsNullOrWhiteSpace(_draftCompany.Repository.Url))
+            {
+                <div class="small faint">
+                    Last connected:
+                    @(_draftCompany.Repository.LastConnectedUtc?.ToLocalTime().ToString("g") ?? "never")
+                    · Last published:
+                    @(_draftCompany.Repository.LastPublishedUtc?.ToLocalTime().ToString("g") ?? "never")
+                    @if (!string.IsNullOrWhiteSpace(_draftCompany.Repository.LastCommit))
+                    {
+                        <span>· Commit <span class="mono">@_draftCompany.Repository.LastCommit</span></span>
+                    }
+                </div>
+            }
+        </div>
+    </details>
+
     @if (_run is { Phase: CompanyPhase.AwaitingDecision, PendingDecision: { } decision })
     {
         <section class="panel" style="margin-top:1rem;">
@@ -929,6 +1030,15 @@ else
                     </span>
                 </div>
                 <div class="row" style="gap:.5rem; flex-wrap:wrap;">
+                    @if (_draftCompany.Repository.IsConfigured)
+                    {
+                        <button type="button" class="button primary" @onclick="PublishRepositoryAsync"
+                                disabled="@_repositoryBusy">
+                            @(string.IsNullOrWhiteSpace(_draftCompany.Repository.LastCommit)
+                                ? "Publish to repository"
+                                : "Publish again")
+                        </button>
+                    }
                     <button type="button" class="button" @onclick="ToggleEdit">
                         Edit mission and org chart
                     </button>
@@ -1094,6 +1204,12 @@ else
     private string _rejectFeedback = "";
     private string _decisionFeedback = "";
     private string _guidanceDraft = "";
+    private bool _repositoryBusy;
+    private string _repositoryStatus = "";
+    private const string DirectiveExample =
+        "Create a retro 1980s arcade game. One screen, one clear core loop. "
+        + "Include a playable single-file HTML build, update the repository README, "
+        + "and publish the game to the company repository.";
     private string _nextDirective =
         "Review the previous cycle and plan the next cycle toward the company mission.";
     private string? _previewPath;
@@ -1149,6 +1265,20 @@ else
 
     private void OnRunsChanged() => _ = InvokeAsync(async () =>
     {
+        if (_store is not null && _draftCompany is not null)
+        {
+            CompanyRepository saved = _store.Load().Repository;
+            _draftCompany = _draftCompany with
+            {
+                Repository = _draftCompany.Repository with
+                {
+                    LastConnectedUtc = saved.LastConnectedUtc,
+                    LastPublishedUtc = saved.LastPublishedUtc,
+                    LastStatus = saved.LastStatus,
+                    LastCommit = saved.LastCommit,
+                },
+            };
+        }
         await ReloadRunsAsync();
         StateHasChanged();
     });
@@ -1173,6 +1303,7 @@ else
 
         _draftAgents = _store.Agents.Load();
         _missionDraft = _draftCompany.Mission;
+        _repositoryStatus = _draftCompany.Repository.LastStatus;
         _showAllUnits.Clear();
         foreach (string unit in _draftCompany.ShowAllUnits) _showAllUnits.Add(unit);
         _newUnitParent = _draftCompany.Units.FirstOrDefault()?.Id ?? "";
@@ -1631,6 +1762,81 @@ else
         finally
         {
             _busy = false;
+        }
+    }
+
+    private void UseExampleDirective() => _directive = DirectiveExample;
+
+    private void UpdateRepository(Func<CompanyRepository, CompanyRepository> update)
+    {
+        if (_draftCompany is null) return;
+        _draftCompany = _draftCompany with
+        {
+            Repository = update(_draftCompany.Repository),
+        };
+    }
+
+    private void SaveRepository()
+    {
+        if (_store is null || _draftCompany is null) return;
+        CompanyDocument saved = _store.Load() with
+        {
+            Repository = _draftCompany.Repository,
+        };
+        _store.Save(saved);
+        _draftCompany = _draftCompany with { Repository = saved.Repository };
+        _repositoryStatus = "Repository settings saved.";
+    }
+
+    private async Task ConnectRepositoryAsync()
+    {
+        if (_store is null || _draftCompany is null) return;
+        _repositoryBusy = true;
+        _error = null;
+        try
+        {
+            SaveRepository();
+            CompanyDocument company = _store.Load();
+            CompanyRepositoryResult result = await Repositories.ConnectAsync(
+                _store, company.Repository);
+            company = company with { Repository = result.Repository };
+            _store.Save(company);
+            _draftCompany = _draftCompany with { Repository = result.Repository };
+            _repositoryStatus = result.Message;
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _repositoryBusy = false;
+        }
+    }
+
+    private async Task PublishRepositoryAsync()
+    {
+        if (_store is null || _draftCompany is null || _run is null) return;
+        _repositoryBusy = true;
+        _error = null;
+        try
+        {
+            SaveRepository();
+            CompanyDocument company = _store.Load();
+            CompanyRepositoryResult result = await Repositories.PublishAsync(
+                _store, company, _run);
+            company = company with { Repository = result.Repository };
+            _store.Save(company);
+            _draftCompany = _draftCompany with { Repository = result.Repository };
+            _repositoryStatus = result.Message;
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _repositoryBusy = false;
         }
     }
 

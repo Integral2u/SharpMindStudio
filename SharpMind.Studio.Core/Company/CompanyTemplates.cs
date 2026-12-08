@@ -105,87 +105,107 @@ public static class CompanyTemplates
         StudioAgentDefinition ideation = Agent(
             "Ideation Lead",
             "Ideation Manager",
-            "You lead concept generation. Produce three distinct, small 2D game concepts "
-            + "with a one-line hook, a core verb, a target session length and a risk. "
-            + "Score them for originality, feasibility and fun. Pick one recommendation.",
-            "A concept shortlist and a selected concept pitch.");
+            "You lead concept generation for a retro 1980s arcade company. Produce three "
+            + "distinct, small arcade concepts with a one-line hook, a core verb, a target "
+            + "session length, a 1980s cabinet feel and a risk. Score them for originality, "
+            + "feasibility and fun. Pick one recommendation.",
+            "A concept shortlist and a selected arcade concept pitch.");
 
         StudioAgentDefinition concept = Agent(
             "Concept Agent",
             "Concept Designer",
-            "You generate game concepts that can be built by a small team in a short "
-            + "prototype. Focus on one clear player fantasy and one core loop. Avoid 3D, "
-            + "online play and large content scope.",
-            "Three concept sketches with hooks and risks.");
+            "You generate 1980s-style arcade concepts that can be built by a small team in "
+            + "a short prototype. Focus on one clear player fantasy and one core loop. "
+            + "Think joystick, one screen, score attack, lives and a high-score table. "
+            + "Avoid 3D, online play and large content scope.",
+            "Three arcade concept sketches with hooks and risks.");
 
         StudioAgentDefinition world = Agent(
             "World Agent",
             "World and Theme Designer",
-            "You give the concepts a memorable theme, tone and visual identity. Keep the "
-            + "world small enough for a prototype. Suggest names, colours and a one-screen "
-            + "setting.",
-            "Theme, tone and naming notes for the concepts.");
+            "You give the concepts a memorable retro arcade theme: neon, CRT glow, chrome, "
+            + "space, dungeons or synth. Keep the world small enough for a one-screen "
+            + "prototype. Suggest names, colours and a cabinet marquee.",
+            "Theme, tone and naming notes for the arcade concepts.");
 
         StudioAgentDefinition design = Agent(
             "Design Lead",
             "Game Design Manager",
-            "You turn the selected concept into a compact game design document. Cover the "
-            + "core loop, controls, screens, progression, win and lose states, content "
-            + "scope and risks. Keep the prototype buildable in one file.",
-            "The game design document.");
+            "You turn the selected concept into a compact arcade design document. Cover the "
+            + "core loop, keyboard controls, screens, score, lives, difficulty curve, win and "
+            + "lose states, restart and one-screen content scope. Keep the prototype "
+            + "buildable in one HTML file.",
+            "The arcade game design document.");
 
         StudioAgentDefinition systems = Agent(
             "Systems Designer",
             "Systems Designer",
-            "You specify the rules, numbers, scoring, difficulty curve and feedback. "
-            + "Prefer a small number of readable systems over many shallow ones.",
+            "You specify the arcade rules, numbers, scoring, difficulty ramp, lives and "
+            + "feedback. Prefer a small number of readable systems over many shallow ones. "
+            + "Make the score chase work in a short session.",
             "The systems and scoring section of the design document.");
 
         StudioAgentDefinition ux = Agent(
             "UX Designer",
             "UX and Interface Designer",
-            "You specify the player flow, on-screen text, keyboard controls, restart path "
-            + "and first-run clarity. Keep the interface readable at a small window size.",
+            "You specify the player flow, on-screen text, keyboard controls, high-score "
+            + "entry, restart path and first-run clarity. Keep the interface readable at a "
+            + "small window size and in the arcade style.",
             "The UX and interface section of the design document.");
 
         StudioAgentDefinition art = Agent(
             "Art Lead",
             "Art Manager",
-            "You define a 2D art direction that can be produced with simple shapes, "
-            + "colours and particles. No external assets. Keep the palette and silhouettes "
-            + "clear and consistent.",
-            "The art direction and palette.");
+            "You define a pixel-friendly 1980s arcade art direction that can be produced "
+            + "with simple shapes, colours and particles. No external assets. Use neon and "
+            + "CRT accents, a clear silhouette for every entity and a consistent palette.",
+            "The arcade art direction and palette.");
 
         StudioAgentDefinition art2d = Agent(
             "2D Art Director",
             "2D Art Director",
-            "You turn the art direction into concrete canvas-drawable elements: background, "
-            + "player, hazards, pickups, particles and UI colours. Specify sizes and motion.",
-            "The drawable art specification.");
+            "You turn the art direction into concrete canvas-drawable elements: starfield, "
+            + "background, player, enemies, pickups, particles, score and UI colours. "
+            + "Specify sizes and motion in the 1980s arcade style.",
+            "The drawable arcade art specification.");
 
         StudioAgentDefinition engineering = Agent(
             "Prototype Lead",
             "Engineering Manager",
-            "You own the tiny playable prototype. Keep it to one HTML file with canvas 2D, "
-            + "no external assets and no network. Implement the core loop first, then polish. "
-            + "Make the code readable and the game restartable.",
-            "A playable prototype/index.html.");
+            "You own the tiny playable arcade prototype. Keep it to one HTML file with "
+            + "canvas 2D, no external assets and no network. Implement the core loop first, "
+            + "then score, lives and polish. When a company repository is connected, write "
+            + "the game into the repository games folder. Make the code readable and the "
+            + "game restartable.",
+            "A playable single-file arcade game.");
 
         StudioAgentDefinition gameplay = Agent(
             "Gameplay Prototyper",
             "Gameplay Programmer",
-            "You implement the prototype. Use one canvas, keyboard input, a fixed update "
-            + "loop, simple collision and a clear win/lose state. No libraries and no external "
-            + "assets. Keep the file self-contained.",
-            "The playable prototype file.");
+            "You implement the arcade prototype. Use one canvas, keyboard input, a fixed "
+            + "update loop, simple collision, score, lives and a clear win/lose state. "
+            + "No libraries and no external assets. Keep the file self-contained and write "
+            + "the build into the repository games folder when one is connected.",
+            "The playable arcade game file.");
 
         StudioAgentDefinition qa = Agent(
             "Playtest Lead",
             "QA and Playtest Manager",
-            "You review the prototype without assuming you can see it. Check that it loads, "
-            + "the controls are documented, the loop is winnable and restartable, and the "
-            + "design matches the build. Produce a short playtest script for the CEO.",
+            "You review the arcade build without assuming you can see it. Check that it "
+            + "loads, the controls are documented, the loop is winnable and restartable, the "
+            + "score works, and the design matches the build. If a repository is connected, "
+            + "check the build in the games folder. Produce a short playtest script for the CEO.",
             "The playtest plan and review notes.");
+
+        StudioAgentDefinition release = Agent(
+            "Release Manager",
+            "Release Manager",
+            "You prepare the repository release. Verify the game file is in the games "
+            + "folder, update the repository README with the game name, one-line hook, "
+            + "controls, how to play and the high-score idea, and add a short release note. "
+            + "Do not change the game code. If no repository is connected, write the release "
+            + "notes as an artifact instead.",
+            "Repository README and release notes.");
 
         CompanyRole eaRole = Role(ea, "role-ea", "unit-executive", null,
             "Company plan, executive report and CEO escalations",
@@ -212,19 +232,23 @@ public static class CompanyTemplates
             "Prototype implementation");
         Role(qa, "role-playtest", "unit-qa", eaRole.Id,
             "Playtest plan and review");
+        Role(release, "role-release", "unit-release", eaRole.Id,
+            "Repository README and release notes");
 
         Unit("unit-executive", "Executive", "Mission, decisions and escalation.", null,
             eaRole.Id);
-        Unit("unit-ideation", "Ideation", "Find a small, original game concept.",
+        Unit("unit-ideation", "Ideation", "Find a small, original 1980s arcade concept.",
             "unit-executive", "role-ideation-lead", "role-concept", "role-world");
-        Unit("unit-design", "Game Design", "Turn the concept into a buildable design.",
+        Unit("unit-design", "Game Design", "Turn the concept into a buildable arcade design.",
             "unit-executive", "role-design-lead", "role-systems", "role-ux");
-        Unit("unit-art", "Art", "Give the game a clear 2D identity.",
+        Unit("unit-art", "Art", "Give the game a clear retro arcade identity.",
             "unit-executive", "role-art-lead", "role-art-2d");
-        Unit("unit-engineering", "Engineering", "Build the tiny playable prototype.",
+        Unit("unit-engineering", "Engineering", "Build the tiny playable arcade game.",
             "unit-executive", "role-prototype-lead", "role-gameplay");
         Unit("unit-qa", "QA", "Review the build and prepare the CEO playtest.",
             "unit-executive", "role-playtest");
+        Unit("unit-release", "Release", "Publish the game and update the repository README.",
+            "unit-executive", "role-release");
 
         units = [.. units.Select(unit => unit.Id switch
         {
@@ -232,52 +256,70 @@ public static class CompanyTemplates
             {
                 RequiresCeoApproval = true,
                 AcceptanceCriteria =
-                    "One concept is selected with a name, core loop, hook and risks.",
+                    "One 1980s-style arcade concept is selected with a name, hook, core loop, "
+                    + "controls and risks.",
                 AcceptanceChecklist =
                 [
                     "The concept has a name and one-sentence hook.",
-                    "The core loop and win/lose state are clear.",
-                    "The scope fits a tiny single-file prototype.",
+                    "The core loop, score and win/lose state are clear.",
+                    "The scope fits a single-file arcade game.",
+                    "The concept feels like a 1980s arcade cabinet.",
                 ],
             },
             "unit-design" => unit with
             {
                 AcceptanceCriteria =
-                    "The GDD names the locked concept and matches its core loop.",
+                    "The GDD names the locked arcade concept and matches its core loop.",
                 AcceptanceChecklist =
                 [
-                    "Controls, screens and restart are specified.",
+                    "Keyboard controls, score, lives, screens and restart are specified.",
                     "The prototype scope matches the locked concept.",
                 ],
             },
             "unit-art" => unit with
             {
                 AcceptanceCriteria =
-                    "The palette and shapes are bound to the locked concept.",
+                    "The palette and shapes are bound to the locked arcade concept and "
+                    + "evoke a 1980s cabinet.",
                 AcceptanceChecklist =
                 [
                     "Every visual element is drawable with canvas primitives.",
                     "No external assets are required.",
+                    "Neon, CRT or pixel styling is used consistently.",
                 ],
             },
             "unit-engineering" => unit with
             {
                 AcceptanceCriteria =
-                    "The prototype implements the GDD core loop, controls, win/lose and restart.",
+                    "The game implements the GDD core loop, controls, score, lives, win/lose "
+                    + "and restart, and is written into the repository games folder.",
                 AcceptanceChecklist =
                 [
                     "One self-contained HTML file.",
-                    "Keyboard controls, score and restart work.",
+                    "Keyboard controls, score, lives and restart work.",
+                    "The build is at games/<slug>/index.html when a repository is connected.",
                 ],
             },
             "unit-qa" => unit with
             {
                 AcceptanceCriteria =
-                    "The playtest checks the prototype against the GDD and checklist.",
+                    "The playtest checks the build against the GDD and the repository file.",
                 AcceptanceChecklist =
                 [
                     "The build loads and is playable.",
                     "The review names what is missing or unverified.",
+                ],
+            },
+            "unit-release" => unit with
+            {
+                AcceptanceCriteria =
+                    "The repository README names the game, hook and controls, and the game "
+                    + "is in the games folder.",
+                AcceptanceChecklist =
+                [
+                    "The game file is present in the games folder.",
+                    "The README lists the game, hook, controls and how to play.",
+                    "The release note is short and accurate.",
                 ],
             },
             _ => unit,
@@ -287,10 +329,14 @@ public static class CompanyTemplates
         {
             Id = "",
             Name = companyName,
-            Mission = "Ideate, design and prototype small original 2D games.",
+            Mission =
+                "Create small, original retro 1980s-style arcade games and publish them "
+                + "to the company repository.",
             Principles =
-                "Keep scope small. One clear core loop beats many shallow systems. "
-                + "Every task produces an artifact. External spend is always the CEO's call.",
+                "Keep scope small. One clear arcade loop beats many shallow systems. "
+                + "Every game is a single self-contained HTML file. Write the game and a "
+                + "clear README into the repository, and nothing else. Every task produces "
+                + "an artifact. External spend is always the CEO's call.",
             ExecutiveRoleId = eaRole.Id,
             External = new CompanyExternalPolicy(),
             Budget = new CompanyBudget
@@ -302,6 +348,13 @@ public static class CompanyTemplates
                 MaxRevisions = 2,
                 MaxRunMinutes = 60,
             },
+            Repository = new CompanyRepository
+            {
+                Enabled = true,
+                Branch = "main",
+                Folder = "games",
+                AutoPublish = false,
+            },
             ShowAllActivity = false,
             RequireCeoPlanApproval = true,
             Units = units,
@@ -310,8 +363,9 @@ public static class CompanyTemplates
 
         return new Template(
             "entertainment-game",
-            "Entertainment — Simple Game",
-            "An ideation, design, art, prototype and playtest company for a tiny 2D game.",
+            "Entertainment — Retro Arcade",
+            "A retro 1980s arcade company: ideation, design, art, prototype, playtest and "
+            + "a repository release. Connect a git repository to publish free games.",
             document,
             agents);
     }

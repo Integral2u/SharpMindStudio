@@ -32,7 +32,7 @@ public sealed class CompanyRunTests : IDisposable
 
         CompanyRun planned = await service.PlanAsync(store, "Design a tiny 2D game.");
         Assert.Equal(CompanyPhase.AwaitingApproval, planned.Phase);
-        Assert.Equal(5, planned.Tasks.Count);
+        Assert.Equal(6, planned.Tasks.Count);
         Assert.Contains(planned.Messages, message => message.Subject.Contains("Plan ready"));
 
         CompanyRun completed = await RunToCompletionAsync(service, store, planned);
@@ -403,7 +403,20 @@ public sealed class CompanyRunTests : IDisposable
             CompanyStartApproval.EaDecides,
             CompanyFailureHandling.EaDecides,
             CompanyAuthority.Decide,
-            requiresCeoApproval: true));
+            requiresCeoApproval: true) with
+        {
+            Repository = new CompanyRepository
+            {
+                Enabled = true,
+                Url = "https://example.com/games.git",
+                Branch = "main",
+                Folder = "games",
+                AutoPublish = true,
+                LastPublishedUtc = DateTimeOffset.UtcNow,
+                LastStatus = "Published.",
+                LastCommit = "abc123",
+            },
+        });
 
         var templateStore = new CompanyTemplateStore();
         CompanyDocument company = store.Load();
@@ -424,6 +437,29 @@ public sealed class CompanyRunTests : IDisposable
         Assert.True(ideation.RequiresCeoApproval);
         Assert.False(string.IsNullOrWhiteSpace(ideation.AcceptanceCriteria));
         Assert.NotEmpty(ideation.AcceptanceChecklist);
+        Assert.Equal("https://example.com/games.git", copy.Repository.Url);
+        Assert.True(copy.Repository.AutoPublish);
+        Assert.Equal("games", copy.Repository.FolderOrDefault);
+        Assert.Equal("", copy.Repository.LastStatus);
+        Assert.Equal("", copy.Repository.LastCommit);
+        Assert.Null(copy.Repository.LastPublishedUtc);
+    }
+
+    [Fact]
+    public void EntertainmentSample_IsARetroArcadeCompanyWithAReleaseUnitAndRepository()
+    {
+        CompanyStore store = CompanyWorkspaces.CreateFromTemplate(
+            CompanyTemplates.EntertainmentGame());
+        CompanyDocument document = store.Load();
+
+        Assert.Contains("retro", document.Mission, StringComparison.OrdinalIgnoreCase);
+        Assert.True(document.Repository.Enabled);
+        Assert.Equal("games", document.Repository.FolderOrDefault);
+        Assert.Contains(document.Units, unit => unit.Id == "unit-release");
+        Assert.Contains(document.Roles, role => role.Id == "role-release");
+        Assert.All(
+            document.Units.Where(unit => unit.Id != "unit-executive"),
+            unit => Assert.False(string.IsNullOrWhiteSpace(unit.AcceptanceCriteria)));
     }
 
     private static CompanyRunService NewService(ICompanyAgentInvoker invoker)

@@ -42,14 +42,14 @@ public sealed class CompanyTests : IDisposable
         CompanyDocument loaded = store.Load();
         Assert.Empty(CompanyGraph.Validate(loaded));
         Assert.Equal("role-ea", loaded.ExecutiveRoleId);
-        Assert.Equal(6, loaded.Units.Count);
-        Assert.Equal(12, loaded.Roles.Count);
+        Assert.Equal(7, loaded.Units.Count);
+        Assert.Equal(13, loaded.Roles.Count);
         Assert.Equal(0m, loaded.Budget.SpendLimit);
         Assert.True(loaded.RequireCeoPlanApproval);
         Assert.False(loaded.External.AnyAllowed);
 
         StudioAgentsDocument agents = store.Agents.Load();
-        Assert.Equal(12, agents.Agents.Count);
+        Assert.Equal(13, agents.Agents.Count);
         Assert.All(agents.Agents, agent =>
             Assert.Contains(agent.ModelChain, choice =>
                 choice.Kind == AgentModelKind.Inherit));

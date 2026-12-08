@@ -73,6 +73,7 @@
             <a href="#plans">Plans and limits</a>
             <a href="#create">Create a company</a>
             <a href="#samples">Samples and templates</a>
+            <a href="#repository">Git repository</a>
             <a href="#org">Org chart and authority</a>
             <a href="#run">Run a directive</a>
             <a href="#approve">Approve or reject</a>
@@ -135,7 +136,7 @@
                 <li>Open <strong>Company</strong> from the sidebar or Home.</li>
                 <li>Name a new company, or choose a sample.</li>
                 <li>Open <strong>Edit</strong> to change the mission, units, roles, authority and agents.</li>
-                <li>Write a directive and press <strong>Plan</strong>.</li>
+                <li>Write a directive and press <strong>Plan</strong>. The <strong>Use example</strong> link under the box drops in the retro arcade directive.</li>
             </ol>
             <p>
                 Offline allows one company and no template gallery. Sign in for three
@@ -149,7 +150,7 @@
                 Two ship today:
             </p>
             <ul>
-                <li><strong>Entertainment — Simple Game</strong>: ideation, design, art, prototype and playtest.</li>
+                <li><strong>Entertainment — Retro Arcade</strong>: ideation, design, art, prototype, playtest and a repository release for a 1980s-style arcade game.</li>
                 <li><strong>Software team</strong>: product, design, engineering and QA.</li>
             </ul>
             <p>
@@ -163,6 +164,34 @@
                 To save one, open a company and press <strong>Save as template</strong>.
                 The template appears under <strong>My templates</strong> and can be used
                 or deleted there.
+            </p>
+
+            <h2 id="repository">Git repository</h2>
+            <p>
+                A company can publish its deliverables to a git repository. The working
+                copy lives inside the company workspace at
+                <span class="mono">Repository</span>, so agents can write into it with
+                relative paths. The Entertainment sample uses it for free retro arcade
+                games: the game goes in <span class="mono">games/&lt;slug&gt;/index.html</span>
+                and the release unit updates the root <span class="mono">README.md</span>.
+            </p>
+            <ol>
+                <li>Open the <strong>Repository</strong> panel and enable it.</li>
+                <li>Paste an HTTPS, SSH or local URL, a branch and a games folder.</li>
+                <li>Press <strong>Connect repository</strong>. The first connect clones; later connects pull.</li>
+                <li>Run a directive. The engineering and release units can write the game and README.</li>
+                <li>Press <strong>Publish this run</strong>, or enable <strong>auto-publish</strong>.</li>
+            </ol>
+            <p>
+                After a run, the app also copies the playable prototype and the executive
+                report into the repository if the units did not, and adds a line to the
+                README. Existing games are not deleted. Authentication uses the machine's
+                git credentials or SSH agent; no token is stored in the company document.
+            </p>
+            <p class="small faint">
+                A company created before this feature does not change automatically.
+                Create a new company from the updated Retro Arcade sample to get the
+                release unit and repository settings.
             </p>
 
             <h2 id="org">Org chart and authority</h2>

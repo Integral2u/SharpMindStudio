@@ -29,6 +29,18 @@ _Planned for 1.1.4._
   binaries are stored in a template. The wiki has a new Company guide and a
   playable game example from the first Entertainment run.
 
+- **Company git repositories.** A company can be connected to a git repository
+  and publish its deliverables. The working copy lives in the company workspace
+  at `Repository`, so agents can write into it with relative paths. Connect
+  clones or pulls; **Publish this run** commits and pushes, and auto-publish can
+  do it at the end of a run. After a run the app also stages the playable
+  prototype and executive report into the games folder and adds a README entry
+  if the units did not. Authentication uses the machine's git credentials or SSH
+  agent; no token is stored. The Entertainment sample is now
+  **Entertainment — Retro Arcade**: a 1980s arcade company with a Release unit
+  that publishes free games, plus a **Use example** shortcut beside the directive
+  box.
+
 - **Company autonomy and alignment.** Every run now starts at a CEO gate by
   default, and a company can opt into Executive Assistant autonomy for run starts
   and failed units. Autonomy only applies when the Executive Assistant's authority

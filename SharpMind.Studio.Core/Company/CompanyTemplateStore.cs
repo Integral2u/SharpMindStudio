@@ -25,6 +25,7 @@ public sealed record CompanyTemplateDocument
     public CompanyExternalPolicy External { get; init; } = new();
     public CompanyBudget Budget { get; init; } = new();
     public CompanyAutonomy Autonomy { get; init; } = new();
+    public CompanyRepository Repository { get; init; } = new();
     public List<CompanyUnit> Units { get; init; } = [];
     public List<CompanyRole> Roles { get; init; } = [];
     public List<StudioAgentDefinition> Agents { get; init; } = [];
@@ -129,6 +130,7 @@ public sealed class CompanyTemplateStore
             External = document.External ?? new CompanyExternalPolicy(),
             Budget = document.Budget ?? new CompanyBudget(),
             Autonomy = document.Autonomy ?? new CompanyAutonomy(),
+            Repository = document.Repository ?? new CompanyRepository(),
         };
 
     public static CompanyTemplateDocument FromCompany(
@@ -151,6 +153,13 @@ public sealed class CompanyTemplateStore
             External = company.External,
             Budget = company.Budget,
             Autonomy = company.Autonomy,
+            Repository = company.Repository with
+            {
+                LastConnectedUtc = null,
+                LastPublishedUtc = null,
+                LastStatus = "",
+                LastCommit = "",
+            },
             Units = [.. company.Units],
             Roles = [.. company.Roles],
             Agents = [.. agents.Agents],
@@ -230,6 +239,7 @@ public static class CompanyTemplateImporter
             External = template.External,
             Budget = template.Budget,
             Autonomy = template.Autonomy,
+            Repository = template.Repository,
             Units = units,
             Roles = roles,
             RequireCeoPlanApproval = true,

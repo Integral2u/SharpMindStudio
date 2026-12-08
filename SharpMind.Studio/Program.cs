@@ -111,6 +111,7 @@ builder.Services.AddScoped<SharpMind.Studio.Services.Company.ICompanyAgentInvoke
     services.GetRequiredService<SharpMind.Studio.Services.Company.CompanyAgentInvoker>());
 builder.Services.AddSingleton<SharpMind.Studio.Services.Company.CompanyRunService>();
 builder.Services.AddSingleton<SharpMind.Studio.Services.Company.CompanyEntitlementService>();
+builder.Services.AddSingleton<SharpMind.Studio.Services.Company.CompanyRepositoryService>();
 builder.Services.AddSingleton<GatewayService>();
 builder.Services.AddSingleton<GatewayRateLimiter>();
 builder.Services.AddHttpForwarder();

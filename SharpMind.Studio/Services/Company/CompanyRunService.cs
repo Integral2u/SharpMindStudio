@@ -511,11 +511,27 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
 
             // The first run is the one that needs a CEO plan approval. Later
             // directives can use the established plan shape.
+            bool companyChanged = false;
             if (company.RequireCeoPlanApproval)
             {
-                store.Save(company with { RequireCeoPlanApproval = false });
+                company = company with { RequireCeoPlanApproval = false };
+                companyChanged = true;
             }
 
+            if (company.Repository.IsConfigured && company.Repository.AutoPublish)
+            {
+                CompanyRepositoryService? repositories = scope.ServiceProvider
+                    .GetService<CompanyRepositoryService>();
+                if (repositories is not null)
+                {
+                    CompanyRepositoryResult published = await repositories.PublishAsync(
+                        store, company, run, cts.Token).ConfigureAwait(false);
+                    company = company with { Repository = published.Repository };
+                    companyChanged = true;
+                }
+            }
+
+            if (companyChanged) store.Save(company);
             Notify();
             return run;
         }
@@ -576,6 +592,7 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
         string runRoot = $"Artifacts/{run.Id}";
         string priorWork = PriorWorkContext(store, run, unit.Id);
         string acceptance = AcceptanceText(task);
+        string repository = RepositoryPrompt(company, run);
 
         foreach (CompanyRole role in members)
         {
@@ -607,6 +624,7 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
                 + (priorWork.Length > 0 ? $"Prior work:\n{priorWork}\n\n" : "")
                 + $"Unit task: {task.Title} — {task.Description}\n\n"
                 + (acceptance.Length > 0 ? $"Acceptance criteria:\n{acceptance}\n\n" : "")
+                + (repository.Length > 0 ? repository : "")
                 + $"Your role: {role.Title}. {role.DeliverableScope}\n\n"
                 + "Build on the prior work and the locked concept. Do not invent a "
                 + "different concept; if the prior work conflicts, say so instead of "
@@ -650,9 +668,28 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
             }
 
             bool looksHtml = LooksLikeHtml(result);
-            // A unit that writes HTML is the prototype, whichever role it is.
+            bool wrotePrototype = false;
+            if (prototype && !looksHtml)
+            {
+                // The model may have written the game with the file tool and
+                // returned prose. Keep the real HTML file and store the summary
+                // separately instead of overwriting the build with text.
+                string existing = CompanyArtifacts.Resolve(
+                    store, $"{runRoot}/prototype/index.html");
+                if (File.Exists(existing) && new FileInfo(existing).Length > 0)
+                {
+                    string existingText = await File.ReadAllTextAsync(existing, cancellationToken)
+                        .ConfigureAwait(false);
+                    wrotePrototype = LooksLikeHtml(existingText);
+                }
+
+                if (!wrotePrototype)
+                    artifactPath = $"{runRoot}/{unit.Id}/{role.Id}.md";
+            }
             if (looksHtml) artifactPath = $"{runRoot}/prototype/index.html";
-            CompanyArtifacts.Ensure(store, artifactPath, result);
+
+            if (!wrotePrototype)
+                CompanyArtifacts.Ensure(store, artifactPath, result);
             artifacts.Add(artifactPath);
             summaries.Add($"{role.Title}: {result}");
             messages.Add(new CompanyMessage
@@ -676,6 +713,7 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
                 + (priorWork.Length > 0 ? $"Prior work:\n{priorWork}\n\n" : "")
                 + $"Your unit task: {task.Title} — {task.Description}\n\n"
                 + (acceptance.Length > 0 ? $"Acceptance criteria:\n{acceptance}\n\n" : "")
+                + (repository.Length > 0 ? repository : "")
                 + $"Your team reported:\n{string.Join("\n\n", summaries)}\n\n"
                 + (failures.Count > 0
                     ? $"These parts failed and must be called out:\n"
@@ -1394,6 +1432,23 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
             text.AppendLine("- " + item.Trim());
         }
         return text.ToString().Trim();
+    }
+
+    private static string RepositoryPrompt(CompanyDocument company, CompanyRun run)
+    {
+        if (!company.Repository.IsConfigured) return "";
+        string folder = company.Repository.FolderOrDefault;
+        string slug = CompanyRepositoryService.Slug(run);
+        return "Company git repository: the working copy is the local folder "
+            + $"'Repository' inside the company workspace, on branch "
+            + $"{company.Repository.Branch}. If your deliverable is the game or the "
+            + "release, write the playable build to "
+            + $"`Repository/{folder}/{slug}/index.html` and update "
+            + "`Repository/README.md` with the game name, one-line hook and controls. "
+            + "A short report can go at "
+            + $"`Repository/{folder}/{slug}/REPORT.md`. Use relative paths and do "
+            + "not touch files outside the repository README and its "
+            + $"{folder} folder.\n\n";
     }
 
     private static string PriorWorkContext(

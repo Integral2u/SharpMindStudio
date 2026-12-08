@@ -53,6 +53,38 @@ public sealed record CompanyAutonomy
     public int MaxRetries { get; init; } = 1;
 }
 
+/// <summary>
+/// A git repository the company publishes deliverables into. The working copy
+/// lives inside the company workspace at <c>Repository</c>; agents write there
+/// with the normal company file tools. Credentials are the machine's git
+/// credentials, never stored in the company document.
+/// </summary>
+public sealed record CompanyRepository
+{
+    public bool Enabled { get; init; }
+
+    /// <summary>HTTPS, SSH or local path. Empty means the repository is not configured yet.</summary>
+    public string Url { get; init; } = "";
+
+    public string Branch { get; init; } = "main";
+
+    /// <summary>Folder inside the repository that holds one subfolder per game or deliverable.</summary>
+    public string Folder { get; init; } = "games";
+
+    /// <summary>Commit and push automatically after a completed run.</summary>
+    public bool AutoPublish { get; init; }
+
+    public DateTimeOffset? LastConnectedUtc { get; init; }
+    public DateTimeOffset? LastPublishedUtc { get; init; }
+    public string LastStatus { get; init; } = "";
+    public string LastCommit { get; init; } = "";
+
+    public bool IsConfigured => Enabled && !string.IsNullOrWhiteSpace(Url);
+
+    public string FolderOrDefault =>
+        string.IsNullOrWhiteSpace(Folder) ? "games" : Folder.Trim().Trim('/');
+}
+
 /// <summary>What a company may touch outside its own workspace.</summary>
 public sealed record CompanyExternalPolicy
 {
@@ -136,6 +168,7 @@ public sealed record CompanyDocument
     public CompanyExternalPolicy External { get; init; } = new();
     public CompanyBudget Budget { get; init; } = new();
     public CompanyAutonomy Autonomy { get; init; } = new();
+    public CompanyRepository Repository { get; init; } = new();
 
     /// <summary>Default false: the console shows reports, escalations, decisions and approvals.</summary>
     public bool ShowAllActivity { get; init; }
@@ -208,6 +241,7 @@ public sealed class CompanyStore
     public string Runs { get; }
     public string HandbookPath => System.IO.Path.Combine(Root, HandbookFile);
     public string DecisionsPath => System.IO.Path.Combine(Root, DecisionsFile);
+    public string RepositoryPath => System.IO.Path.Combine(Root, "Repository");
     public StudioAgentStore Agents => _agents;
 
     public static CompanyStore ForId(string id)
@@ -233,6 +267,7 @@ public sealed class CompanyStore
                 External = document.External ?? new CompanyExternalPolicy(),
                 Budget = document.Budget ?? new CompanyBudget(),
                 Autonomy = document.Autonomy ?? new CompanyAutonomy(),
+                Repository = document.Repository ?? new CompanyRepository(),
                 ShowAllUnits = [.. (document.ShowAllUnits ?? [])],
             };
         }
@@ -256,6 +291,7 @@ public sealed class CompanyStore
             Units = NormalizeUnits(document.Units),
             Roles = [.. (document.Roles ?? [])],
             Autonomy = document.Autonomy ?? new CompanyAutonomy(),
+            Repository = document.Repository ?? new CompanyRepository(),
             ShowAllUnits = [.. (document.ShowAllUnits ?? [])],
             UpdatedUtc = DateTimeOffset.UtcNow,
         });
