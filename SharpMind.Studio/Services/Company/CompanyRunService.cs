@@ -683,7 +683,7 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
         var summaries = new List<string>();
         var failures = new List<string>();
         string runRoot = $"Artifacts/{run.Id}";
-        string priorWork = PriorWorkContext(store, run, unit.Id);
+        string priorWork = PriorWorkContext(run, unit.Id);
         string acceptance = AcceptanceText(task);
         string repository = RepositoryPrompt(company);
 
@@ -717,25 +717,28 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
                 + (priorWork.Length > 0 ? $"Prior work:\n{priorWork}\n\n" : "")
                 + $"Unit task: {task.Title} — {task.Description}\n\n"
                 + (acceptance.Length > 0 ? $"Acceptance criteria:\n{acceptance}\n\n" : "")
-                + (repository.Length > 0 ? repository : "")
+                + (prototype || repository.Length == 0 ? "" : repository)
                 + $"Your role: {role.Title}. {role.DeliverableScope}\n\n"
                 + "Build on the prior work and the locked concept. Do not invent a "
                 + "different concept; if the prior work conflicts, say so instead of "
                 + "silently diverging.\n\n"
                 + (prototype
-                    ? "Produce a tiny playable prototype as one self-contained HTML file "
-                      + "using canvas 2D. No external assets, no libraries, no network. "
-                      + "Use keyboard controls, a score, a win/lose state and restart. "
-                      + $"Write it with the WriteFile tool to {runRoot}/prototype/index.html. "
-                    : $"Write your deliverable with the WriteFile tool to {artifactPath}. ")
-                + "Keep it focused and short. Return a 3-5 line summary of what you produced.";
+                    ? "Return one complete, self-contained playable HTML file in your "
+                      + "answer, starting with <!doctype html>. Use canvas 2D, no external "
+                      + "assets, no libraries and no network. Include keyboard controls, a "
+                      + "score, a win/lose state and restart. Do not use tools; the "
+                      + "orchestrator will save the file and the publish step will put it "
+                      + "in the company repository."
+                    : $"Write your deliverable with the WriteFile tool to {artifactPath}. "
+                      + "Keep it focused and short. Return a 3-5 line summary of what you produced.");
 
             string result;
             try
             {
                 result = await invoker.RunAsync(
                     new CompanyAgentRequest(
-                        company, store, role, unit, agent, run.Directive, prompt),
+                        company, store, role, unit, agent, run.Directive, prompt,
+                        AllowTools: !prototype),
                     cancellationToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
@@ -781,6 +784,26 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
                     TaskId = task.Id,
                 });
                 continue;
+            }
+
+            if (prototype)
+            {
+                result = NormalizeHtml(result);
+                if (!LooksLikeHtml(result))
+                {
+                    string missing = $"{role.Title} did not return a complete HTML file.";
+                    failures.Add(missing);
+                    messages.Add(new CompanyMessage
+                    {
+                        FromRoleId = role.Id,
+                        ToRoleId = manager?.Id ?? company.ExecutiveRoleId,
+                        Kind = CompanyMessageKind.Note,
+                        Subject = $"{role.Title} — no HTML build",
+                        Body = missing,
+                        TaskId = task.Id,
+                    });
+                    continue;
+                }
             }
 
             bool looksHtml = LooksLikeHtml(result);
@@ -1641,7 +1664,6 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
     }
 
     private static string PriorWorkContext(
-        CompanyStore store,
         CompanyRun run,
         string unitId)
     {
@@ -1684,46 +1706,15 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
             if (!string.IsNullOrWhiteSpace(task.Result))
             {
                 text.AppendLine("  Summary: "
-                    + Truncate(task.Result, 1200).Replace("\n", "\n  "));
+                    + Truncate(task.Result, 1600).Replace("\n", "\n  "));
             }
             if (task.ArtifactPaths.Count > 0)
             {
                 text.AppendLine("  Artifacts: " + string.Join(", ", task.ArtifactPaths));
-                foreach (string path in task.ArtifactPaths
-                    .Where(IsTextArtifact)
-                    .Take(3))
-                {
-                    string? excerpt = ReadArtifactExcerpt(store, path);
-                    if (excerpt is not null)
-                        text.AppendLine($"  Excerpt ({path}): {excerpt}");
-                }
             }
         }
 
         return text.ToString().Trim();
-    }
-
-    private static bool IsTextArtifact(string path)
-    {
-        string extension = Path.GetExtension(path).ToLowerInvariant();
-        return extension is ".md" or ".txt" or ".json" or ".csv";
-    }
-
-    private static string? ReadArtifactExcerpt(CompanyStore store, string path)
-    {
-        try
-        {
-            string full = CompanyArtifacts.Resolve(store, path);
-            if (!File.Exists(full)) return null;
-            string text = File.ReadAllText(full);
-            return string.IsNullOrWhiteSpace(text)
-                ? null
-                : Truncate(text, 1500).Replace("\n", "\n    ");
-        }
-        catch
-        {
-            return null;
-        }
     }
 
     private static string ExtractConcept(string result) =>
@@ -1808,6 +1799,18 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
         text.Contains("<html", StringComparison.OrdinalIgnoreCase)
         || text.Contains("<!doctype html", StringComparison.OrdinalIgnoreCase)
         || text.Contains("<canvas", StringComparison.OrdinalIgnoreCase);
+
+    private static string NormalizeHtml(string text)
+    {
+        string trimmed = (text ?? "").Trim();
+        if (!trimmed.StartsWith("```", StringComparison.Ordinal)) return trimmed;
+
+        int firstLine = trimmed.IndexOf('\n');
+        if (firstLine < 0) return trimmed;
+        string body = trimmed[(firstLine + 1)..];
+        int lastFence = body.LastIndexOf("```", StringComparison.Ordinal);
+        return lastFence >= 0 ? body[..lastFence].Trim() : body.Trim();
+    }
 
     private static CompanyRun ReplaceTask(
         CompanyRun run,

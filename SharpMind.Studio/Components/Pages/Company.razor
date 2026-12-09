@@ -663,13 +663,6 @@ else
                         </button>
                     }
                 </div>
-                @if (!string.IsNullOrWhiteSpace(_run.LockedConcept))
-                {
-                    <div class="company-message is-decision">
-                        <strong>Locked concept</strong>
-                        <div class="company-message-body markdown">@MarkdownBody(_run.LockedConcept)</div>
-                    </div>
-                }
                 @if (!string.IsNullOrWhiteSpace(_run.Guidance))
                 {
                     <div class="company-message is-decision">
@@ -934,6 +927,27 @@ else
                             </div>
                             <span class="status @TaskClass(task.Status)">@TaskQuality(task)</span>
                         </div>
+                        <div class="field">
+                            <label class="field-label">Guidance for @UnitName(task.UnitId)</label>
+                            <textarea class="input" rows="2" value="@UnitGuidanceDraft(task.UnitId)"
+                                      @onchange="e => SetUnitGuidanceDraft(task.UnitId, e)"
+                                      placeholder="Specific direction for this team. It is added to their next prompt."></textarea>
+                            <div class="row" style="margin-top:.4rem;">
+                                <button type="button" class="button"
+                                        @onclick="() => SendUnitGuidanceAsync(task.UnitId)"
+                                        disabled="@(_busy || string.IsNullOrWhiteSpace(UnitGuidanceDraft(task.UnitId)))">
+                                    Send to this team
+                                </button>
+                            </div>
+                        </div>
+                        @if (_run.UnitGuidance.TryGetValue(task.UnitId, out string? unitNote)
+                            && !string.IsNullOrWhiteSpace(unitNote))
+                        {
+                            <div class="company-message">
+                                <strong>Guidance for this team</strong>
+                                <div class="company-message-body markdown">@MarkdownBody(unitNote)</div>
+                            </div>
+                        }
                         <div class="small faint">Owner: @RoleTitle(task.OwnerRoleId)</div>
                         <div>@task.Deliverable</div>
                         @if (!string.IsNullOrWhiteSpace(task.AcceptanceCriteria))
@@ -977,33 +991,25 @@ else
                                 <div class="company-message-body markdown">@MarkdownBody(unitFeedback)</div>
                             </div>
                         }
-                        <div class="field">
-                            <label class="field-label">Guidance for @UnitName(task.UnitId)</label>
-                            <textarea class="input" rows="2" value="@UnitGuidanceDraft(task.UnitId)"
-                                      @onchange="e => SetUnitGuidanceDraft(task.UnitId, e)"
-                                      placeholder="Specific direction for this team. It is added to their next prompt."></textarea>
-                            <div class="row" style="margin-top:.4rem;">
-                                <button type="button" class="button"
-                                        @onclick="() => SendUnitGuidanceAsync(task.UnitId)"
-                                        disabled="@(_busy || string.IsNullOrWhiteSpace(UnitGuidanceDraft(task.UnitId)))">
-                                    Send to this team
-                                </button>
-                            </div>
-                        </div>
-                        @if (_run.UnitGuidance.TryGetValue(task.UnitId, out string? unitNote)
-                            && !string.IsNullOrWhiteSpace(unitNote))
-                        {
-                            <div class="company-message">
-                                <strong>Guidance for this team</strong>
-                                <div class="company-message-body markdown">@MarkdownBody(unitNote)</div>
-                            </div>
-                        }
                         @if (_run.Phase == CompanyPhase.AwaitingApproval)
                         {
                             <button type="button" class="button"
                                     @onclick="() => BeginReject(task.UnitId)">
                                 Reject this unit
                             </button>
+                            @if (_showReject && _rejectUnitId == task.UnitId)
+                            {
+                                <div class="field">
+                                    <label class="field-label">What should change in @UnitName(task.UnitId)?</label>
+                                    <textarea class="input" rows="3" @bind="_rejectFeedback" @bind:event="oninput"
+                                              placeholder="Wrong concept, scope too large, missing art, ..."></textarea>
+                                    <div class="row" style="margin-top:.4rem;">
+                                        <button type="button" class="button danger" @onclick="RejectPlanAsync" disabled="@_busy">
+                                            Send rejection and re-plan
+                                        </button>
+                                    </div>
+                                </div>
+                            }
                         }
                     </div>
                 }
