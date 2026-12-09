@@ -669,6 +669,35 @@ public sealed class CompanyRunTests : IDisposable
     }
 
     [Fact]
+    public async Task RoleAllowTools_DefaultsOnAndCanBeDisabledPerRole()
+    {
+        CompanyStore store = CompanyWorkspaces.CreateFromTemplate(
+            CompanyTemplates.EntertainmentGame());
+        Assert.All(store.Load().Roles, role => Assert.True(role.AllowTools));
+
+        store.Save(store.Load() with
+        {
+            Roles =
+            [
+                .. store.Load().Roles.Select(role => role.Id == "role-gameplay"
+                    ? role with { AllowTools = false }
+                    : role),
+            ],
+        });
+        var invoker = new FakeInvoker();
+        var service = NewService(invoker);
+
+        CompanyRun planned = await service.PlanAsync(store, "Design a tiny 2D game.");
+        CompanyRun completed = await RunToCompletionAsync(service, store, planned);
+
+        Assert.Equal(CompanyPhase.Completed, completed.Phase);
+        Assert.Contains(invoker.ToolFlags, flag =>
+            flag.RoleId == "role-gameplay" && !flag.AllowTools);
+        Assert.Contains(invoker.ToolFlags, flag =>
+            flag.RoleId == "role-concept" && flag.AllowTools);
+    }
+
+    [Fact]
     public async Task UnitGuidance_IsIncludedOnlyInThatUnitsPrompt()
     {
         CompanyStore store = CompanyWorkspaces.CreateFromTemplate(
@@ -758,6 +787,7 @@ public sealed class CompanyRunTests : IDisposable
         public string ThrowMessage { get; init; } = "role failed";
         public Func<Task>? InterruptAfterCall { get; set; }
         public List<string> Prompts { get; } = [];
+        public List<(string RoleId, bool AllowTools)> ToolFlags { get; } = [];
         private int _failCalls;
         private bool _interrupted;
 
@@ -766,6 +796,7 @@ public sealed class CompanyRunTests : IDisposable
             CancellationToken cancellationToken = default)
         {
             Prompts.Add(request.Task);
+            ToolFlags.Add((request.Role.Id, request.AllowTools));
 
             if (!string.IsNullOrWhiteSpace(ThrowRoleId)
                 && string.Equals(request.Role.Id, ThrowRoleId, StringComparison.OrdinalIgnoreCase))

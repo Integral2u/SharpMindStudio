@@ -708,6 +708,7 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
             bool prototype =
                 string.Equals(unit.Id, "unit-engineering", StringComparison.OrdinalIgnoreCase)
                 && !string.Equals(role.Id, unit.ManagerRoleId, StringComparison.OrdinalIgnoreCase);
+            bool allowTools = role.AllowTools;
             string artifactPath = prototype
                 ? $"{runRoot}/prototype/index.html"
                 : $"{runRoot}/{unit.Id}/{role.Id}.md";
@@ -723,14 +724,22 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
                 + "different concept; if the prior work conflicts, say so instead of "
                 + "silently diverging.\n\n"
                 + (prototype
-                    ? "Return one complete, self-contained playable HTML file in your "
-                      + "answer, starting with <!doctype html>. Use canvas 2D, no external "
-                      + "assets, no libraries and no network. Include keyboard controls, a "
-                      + "score, a win/lose state and restart. Do not use tools; the "
-                      + "orchestrator will save the file and the publish step will put it "
-                      + "in the company repository."
-                    : $"Write your deliverable with the WriteFile tool to {artifactPath}. "
-                      + "Keep it focused and short. Return a 3-5 line summary of what you produced.");
+                    ? (allowTools
+                        ? $"Write the playable build with the WriteFile tool to {artifactPath}. "
+                          + "Use canvas 2D, no external assets, no libraries and no network. "
+                          + "Include keyboard controls, a score, a win/lose state and restart. "
+                          + "Return a short summary of what you produced."
+                        : "Return one complete, self-contained playable HTML file in your "
+                          + "answer, starting with <!doctype html>. Use canvas 2D, no external "
+                          + "assets, no libraries and no network. Include keyboard controls, a "
+                          + "score, a win/lose state and restart. Do not use tools; the "
+                          + "orchestrator will save the file and the publish step will put it "
+                          + "in the company repository.")
+                    : (allowTools
+                        ? $"Write your deliverable with the WriteFile tool to {artifactPath}. "
+                          + "Keep it focused and short. Return a 3-5 line summary of what you produced."
+                        : "Return the complete deliverable in your answer. Do not use tools; "
+                          + "the orchestrator will save it. Keep it focused and short."));
 
             string result;
             try
@@ -738,7 +747,7 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
                 result = await invoker.RunAsync(
                     new CompanyAgentRequest(
                         company, store, role, unit, agent, run.Directive, prompt,
-                        AllowTools: !prototype),
+                        AllowTools: allowTools),
                     cancellationToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
@@ -786,7 +795,7 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
                 continue;
             }
 
-            if (prototype)
+            if (prototype && !allowTools)
             {
                 result = NormalizeHtml(result);
                 if (!LooksLikeHtml(result))

@@ -455,7 +455,7 @@ else
 
                 <div class="table-scroll">
                     <table class="table">
-                        <thead><tr><th>Role</th><th>Agent</th><th>Unit</th><th>Reports to</th><th>Authority</th><th></th></tr></thead>
+                        <thead><tr><th>Role</th><th>Agent</th><th>Unit</th><th>Reports to</th><th>Authority</th><th>Tools</th><th></th></tr></thead>
                         <tbody>
                             @foreach (CompanyRole role in company.Roles.OrderBy(role => role.Title, StringComparer.OrdinalIgnoreCase))
                             {
@@ -492,6 +492,13 @@ else
                                             <option value="AskWhenUnsure">Ask when unsure</option>
                                             <option value="AskForExternal">Ask for external</option>
                                         </select>
+                                    </td>
+                                    <td>
+                                        <label class="tool-toggle small" title="Allow this role to use file and web tools.">
+                                            <input type="checkbox" checked="@role.AllowTools"
+                                                   @onchange="e => UpdateRole(role.Id, r => r with { AllowTools = e.Value is true })" />
+                                            <span>@(role.AllowTools ? "On" : "Off")</span>
+                                        </label>
                                     </td>
                                     <td><button type="button" class="button danger" @onclick="() => RemoveRole(role.Id)">Remove</button></td>
                                 </tr>

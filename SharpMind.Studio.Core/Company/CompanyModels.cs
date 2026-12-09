@@ -127,6 +127,9 @@ public sealed record CompanyRole
     public CompanyAuthority Authority { get; init; } = CompanyAuthority.AskWhenUnsure;
     public decimal? SpendLimit { get; init; }
     public string DeliverableScope { get; init; } = "";
+
+    /// <summary>False for a role that must answer without tools, such as a pure text build.</summary>
+    public bool AllowTools { get; init; } = true;
 }
 
 /// <summary>A team or department. Units nest through <see cref="ParentUnitId"/>.</summary>
