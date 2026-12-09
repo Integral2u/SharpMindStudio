@@ -1556,7 +1556,6 @@ details.panel.settings-collapsible > summary.panel-head:hover {
 .company-team-card.is-ceo,
 .company-team-card.is-executive {
     flex-basis: 12rem;
-    cursor: default;
     background: var(--inset);
 }
 
@@ -1565,7 +1564,34 @@ details.panel.settings-collapsible > summary.panel-head:hover {
     background: rgba(var(--accent-rgb), .08);
 }
 
-.company-team-card:hover:not(.is-ceo):not(.is-executive) {
+.company-team-card:hover {
+    border-color: var(--line-strong);
+}
+
+.company-detail-panel {
+    display: flex;
+    flex-direction: column;
+    gap: .65rem;
+    padding: .9rem;
+    border: 1px solid var(--line);
+    border-radius: .6rem;
+    background: var(--inset);
+}
+
+.company-plan-row {
+    display: grid;
+    grid-template-columns: minmax(9rem, 1fr) auto;
+    gap: .25rem .6rem;
+    padding: .55rem .65rem;
+    border: 1px solid var(--line);
+    border-radius: .45rem;
+    background: var(--panel-soft);
+    color: var(--text);
+    text-align: left;
+    cursor: pointer;
+}
+
+.company-plan-row:hover {
     border-color: var(--line-strong);
 }
 
