@@ -978,14 +978,22 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
                 string.Equals(task.UnitId, decision.UnitId, StringComparison.OrdinalIgnoreCase));
             if (done is not null)
             {
-                run = ReplaceTask(run, done.Id, done with
+                int gateIndex = run.Tasks.FindIndex(task => task.Id == done.Id);
+                List<CompanyTask> tasks =
+                [
+                    .. run.Tasks.Select((task, index) => index >= gateIndex
+                        ? task with
+                        {
+                            Status = CompanyTaskStatus.Pending,
+                            Result = "",
+                            LastError = "",
+                            ArtifactPaths = [],
+                        }
+                        : task),
+                ];
+                run = run with
                 {
-                    Status = CompanyTaskStatus.Pending,
-                    Result = "",
-                    LastError = "",
-                    ArtifactPaths = [],
-                }) with
-                {
+                    Tasks = tasks,
                     Phase = CompanyPhase.Executing,
                     PendingDecision = null,
                     Guidance = AppendGuidance(run.Guidance, note),

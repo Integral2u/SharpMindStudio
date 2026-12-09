@@ -569,6 +569,16 @@ public sealed class CompanyRunTests : IDisposable
         Assert.NotNull(resumed.PendingDecision);
         Assert.Equal(CompanyDecisionKind.UnitGate, resumed.PendingDecision!.Kind);
         Assert.Equal("unit-ideation", resumed.PendingDecision.UnitId);
+
+        CompanyRun rejected = await service.RejectDecisionAsync(
+            store, resumed.Id, "Use a sharper concept.");
+
+        Assert.Equal(CompanyPhase.AwaitingDecision, rejected.Phase);
+        Assert.Equal(CompanyTaskStatus.Pending,
+            rejected.Tasks.First(task => task.UnitId == "unit-design").Status);
+        Assert.Equal(CompanyTaskStatus.Pending,
+            rejected.Tasks.First(task => task.UnitId == "unit-art").Status);
+        Assert.Contains("sharper", rejected.Guidance, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
