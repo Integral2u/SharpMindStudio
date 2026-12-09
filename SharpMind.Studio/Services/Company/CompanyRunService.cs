@@ -1339,16 +1339,20 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
         CompanyDocument company,
         CompanyRun run)
     {
-        CompanyTask? latestDone = run.Tasks.LastOrDefault(task =>
-            task.Status == CompanyTaskStatus.Done);
-        if (latestDone is null) return null;
+        // Check every completed unit, not just the last one. A recovered or
+        // migrated run can have several completed units and an unapproved gate
+        // from earlier in the order.
+        foreach (CompanyTask task in run.Tasks)
+        {
+            if (task.Status != CompanyTaskStatus.Done) continue;
+            CompanyUnit? unit = company.Unit(task.UnitId);
+            if (unit is null || !unit.RequiresCeoApproval) continue;
+            if (run.ApprovedUnitIds.Contains(unit.Id, StringComparer.OrdinalIgnoreCase))
+                continue;
+            return (unit, task);
+        }
 
-        CompanyUnit? unit = company.Unit(latestDone.UnitId);
-        if (unit is null || !unit.RequiresCeoApproval) return null;
-        if (run.ApprovedUnitIds.Contains(unit.Id, StringComparer.OrdinalIgnoreCase))
-            return null;
-
-        return (unit, latestDone);
+        return null;
     }
 
     private static CompanyDecision UnitGateDecision(CompanyUnit unit, CompanyTask task) =>

@@ -524,6 +524,54 @@ public sealed class CompanyRunTests : IDisposable
     }
 
     [Fact]
+    public async Task Resume_PicksUpAnUnapprovedGateAfterLaterUnitsRan()
+    {
+        CompanyStore store = CompanyWorkspaces.CreateFromTemplate(
+            CompanyTemplates.EntertainmentGame());
+        var service = NewService(new FakeInvoker());
+        var run = new CompanyRun
+        {
+            CompanyId = store.Load().Id,
+            Directive = "Design a tiny 2D game.",
+            Phase = CompanyPhase.Paused,
+            Tasks =
+            [
+                new CompanyTask
+                {
+                    Id = "task-unit-ideation",
+                    UnitId = "unit-ideation",
+                    Title = "Ideation",
+                    Status = CompanyTaskStatus.Done,
+                    Result = "Concept: NEON DRIFT",
+                },
+                new CompanyTask
+                {
+                    Id = "task-unit-design",
+                    UnitId = "unit-design",
+                    Title = "Game Design",
+                    Status = CompanyTaskStatus.Done,
+                    Result = "GDD",
+                },
+                new CompanyTask
+                {
+                    Id = "task-unit-art",
+                    UnitId = "unit-art",
+                    Title = "Art",
+                    Status = CompanyTaskStatus.Pending,
+                },
+            ],
+        };
+        new CompanyRunStore(store.Root).Save(run);
+
+        CompanyRun resumed = await service.ExecuteAsync(store, run.Id);
+
+        Assert.Equal(CompanyPhase.AwaitingDecision, resumed.Phase);
+        Assert.NotNull(resumed.PendingDecision);
+        Assert.Equal(CompanyDecisionKind.UnitGate, resumed.PendingDecision!.Kind);
+        Assert.Equal("unit-ideation", resumed.PendingDecision.UnitId);
+    }
+
+    [Fact]
     public async Task RecoverInterruptedRuns_LeavesALiveRunAlone()
     {
         CompanyStore store = CompanyWorkspaces.CreateFromTemplate(
