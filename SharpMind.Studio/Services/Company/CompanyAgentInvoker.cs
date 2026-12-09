@@ -41,6 +41,8 @@ public sealed class CompanyAgentInvoker(
     OpenRouterSettingsService openRouter,
     OpenRouterChatBackend remoteBackend) : ICompanyAgentInvoker
 {
+    private static readonly TimeSpan RoleTimeout = TimeSpan.FromMinutes(10);
+
     public async Task<string> RunAsync(
         CompanyAgentRequest request,
         CancellationToken cancellationToken = default)
@@ -53,29 +55,41 @@ public sealed class CompanyAgentInvoker(
         foreach (AgentModelChoice choice in request.Agent.EffectiveModelChain())
         {
             cancellationToken.ThrowIfCancellationRequested();
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(RoleTimeout);
             try
             {
-                string? result = choice.Kind switch
+                Task<string?> call = choice.Kind switch
                 {
                     AgentModelKind.Inherit => request.CurrentModel is null
-                        ? null
-                        : await RunLocalAsync(
-                            request, choice, prompt, factory, cancellationToken)
-                            .ConfigureAwait(false),
-                    AgentModelKind.Local => await RunLocalAsync(
-                        request, choice, prompt, factory, cancellationToken)
-                        .ConfigureAwait(false),
-                    AgentModelKind.Remote => await RunRemoteAsync(
-                        request, choice, prompt, factory, cancellationToken)
-                        .ConfigureAwait(false),
+                        ? Task.FromResult<string?>(null)
+                        : RunLocalAsync(
+                            request, choice, prompt, factory, timeout.Token),
+                    AgentModelKind.Local => RunLocalAsync(
+                        request, choice, prompt, factory, timeout.Token),
+                    AgentModelKind.Remote => RunRemoteAsync(
+                        request, choice, prompt, factory, timeout.Token),
                     AgentModelKind.Compute => throw new NotSupportedException(
                         "A Compute host is inference-only and cannot run a company role "
                         + "that needs file tools. Use a local model or a remote provider."),
-                    _ => null,
+                    _ => Task.FromResult<string?>(null),
                 };
 
+                string? result = await call
+                    .WaitAsync(RoleTimeout, cancellationToken)
+                    .ConfigureAwait(false);
                 if (!string.IsNullOrWhiteSpace(result)) return result;
                 failures.Add($"{ChoiceLabel(choice)}: no answer");
+            }
+            catch (TimeoutException)
+            {
+                failures.Add($"{ChoiceLabel(choice)}: timed out after "
+                    + $"{RoleTimeout.TotalMinutes:0} minutes");
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                failures.Add($"{ChoiceLabel(choice)}: timed out after "
+                    + $"{RoleTimeout.TotalMinutes:0} minutes");
             }
             catch (OperationCanceledException)
             {
