@@ -42,12 +42,55 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
     {
         ArgumentNullException.ThrowIfNull(store);
         var runs = new CompanyRunStore(store.Root);
+        CompanyDocument company = store.Load();
         var recovered = new List<CompanyRun>();
         foreach (CompanyRun run in runs.List())
         {
+            if (IsRunning(run.CompanyId)) continue;
+
+            // A run that failed while a unit was still marked Running is an
+            // interrupted model call, not a clean unit failure. Turn it into a
+            // CEO decision so it can be retried, skipped or stopped.
+            if (run.Phase == CompanyPhase.Failed)
+            {
+                CompanyTask? running = run.Tasks.FirstOrDefault(task =>
+                    task.Status == CompanyTaskStatus.Running);
+                if (running is null) continue;
+
+                string error = string.IsNullOrWhiteSpace(run.Error)
+                    ? "The unit failed."
+                    : run.Error;
+                CompanyTask failedTask = running with
+                {
+                    Status = CompanyTaskStatus.Failed,
+                    Attempts = running.Attempts + 1,
+                    LastError = error,
+                };
+                CompanyRun failedRun = ReplaceTask(run, running.Id, failedTask) with
+                {
+                    Phase = CompanyPhase.AwaitingDecision,
+                    PendingDecision = FailureDecision(
+                        company, failedTask, error, failedTask.ArtifactPaths),
+                    Error = null,
+                    Messages =
+                    [
+                        .. run.Messages,
+                        new CompanyMessage
+                        {
+                            Kind = CompanyMessageKind.Decision,
+                            Subject = "Run needs a decision",
+                            Body = error,
+                            TaskId = running.Id,
+                        },
+                    ],
+                };
+                runs.Save(failedRun);
+                recovered.Add(failedRun);
+                continue;
+            }
+
             if (run.Phase is not (CompanyPhase.Executing or CompanyPhase.Reviewing))
                 continue;
-            if (IsRunning(run.CompanyId)) continue;
 
             CompanyRun paused = run with
             {
@@ -687,10 +730,33 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
                     : $"Write your deliverable with the WriteFile tool to {artifactPath}. ")
                 + "Keep it focused and short. Return a 3-5 line summary of what you produced.";
 
-            string result = await invoker.RunAsync(
-                new CompanyAgentRequest(
-                    company, store, role, unit, agent, run.Directive, prompt),
-                cancellationToken).ConfigureAwait(false);
+            string result;
+            try
+            {
+                result = await invoker.RunAsync(
+                    new CompanyAgentRequest(
+                        company, store, role, unit, agent, run.Directive, prompt),
+                    cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                string failed = $"{role.Title}: {ex.Message}";
+                failures.Add(failed);
+                messages.Add(new CompanyMessage
+                {
+                    FromRoleId = role.Id,
+                    ToRoleId = manager?.Id ?? company.ExecutiveRoleId,
+                    Kind = CompanyMessageKind.Note,
+                    Subject = $"{role.Title} — failed",
+                    Body = ex.Message,
+                    TaskId = task.Id,
+                });
+                continue;
+            }
 
             if (IsEmptyAnswer(result))
             {
@@ -772,11 +838,24 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
                 + "Consolidate the team's work into the unit deliverable. Keep the "
                 + "artifact paths. Check the acceptance criteria and point out any gap. "
                 + "Return a short summary; the orchestrator will save it.";
-            string synthesis = await invoker.RunAsync(
-                new CompanyAgentRequest(
-                    company, store, manager, unit, managerAgent,
-                    run.Directive, synthesisPrompt, AllowTools: false),
-                cancellationToken).ConfigureAwait(false);
+            string synthesis;
+            try
+            {
+                synthesis = await invoker.RunAsync(
+                    new CompanyAgentRequest(
+                        company, store, manager, unit, managerAgent,
+                        run.Directive, synthesisPrompt, AllowTools: false),
+                    cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                failures.Add($"{manager.Title}: {ex.Message}");
+                synthesis = string.Join("\n\n", summaries);
+            }
             if (IsEmptyAnswer(synthesis))
                 synthesis = string.Join("\n\n", summaries);
             string path = $"{runRoot}/{unit.Id}/summary.md";
@@ -1166,6 +1245,54 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
         return Task.FromResult(run);
     }
 
+    /// <summary>
+    /// Adds guidance for one unit. It is included in that unit's next prompt and
+    /// recorded in the timeline. It does not pause a running run.
+    /// </summary>
+    public Task<CompanyRun> SendUnitGuidanceAsync(
+        CompanyStore store,
+        string runId,
+        string unitId,
+        string guidance,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        ArgumentException.ThrowIfNullOrWhiteSpace(runId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(unitId);
+
+        var runs = new CompanyRunStore(store.Root);
+        CompanyRun run = runs.Load(runId)
+            ?? throw new InvalidOperationException("The company run was not found.");
+        string note = guidance?.Trim() ?? "";
+        if (note.Length == 0) return Task.FromResult(run);
+
+        CompanyDocument company = store.Load();
+        string unitName = company.Unit(unitId)?.Name ?? unitId;
+        var map = new Dictionary<string, string>(
+            run.UnitGuidance, StringComparer.OrdinalIgnoreCase);
+        map[unitId] = AppendGuidance(
+            map.TryGetValue(unitId, out string? existing) ? existing : "",
+            note);
+
+        run = run with
+        {
+            UnitGuidance = map,
+            Messages =
+            [
+                .. run.Messages,
+                new CompanyMessage
+                {
+                    Kind = CompanyMessageKind.Guidance,
+                    Subject = $"CEO guidance — {unitName}",
+                    Body = note,
+                },
+            ],
+        };
+        runs.Save(run);
+        Notify();
+        return Task.FromResult(run);
+    }
+
     /// <summary>Resumes a paused, stopped or failed run with optional new guidance.</summary>
     public async Task<CompanyRun> ResumeAsync(
         CompanyStore store,
@@ -1530,6 +1657,14 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
         {
             text.AppendLine("CEO guidance for the remaining units:");
             text.AppendLine(run.Guidance.Trim());
+            text.AppendLine();
+        }
+
+        if (run.UnitGuidance.TryGetValue(unitId, out string? unitNote)
+            && !string.IsNullOrWhiteSpace(unitNote))
+        {
+            text.AppendLine("CEO guidance for this unit:");
+            text.AppendLine(unitNote.Trim());
             text.AppendLine();
         }
 

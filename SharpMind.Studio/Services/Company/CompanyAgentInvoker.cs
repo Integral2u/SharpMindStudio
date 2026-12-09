@@ -41,7 +41,10 @@ public sealed class CompanyAgentInvoker(
     OpenRouterSettingsService openRouter,
     OpenRouterChatBackend remoteBackend) : ICompanyAgentInvoker
 {
-    private static readonly TimeSpan RoleTimeout = TimeSpan.FromMinutes(10);
+    // A remote or local role call should not hold the whole run forever. Five
+    // minutes is enough for a normal arcade-sized deliverable; a slower model can
+    // be retried or changed by the CEO.
+    private static readonly TimeSpan RoleTimeout = TimeSpan.FromMinutes(5);
 
     public async Task<string> RunAsync(
         CompanyAgentRequest request,

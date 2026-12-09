@@ -449,15 +449,17 @@
 
 .welcome-modes {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: .55rem;
 }
 
 .welcome-mode {
     display: flex;
     flex-direction: column;
-    gap: .2rem;
-    padding: .75rem .8rem;
+    justify-content: flex-start;
+    gap: .25rem;
+    min-height: 4.6rem;
+    padding: .85rem .85rem;
     border: 1px solid var(--line);
     border-radius: .6rem;
     background: var(--panel-soft);

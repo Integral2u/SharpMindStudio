@@ -1516,6 +1516,79 @@ details.panel.settings-collapsible > summary.panel-head:hover {
     color: var(--accent);
 }
 
+.company-team-board {
+    display: flex;
+    gap: .6rem;
+    align-items: stretch;
+    min-width: 0;
+}
+
+.company-team-pinned {
+    display: flex;
+    gap: .5rem;
+    flex: 0 0 auto;
+}
+
+.company-team-carousel {
+    display: flex;
+    gap: .5rem;
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow-x: auto;
+    padding-bottom: .25rem;
+    scrollbar-width: thin;
+}
+
+.company-team-card {
+    flex: 0 0 11rem;
+    display: flex;
+    flex-direction: column;
+    gap: .25rem;
+    padding: .65rem .7rem;
+    border: 1px solid var(--line);
+    border-radius: .6rem;
+    background: var(--panel-soft);
+    color: var(--text);
+    text-align: left;
+    cursor: pointer;
+}
+
+.company-team-card.is-ceo,
+.company-team-card.is-executive {
+    flex-basis: 12rem;
+    cursor: default;
+    background: var(--inset);
+}
+
+.company-team-card.is-selected {
+    border-color: rgba(var(--accent-rgb), .55);
+    background: rgba(var(--accent-rgb), .08);
+}
+
+.company-team-card:hover:not(.is-ceo):not(.is-executive) {
+    border-color: var(--line-strong);
+}
+
+.company-executive-box {
+    display: flex;
+    flex-direction: column;
+    gap: .4rem;
+    padding: .75rem .85rem;
+    border: 1px solid var(--line);
+    border-radius: .6rem;
+    background: var(--inset);
+}
+
+@media (max-width: 900px) {
+    .company-team-board {
+        flex-direction: column;
+    }
+
+    .company-team-pinned {
+        overflow-x: auto;
+    }
+}
+
 .run-status .run-progress {
     height: .5rem;
     border-radius: 999px;
@@ -1591,4 +1664,23 @@ details.panel.settings-collapsible > summary.panel-head:hover {
     cursor: pointer;
     font: inherit;
     text-decoration: underline;
+}
+
+.pill-button {
+    display: inline-flex;
+    align-items: center;
+    padding: .28rem .55rem;
+    border: 1px solid rgba(var(--accent-rgb), .35);
+    border-radius: .35rem;
+    background: transparent;
+    color: var(--accent);
+    font: inherit;
+    font-size: .65rem;
+    letter-spacing: .05em;
+    text-transform: uppercase;
+    cursor: pointer;
+}
+
+.pill-button:hover {
+    background: rgba(var(--accent-rgb), .08);
 }

@@ -524,6 +524,44 @@ public sealed class CompanyRunTests : IDisposable
     }
 
     [Fact]
+    public void RecoverInterruptedRuns_TurnsAFailedRunningUnitIntoADecision()
+    {
+        CompanyStore store = CompanyWorkspaces.CreateFromTemplate(
+            CompanyTemplates.EntertainmentGame());
+        var service = NewService(new FakeInvoker());
+        var run = new CompanyRun
+        {
+            CompanyId = store.Load().Id,
+            Directive = "Design a tiny 2D game.",
+            Phase = CompanyPhase.Failed,
+            Error = "Company role 'Gameplay Programmer' has no available model: "
+                + "timed out after 10 minutes.",
+            Tasks =
+            [
+                new CompanyTask
+                {
+                    Id = "task-unit-engineering",
+                    UnitId = "unit-engineering",
+                    Title = "Engineering",
+                    Status = CompanyTaskStatus.Running,
+                },
+            ],
+        };
+        new CompanyRunStore(store.Root).Save(run);
+
+        IReadOnlyList<CompanyRun> recovered = service.RecoverInterruptedRuns(store);
+
+        CompanyRun decision = Assert.Single(recovered);
+        Assert.Equal(CompanyPhase.AwaitingDecision, decision.Phase);
+        Assert.NotNull(decision.PendingDecision);
+        Assert.Equal(CompanyDecisionKind.Failure, decision.PendingDecision!.Kind);
+        Assert.Equal("unit-engineering", decision.PendingDecision.UnitId);
+        Assert.Equal(CompanyTaskStatus.Failed, decision.Tasks[0].Status);
+        Assert.Contains("timed out", decision.PendingDecision.Context,
+            StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public async Task Resume_PicksUpAnUnapprovedGateAfterLaterUnitsRan()
     {
         CompanyStore store = CompanyWorkspaces.CreateFromTemplate(
@@ -601,6 +639,58 @@ public sealed class CompanyRunTests : IDisposable
         Assert.Equal(CompanyPhase.Paused, paused.Phase);
     }
 
+    [Fact]
+    public async Task RoleException_BecomesACeoFailureDecision()
+    {
+        CompanyStore store = CompanyWorkspaces.CreateFromTemplate(
+            CompanyTemplates.EntertainmentGame());
+        store.Save(WithAutonomy(store.Load(),
+            CompanyStartApproval.AskCeo,
+            CompanyFailureHandling.AskCeo,
+            CompanyAuthority.AskWhenUnsure,
+            requiresCeoApproval: false));
+        var invoker = new FakeInvoker
+        {
+            ThrowRoleId = "role-concept",
+            ThrowMessage = "remote opencode-go/deepseek-v4.1-flash: timed out after 10 minutes",
+        };
+        var service = NewService(invoker);
+
+        CompanyRun planned = await service.PlanAsync(store, "Design a tiny 2D game.");
+        CompanyRun failed = await service.ExecuteAsync(store, planned.Id);
+
+        Assert.Equal(CompanyPhase.AwaitingDecision, failed.Phase);
+        Assert.NotNull(failed.PendingDecision);
+        Assert.Equal(CompanyDecisionKind.Failure, failed.PendingDecision!.Kind);
+        Assert.Contains("timed out", failed.PendingDecision.Context,
+            StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(CompanyTaskStatus.Failed,
+            failed.Tasks.First(task => task.UnitId == "unit-ideation").Status);
+    }
+
+    [Fact]
+    public async Task UnitGuidance_IsIncludedOnlyInThatUnitsPrompt()
+    {
+        CompanyStore store = CompanyWorkspaces.CreateFromTemplate(
+            CompanyTemplates.EntertainmentGame());
+        var invoker = new FakeInvoker();
+        var service = NewService(invoker);
+
+        CompanyRun planned = await service.PlanAsync(store, "Design a tiny 2D game.");
+        CompanyRun guided = await service.SendUnitGuidanceAsync(
+            store, planned.Id, "unit-engineering", "Use a blue palette and a 3-life rule.");
+        Assert.Contains("blue palette", guided.UnitGuidance["unit-engineering"],
+            StringComparison.OrdinalIgnoreCase);
+
+        invoker.Prompts.Clear();
+        CompanyRun completed = await RunToCompletionAsync(service, store, guided);
+        Assert.Equal(CompanyPhase.Completed, completed.Phase);
+
+        Assert.Contains(invoker.Prompts, prompt =>
+            prompt.Contains("blue palette", StringComparison.OrdinalIgnoreCase)
+            && prompt.Contains("guidance for this unit", StringComparison.OrdinalIgnoreCase));
+    }
+
     private static CompanyRunService NewService(ICompanyAgentInvoker invoker)
     {
         var services = new ServiceCollection();
@@ -664,6 +754,8 @@ public sealed class CompanyRunTests : IDisposable
         public string FailureAnswer { get; init; } = "DECISION: ask CEO";
         public string FailRoleId { get; init; } = "";
         public int FailCalls { get; init; }
+        public string ThrowRoleId { get; init; } = "";
+        public string ThrowMessage { get; init; } = "role failed";
         public Func<Task>? InterruptAfterCall { get; set; }
         public List<string> Prompts { get; } = [];
         private int _failCalls;
@@ -674,6 +766,12 @@ public sealed class CompanyRunTests : IDisposable
             CancellationToken cancellationToken = default)
         {
             Prompts.Add(request.Task);
+
+            if (!string.IsNullOrWhiteSpace(ThrowRoleId)
+                && string.Equals(request.Role.Id, ThrowRoleId, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException(ThrowMessage);
+            }
 
             if (!string.IsNullOrWhiteSpace(FailRoleId)
                 && string.Equals(request.Role.Id, FailRoleId, StringComparison.OrdinalIgnoreCase)

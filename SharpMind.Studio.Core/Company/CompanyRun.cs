@@ -146,6 +146,10 @@ public sealed record CompanyRun
     /// <summary>Accumulated CEO guidance for later units.</summary>
     public string Guidance { get; init; } = "";
 
+    /// <summary>Per-unit CEO guidance, keyed by unit id.</summary>
+    public Dictionary<string, string> UnitGuidance { get; init; } =
+        new(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>A pending CEO decision that paused the run.</summary>
     public CompanyDecision? PendingDecision { get; init; }
 

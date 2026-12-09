@@ -44,6 +44,14 @@ _Planned for 1.1.4._
   editor. SharpMind's own games publish to
   [SharpMindEntertainment](https://github.com/Integral2u/SharpMindEntertainment).
 
+- **Company console layout.** The company page now has a pinned CEO and Executive
+  office strip with a horizontal team carousel. Clicking a team opens its task,
+  artifacts and a team-specific guidance box; the Executive office box sends
+  guidance to the remaining units or opens the company editor. Pending decisions
+  sit directly under the run status. Timeline and artifacts are collapsible. The
+  Welcome page mode cards fit on one row and are taller. A role call that times
+  out becomes a CEO retry/skip/stop decision instead of failing the whole run.
+
 - **Company autonomy and alignment.** Every run now starts at a CEO gate by
   default, and a company can opt into Executive Assistant autonomy for run starts
   and failed units. Autonomy only applies when the Executive Assistant's authority

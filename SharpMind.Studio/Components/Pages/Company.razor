@@ -714,7 +714,7 @@ else
                 <span class="small faint">
                     Example directive for this company.
                 </span>
-                <button type="button" class="link-button" @onclick="UseExampleDirective">
+                <button type="button" class="pill-button" @onclick="UseExampleDirective">
                     Use example
                 </button>
             </div>
@@ -727,21 +727,6 @@ else
                     Plan a new directive. Run controls appear in the status card above when a run is active.
                 </span>
             </div>
-            @if (_run is { Phase: CompanyPhase.Executing or CompanyPhase.Paused or CompanyPhase.Stopped or CompanyPhase.Failed })
-            {
-                <div class="field">
-                    <label class="field-label">Guidance for the remaining units</label>
-                    <textarea class="input" rows="2" @bind="_guidanceDraft" @bind:event="oninput"
-                              placeholder="New direction, constraint or mandate update. It is added to every later unit prompt."></textarea>
-                    <div class="row" style="margin-top:.4rem; gap:.5rem; flex-wrap:wrap;">
-                        <button type="button" class="button" @onclick="SendGuidanceAsync"
-                                disabled="@(_busy || string.IsNullOrWhiteSpace(_guidanceDraft))">
-                            Send guidance and pause after this unit
-                        </button>
-                        <span class="small faint">Interrupt is checked after the current unit, never mid-stream.</span>
-                    </div>
-                </div>
-            }
             @if (_run is not null)
             {
                 <div class="small faint">
@@ -789,7 +774,76 @@ else
             }
             @if (_run?.Plan is not null)
             {
-                <details class="panel settings-collapsible" open="@(_run.Phase == CompanyPhase.AwaitingApproval)">
+                <div class="company-team-board">
+                    <div class="company-team-pinned">
+                        <div class="company-team-card is-ceo">
+                            <div class="eyebrow">CEO</div>
+                            <strong>You</strong>
+                            <span class="status @PhaseClass(_run.Phase)">@RunStatusTitle(_run)</span>
+                            <div class="small faint">
+                                @if (_run.PendingDecision is { } pending)
+                                {
+                                    <text>Decision needed: @pending.Subject</text>
+                                }
+                                else
+                                {
+                                    <text>Approved: @ApprovedUnitNames</text>
+                                }
+                            </div>
+                        </div>
+                        <div class="company-team-card is-executive">
+                            <div class="eyebrow">Executive office</div>
+                            <strong>@(company.ExecutiveRole?.Title ?? "Executive Assistant")</strong>
+                            @if (company.ExecutiveRole is { } ea)
+                            {
+                                <span class="status">@AuthorityLabel(ea.Authority)</span>
+                            }
+                            <div class="small faint">Plan, guidance and escalations</div>
+                        </div>
+                    </div>
+                    <div class="company-team-carousel">
+                        @foreach (string unitId in _run.Plan.Tasks
+                            .Select(task => task.UnitId)
+                            .Distinct(StringComparer.OrdinalIgnoreCase))
+                        {
+                            CompanyTask unitTask = _run.Plan.Tasks.First(task => task.UnitId == unitId);
+                            <button type="button"
+                                    class="company-team-card @(SelectedUnitId == unitId ? "is-selected" : "")"
+                                    @onclick="() => SelectUnit(unitId)">
+                                <div class="eyebrow">@UnitName(unitId)</div>
+                                <strong>@RoleTitle(unitTask.OwnerRoleId)</strong>
+                                <span class="status @UnitStatusClass(unitId)">@UnitStatusLabel(unitId)</span>
+                                @if (UnitNeedsApproval(unitId))
+                                {
+                                    <span class="small faint">CEO approval needed</span>
+                                }
+                            </button>
+                        }
+                    </div>
+                </div>
+                <div class="company-executive-box">
+                    <div class="eyebrow">Executive office</div>
+                    <div class="small faint">
+                        Send a note to the Executive Assistant for the remaining units. It
+                        pauses after the current unit. Use a team card below for guidance to
+                        one team, or update the company structure.
+                    </div>
+                    <textarea class="input" rows="2" @bind="_guidanceDraft" @bind:event="oninput"
+                              placeholder="New direction, constraint or mandate update."></textarea>
+                    <div class="row" style="gap:.5rem; flex-wrap:wrap;">
+                        <button type="button" class="button" @onclick="SendGuidanceAsync"
+                                disabled="@(_busy || string.IsNullOrWhiteSpace(_guidanceDraft))">
+                            Send to the executive office
+                        </button>
+                        <button type="button" class="button" @onclick="ToggleEdit">
+                            Update company
+                        </button>
+                    </div>
+                </div>
+            }
+            @if (_run?.Plan is not null)
+            {
+                <details class="panel settings-collapsible" open="@(_run.Phase == CompanyPhase.AwaitingApproval || _selectedUnitId is not null)">
                     <summary class="panel-head">
                         <div>
                             <div class="eyebrow">Plan</div>
@@ -826,7 +880,12 @@ else
                         <div class="small faint">
                             Expand a unit to inspect its tasks, manager draft and artifacts.
                         </div>
-                        @foreach (IGrouping<string, CompanyTask> group in _run.Plan.Tasks.GroupBy(task => task.UnitId))
+                        <div class="small faint">
+                            Showing @UnitName(SelectedUnitId). Select another team above.
+                        </div>
+                        @foreach (IGrouping<string, CompanyTask> group in _run.Plan.Tasks
+                            .Where(task => SelectedUnitId is null || task.UnitId == SelectedUnitId)
+                            .GroupBy(task => task.UnitId))
                         {
                             CompanyTask task = group.First();
                             CompanyMessage? draft = DraftForUnit(group.Key);
@@ -880,6 +939,27 @@ else
                                         <div class="company-message is-escalation">
                                             <strong>CEO feedback</strong>
                                             <div class="company-message-body markdown">@MarkdownBody(unitFeedback)</div>
+                                        </div>
+                                    }
+                                    <div class="field">
+                                        <label class="field-label">Guidance for @UnitName(group.Key)</label>
+                                        <textarea class="input" rows="2" value="@UnitGuidanceDraft(group.Key)"
+                                                  @onchange="e => SetUnitGuidanceDraft(group.Key, e)"
+                                                  placeholder="Specific direction for this team. It is added to their next prompt."></textarea>
+                                        <div class="row" style="margin-top:.4rem;">
+                                            <button type="button" class="button"
+                                                    @onclick="() => SendUnitGuidanceAsync(group.Key)"
+                                                    disabled="@(_busy || string.IsNullOrWhiteSpace(UnitGuidanceDraft(group.Key)))">
+                                                Send to this team
+                                            </button>
+                                        </div>
+                                    </div>
+                                    @if (_run.UnitGuidance.TryGetValue(group.Key, out string? unitNote)
+                                        && !string.IsNullOrWhiteSpace(unitNote))
+                                    {
+                                        <div class="company-message">
+                                            <strong>Guidance for this team</strong>
+                                            <div class="company-message-body markdown">@MarkdownBody(unitNote)</div>
                                         </div>
                                     }
                                     @if (_run.Phase == CompanyPhase.AwaitingApproval)
@@ -1125,9 +1205,13 @@ else
 
     @if (_run is not null)
     {
-        <section class="panel" style="margin-top:1rem;">
-            <div class="panel-head">
+        <details class="panel settings-collapsible" style="margin-top:1rem;"
+                 open="@(_run.Phase != CompanyPhase.Completed)">
+            <summary class="panel-head">
                 <div><div class="eyebrow">Timeline</div><h2>@VisibleMessages.Count entry(s)</h2></div>
+                <span class="small faint">Click to expand</span>
+            </summary>
+            <div class="panel-body stack">
                 <details class="company-activity-filter">
                     <summary class="small">Filter by unit</summary>
                     <div class="stack" style="gap:.25rem; margin-top:.4rem;">
@@ -1151,8 +1235,6 @@ else
                         <span class="small faint">No filter shows reports and escalations. Ticking a unit shows only that unit.</span>
                     </div>
                 </details>
-            </div>
-            <div class="panel-body stack">
                 @if (VisibleMessages.Count == 0)
                 {
                     <div class="empty">No entries match this filter. Clear filters to see reports and escalations.</div>
@@ -1169,14 +1251,15 @@ else
                     </div>
                 }
             </div>
-        </section>
+        </details>
 
         @if (_run.ArtifactPaths.Count > 0)
         {
-            <section class="panel" style="margin-top:1rem;">
-                <div class="panel-head">
+            <details class="panel settings-collapsible" style="margin-top:1rem;">
+                <summary class="panel-head">
                     <div><div class="eyebrow">Artifacts</div><h2>@_run.ArtifactPaths.Count file(s)</h2></div>
-                </div>
+                    <span class="small faint">Click to expand</span>
+                </summary>
                 <div class="panel-body stack">
                     @foreach (string path in _run.ArtifactPaths)
                     {
@@ -1192,7 +1275,7 @@ else
                         </div>
                     }
                 </div>
-            </section>
+            </details>
         }
     }
 
@@ -1249,6 +1332,9 @@ else
     private string _rejectFeedback = "";
     private string _decisionFeedback = "";
     private string _guidanceDraft = "";
+    private string? _selectedUnitId;
+    private readonly Dictionary<string, string> _unitGuidanceDrafts =
+        new(StringComparer.OrdinalIgnoreCase);
     private bool _repositoryBusy;
     private string _repositoryStatus = "";
     private string _nameDraft = "";
@@ -1577,6 +1663,7 @@ else
     {
         string id = args.Value?.ToString() ?? "";
         _run = _runs.FirstOrDefault(run => run.Id == id) ?? _run;
+        _selectedUnitId = null;
         await Task.CompletedTask;
     }
 
@@ -1584,6 +1671,7 @@ else
     {
         if (string.IsNullOrWhiteSpace(id)) return;
         _run = _runs.FirstOrDefault(run => run.Id == id) ?? _run;
+        _selectedUnitId = null;
     }
 
     private async Task PlanNextCycleAsync()
@@ -1914,6 +2002,78 @@ else
         if (_draftCompany is null) return;
         _draftCompany = _draftCompany with { ExampleDirective = Text(args).Trim() };
     }
+
+    private string? SelectedUnitId => _selectedUnitId
+        ?? _draftCompany?.Units.FirstOrDefault(unit => unit.Id != ExecutiveUnitId)?.Id;
+
+    private void SelectUnit(string unitId) => _selectedUnitId = unitId;
+
+    private string UnitGuidanceDraft(string unitId) =>
+        _unitGuidanceDrafts.TryGetValue(unitId, out string? text) ? text : "";
+
+    private void SetUnitGuidanceDraft(string unitId, ChangeEventArgs args) =>
+        _unitGuidanceDrafts[unitId] = Text(args);
+
+    private async Task SendUnitGuidanceAsync(string unitId)
+    {
+        if (_store is null || _run is null) return;
+        string note = UnitGuidanceDraft(unitId);
+        if (string.IsNullOrWhiteSpace(note)) return;
+        _busy = true;
+        _error = null;
+        try
+        {
+            _run = await Runs.SendUnitGuidanceAsync(_store, _run.Id, unitId, note);
+            _unitGuidanceDrafts[unitId] = "";
+            await ReloadRunsAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private bool UnitNeedsApproval(string unitId)
+    {
+        if (_run is null) return false;
+        CompanyUnit? unit = _draftCompany?.Unit(unitId);
+        if (unit is not { RequiresCeoApproval: true }) return false;
+        CompanyTask? task = _run.Tasks.FirstOrDefault(task =>
+            task.UnitId == unitId && task.Status == CompanyTaskStatus.Done);
+        return task is not null
+            && !_run.ApprovedUnitIds.Contains(unitId, StringComparer.OrdinalIgnoreCase);
+    }
+
+    private string UnitStatusLabel(string unitId)
+    {
+        if (UnitNeedsApproval(unitId)) return "Approval needed";
+        CompanyTask? task = _run?.Tasks.FirstOrDefault(task => task.UnitId == unitId);
+        return task?.Status switch
+        {
+            CompanyTaskStatus.Done when task.Retries > 0 => "Delivered after a retry",
+            CompanyTaskStatus.Done => "Delivered",
+            CompanyTaskStatus.Running => "Running",
+            CompanyTaskStatus.Failed => "Failed",
+            CompanyTaskStatus.Skipped => "Skipped",
+            _ => "Pending",
+        };
+    }
+
+    private string UnitStatusClass(string unitId)
+    {
+        if (UnitNeedsApproval(unitId)) return "running";
+        CompanyTask? task = _run?.Tasks.FirstOrDefault(task => task.UnitId == unitId);
+        return TaskClass(task?.Status ?? CompanyTaskStatus.Pending);
+    }
+
+    private string ApprovedUnitNames =>
+        _run is null || _run.ApprovedUnitIds.Count == 0
+            ? "nothing yet"
+            : string.Join(", ", _run.ApprovedUnitIds.Select(UnitName));
 
     private void UpdateRepository(Func<CompanyRepository, CompanyRepository> update)
     {
