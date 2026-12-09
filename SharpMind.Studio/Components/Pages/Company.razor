@@ -285,6 +285,82 @@ else
         </section>
     }
 
+    @if (_run is { Phase: CompanyPhase.AwaitingDecision, PendingDecision: { } decision })
+    {
+        <section class="panel" style="margin-bottom:1rem;">
+            <div class="panel-head">
+                <div>
+                    <div class="eyebrow">Decision needed</div>
+                    <h2>@decision.Subject</h2>
+                </div>
+                <span class="status running">@decision.Kind</span>
+            </div>
+            <div class="panel-body stack">
+                <div>@decision.Question</div>
+                @if (!string.IsNullOrWhiteSpace(decision.Context))
+                {
+                    <div class="small faint">@decision.Context</div>
+                }
+                @if (!string.IsNullOrWhiteSpace(decision.Proposal))
+                {
+                    <div class="company-message">
+                        <strong>Proposal</strong>
+                        <div class="company-message-body markdown">@MarkdownBody(decision.Proposal)</div>
+                    </div>
+                }
+                @if (!string.IsNullOrWhiteSpace(decision.Recommendation))
+                {
+                    <div class="small faint"><strong>Recommendation:</strong> @decision.Recommendation</div>
+                }
+                @if (decision.ArtifactPaths.Count > 0)
+                {
+                    <div class="stack" style="gap:.3rem;">
+                        @foreach (string path in decision.ArtifactPaths)
+                        {
+                            <div class="spread">
+                                <span class="mono small">@path</span>
+                                <div class="row">
+                                    @if (CanPreview(path))
+                                    {
+                                        <button type="button" class="button primary" @onclick="() => _previewPath = path">Preview</button>
+                                    }
+                                    <a class="button" href="@ArtifactUrl(path)" target="_blank" rel="noopener">Open</a>
+                                </div>
+                            </div>
+                        }
+                    </div>
+                }
+                <div class="field">
+                    <label class="field-label">Feedback to the Executive Assistant (optional)</label>
+                    <textarea class="input" rows="3" @bind="_decisionFeedback" @bind:event="oninput"
+                              placeholder="What needs to change before this can continue?"></textarea>
+                </div>
+                <div class="row" style="gap:.5rem; flex-wrap:wrap;">
+                    <button type="button" class="button primary" @onclick="ApproveDecisionAsync" disabled="@_busy">
+                        @(decision.Kind == CompanyDecisionKind.Failure
+                            ? "Retry the unit"
+                            : "Approve and continue")
+                    </button>
+                    @if (decision.Kind == CompanyDecisionKind.UnitGate)
+                    {
+                        <button type="button" class="button danger" @onclick="RejectDecisionAsync" disabled="@_busy">
+                            Send back with feedback
+                        </button>
+                    }
+                    @if (decision.Kind == CompanyDecisionKind.Failure)
+                    {
+                        <button type="button" class="button" @onclick="SkipUnitAsync" disabled="@_busy">
+                            Skip the unit
+                        </button>
+                        <button type="button" class="button danger" @onclick="StopRunAsync" disabled="@_busy">
+                            Stop the run
+                        </button>
+                    }
+                </div>
+            </div>
+        </section>
+    }
+
     @if (_showSaveTemplate && _companyAccess.CanUsePersonalTemplates)
     {
         <section class="panel" style="margin-bottom:1rem;">
@@ -941,82 +1017,6 @@ else
             }
         </div>
     </details>
-
-    @if (_run is { Phase: CompanyPhase.AwaitingDecision, PendingDecision: { } decision })
-    {
-        <section class="panel" style="margin-top:1rem;">
-            <div class="panel-head">
-                <div>
-                    <div class="eyebrow">Decision needed</div>
-                    <h2>@decision.Subject</h2>
-                </div>
-                <span class="status running">@decision.Kind</span>
-            </div>
-            <div class="panel-body stack">
-                <div>@decision.Question</div>
-                @if (!string.IsNullOrWhiteSpace(decision.Context))
-                {
-                    <div class="small faint">@decision.Context</div>
-                }
-                @if (!string.IsNullOrWhiteSpace(decision.Proposal))
-                {
-                    <div class="company-message">
-                        <strong>Proposal</strong>
-                        <div class="company-message-body markdown">@MarkdownBody(decision.Proposal)</div>
-                    </div>
-                }
-                @if (!string.IsNullOrWhiteSpace(decision.Recommendation))
-                {
-                    <div class="small faint"><strong>Recommendation:</strong> @decision.Recommendation</div>
-                }
-                @if (decision.ArtifactPaths.Count > 0)
-                {
-                    <div class="stack" style="gap:.3rem;">
-                        @foreach (string path in decision.ArtifactPaths)
-                        {
-                            <div class="spread">
-                                <span class="mono small">@path</span>
-                                <div class="row">
-                                    @if (CanPreview(path))
-                                    {
-                                        <button type="button" class="button primary" @onclick="() => _previewPath = path">Preview</button>
-                                    }
-                                    <a class="button" href="@ArtifactUrl(path)" target="_blank" rel="noopener">Open</a>
-                                </div>
-                            </div>
-                        }
-                    </div>
-                }
-                <div class="field">
-                    <label class="field-label">Feedback to the Executive Assistant (optional)</label>
-                    <textarea class="input" rows="3" @bind="_decisionFeedback" @bind:event="oninput"
-                              placeholder="What needs to change before this can continue?"></textarea>
-                </div>
-                <div class="row" style="gap:.5rem; flex-wrap:wrap;">
-                    <button type="button" class="button primary" @onclick="ApproveDecisionAsync" disabled="@_busy">
-                        @(decision.Kind == CompanyDecisionKind.Failure
-                            ? "Retry the unit"
-                            : "Approve and continue")
-                    </button>
-                    @if (decision.Kind == CompanyDecisionKind.UnitGate)
-                    {
-                        <button type="button" class="button danger" @onclick="RejectDecisionAsync" disabled="@_busy">
-                            Send back with feedback
-                        </button>
-                    }
-                    @if (decision.Kind == CompanyDecisionKind.Failure)
-                    {
-                        <button type="button" class="button" @onclick="SkipUnitAsync" disabled="@_busy">
-                            Skip the unit
-                        </button>
-                        <button type="button" class="button danger" @onclick="StopRunAsync" disabled="@_busy">
-                            Stop the run
-                        </button>
-                    }
-                </div>
-            </div>
-        </section>
-    }
 
     @if (_run is { Phase: CompanyPhase.Completed })
     {
