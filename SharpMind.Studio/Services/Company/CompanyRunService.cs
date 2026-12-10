@@ -524,6 +524,17 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
                 {
                     CurrentUnitId = unit.Id,
                     CurrentActivity = $"Starting {unit.Name}...",
+                    Messages =
+                    [
+                        .. run.Messages,
+                        new CompanyMessage
+                        {
+                            Kind = CompanyMessageKind.Activity,
+                            Subject = "Activity",
+                            Body = $"Starting {unit.Name}...",
+                            TaskId = task.Id,
+                        },
+                    ],
                 };
                 runs.Save(run);
                 Notify();
@@ -532,10 +543,23 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
                     store, company, run, task, invoker, cts.Token,
                     activity =>
                     {
-                        run = (runs.Load(run.Id) ?? run) with
+                        CompanyRun latestRun = runs.Load(run.Id) ?? run;
+                        bool duplicate = latestRun.Messages.LastOrDefault(message =>
+                            message.Kind == CompanyMessageKind.Activity
+                            && message.TaskId == task.Id)?.Body == activity;
+                        run = latestRun with
                         {
                             CurrentUnitId = unit.Id,
                             CurrentActivity = activity,
+                            Messages = duplicate
+                                ? latestRun.Messages
+                                : [.. latestRun.Messages, new CompanyMessage
+                                {
+                                    Kind = CompanyMessageKind.Activity,
+                                    Subject = "Activity",
+                                    Body = activity,
+                                    TaskId = task.Id,
+                                }],
                         };
                         runs.Save(run);
                         Notify();

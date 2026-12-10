@@ -38,6 +38,7 @@ public enum CompanyMessageKind
     Escalation,
     Approval,
     Guidance,
+    Activity,
     Note,
 }
 

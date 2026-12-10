@@ -285,6 +285,22 @@ else
         </section>
     }
 
+    @if (_run?.PendingDecision is { } pendingDecision)
+    {
+        <section class="panel" style="margin-bottom:1rem; border-color:var(--accent);">
+            <div class="spread" style="align-items:center; gap:1rem;">
+                <div>
+                    <div class="eyebrow">Decision needed</div>
+                    <strong>@pendingDecision.Subject</strong>
+                    <div class="small faint">@pendingDecision.Question</div>
+                </div>
+                <button type="button" class="button primary" @onclick='() => SelectBoard("ceo")'>
+                    Open decision
+                </button>
+            </div>
+        </section>
+    }
+
     @if (_showSaveTemplate && _companyAccess.CanUsePersonalTemplates)
     {
         <section class="panel" style="margin-bottom:1rem;">
@@ -852,6 +868,13 @@ else
                                         </button>
                                         <button type="button" class="button danger" @onclick="StopRunAsync" disabled="@_busy">
                                             Stop the run
+                                        </button>
+                                        <button type="button" class="button" @onclick="ToggleEdit">
+                                            Edit company / tools
+                                        </button>
+                                        <button type="button" class="button" @onclick="RetryWithoutToolsAsync"
+                                                disabled="@_busy">
+                                            Retry without tools
                                         </button>
                                     }
                                 </div>
@@ -1455,6 +1478,7 @@ else
     private string _decisionFeedback = "";
     private string _guidanceDraft = "";
     private string? _selectedBoard;
+    private string? _lastDecisionId;
     private readonly Dictionary<string, string> _unitGuidanceDrafts =
         new(StringComparer.OrdinalIgnoreCase);
     private bool _repositoryBusy;
@@ -1658,6 +1682,17 @@ else
             _run = _runs.FirstOrDefault();
         else
             _run = _runs.First(run => run.Id == _run.Id);
+
+        string? decisionId = _run?.PendingDecision?.Id;
+        if (decisionId is not null && decisionId != _lastDecisionId)
+        {
+            _lastDecisionId = decisionId;
+            _selectedBoard = "ceo";
+        }
+        else if (decisionId is null)
+        {
+            _lastDecisionId = null;
+        }
         await Task.CompletedTask;
     }
 
@@ -2008,6 +2043,56 @@ else
         try
         {
             _run = await Runs.RejectDecisionAsync(_store, _run.Id, _decisionFeedback);
+            _decisionFeedback = "";
+            await ReloadRunsAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task RetryWithoutToolsAsync()
+    {
+        if (_store is null || _run?.PendingDecision is not { Kind: CompanyDecisionKind.Failure } decision)
+            return;
+
+        _busy = true;
+        _error = null;
+        try
+        {
+            CompanyDocument company = _store.Load();
+            CompanyUnit? unit = company.Unit(decision.UnitId ?? "");
+            if (unit is null)
+            {
+                _error = "The failed unit was not found.";
+                return;
+            }
+
+            var roleIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (!string.IsNullOrWhiteSpace(unit.ManagerRoleId))
+                roleIds.Add(unit.ManagerRoleId);
+            foreach (string roleId in unit.MemberRoleIds) roleIds.Add(roleId);
+
+            company = company with
+            {
+                Roles =
+                [
+                    .. company.Roles.Select(role => roleIds.Contains(role.Id)
+                        ? role with { AllowTools = false }
+                        : role),
+                ],
+            };
+            _store.Save(company);
+            if (_draftCompany is not null)
+                _draftCompany = _draftCompany with { Roles = company.Roles };
+
+            string note = "Retry with tools off for this unit.";
+            _run = await Runs.ApproveDecisionAsync(_store, _run.Id, note);
             _decisionFeedback = "";
             await ReloadRunsAsync();
         }
