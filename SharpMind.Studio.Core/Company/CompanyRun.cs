@@ -157,6 +157,12 @@ public sealed record CompanyRun
     /// <summary>Set by the CEO while executing; the run pauses after the current unit.</summary>
     public bool InterruptRequested { get; init; }
 
+    /// <summary>The unit currently being worked on, for the live team view.</summary>
+    public string? CurrentUnitId { get; init; }
+
+    /// <summary>A short live status such as "Gameplay Programmer is working".</summary>
+    public string CurrentActivity { get; init; } = "";
+
     /// <summary>Unit gates the CEO has already approved.</summary>
     public List<string> ApprovedUnitIds { get; init; } = [];
 

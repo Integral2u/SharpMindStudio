@@ -53,6 +53,11 @@ _Planned for 1.1.4._
   sit directly under the run status. Timeline and artifacts are collapsible. The
   Welcome page mode cards fit on one row and are taller. A role call that times
   out becomes a CEO retry/skip/stop decision instead of failing the whole run.
+  The Executive office also has a **standing instruction** box that appends a
+  permanent rule to the handbook; the Executive Assistant and every unit apply it
+  on every task. Next-cycle planning automatically includes the previous QA
+  report. Each team detail has a collapsible activity feed and a live line for the
+  role currently working.
 
 - **Company autonomy and alignment.** Every run now starts at a CEO gate by
   default, and a company can opt into Executive Assistant autonomy for run starts

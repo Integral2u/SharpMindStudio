@@ -72,6 +72,8 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
                     PendingDecision = FailureDecision(
                         company, failedTask, error, failedTask.ArtifactPaths),
                     Error = null,
+                    CurrentUnitId = null,
+                    CurrentActivity = "",
                     Messages =
                     [
                         .. run.Messages,
@@ -97,6 +99,8 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
                 Phase = CompanyPhase.Paused,
                 PendingDecision = null,
                 InterruptRequested = false,
+                CurrentUnitId = null,
+                CurrentActivity = "",
                 Error = "Execution stopped when the app closed. Resume to continue "
                     + "from the next pending unit.",
                 Tasks =
@@ -483,6 +487,8 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
                     {
                         InterruptRequested = false,
                         Phase = CompanyPhase.Paused,
+                        CurrentUnitId = null,
+                        CurrentActivity = "",
                     };
                     runs.Save(run);
                     Notify();
@@ -497,6 +503,8 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
                     {
                         Phase = CompanyPhase.AwaitingDecision,
                         PendingDecision = UnitGateDecision(gate.Unit, gate.Task),
+                        CurrentUnitId = null,
+                        CurrentActivity = "",
                     };
                     runs.Save(run);
                     Notify();
@@ -512,12 +520,26 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
                     ?? throw new InvalidOperationException(
                         $"Unit '{task.UnitId}' was not found.");
 
-                run = ReplaceTask(run, task.Id, task with { Status = CompanyTaskStatus.Running });
+                run = ReplaceTask(run, task.Id, task with { Status = CompanyTaskStatus.Running }) with
+                {
+                    CurrentUnitId = unit.Id,
+                    CurrentActivity = $"Starting {unit.Name}...",
+                };
                 runs.Save(run);
                 Notify();
 
                 UnitRun result = await RunUnitAsync(
-                    store, company, run, task, invoker, cts.Token).ConfigureAwait(false);
+                    store, company, run, task, invoker, cts.Token,
+                    activity =>
+                    {
+                        run = (runs.Load(run.Id) ?? run) with
+                        {
+                            CurrentUnitId = unit.Id,
+                            CurrentActivity = activity,
+                        };
+                        runs.Save(run);
+                        Notify();
+                    }).ConfigureAwait(false);
 
                 // Keep any guidance or interrupt that arrived while the unit ran.
                 CompanyRun latest = runs.Load(run.Id) ?? run;
@@ -543,6 +565,8 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
                 };
                 run = ReplaceTask(latest, task.Id, done) with
                 {
+                    CurrentUnitId = null,
+                    CurrentActivity = "",
                     Messages = [.. latest.Messages, .. result.Messages],
                     ArtifactPaths = [.. latest.ArtifactPaths.Union(
                         result.Artifacts, StringComparer.OrdinalIgnoreCase)],
@@ -697,6 +721,8 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
                 Phase = CompanyPhase.Stopped,
                 Error = "Stopped.",
                 InterruptRequested = false,
+                CurrentUnitId = null,
+                CurrentActivity = "",
             };
             runs.Save(run);
             Notify();
@@ -709,6 +735,8 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
                 Phase = CompanyPhase.Failed,
                 Error = ex.Message,
                 InterruptRequested = false,
+                CurrentUnitId = null,
+                CurrentActivity = "",
             };
             runs.Save(run);
             Notify();
@@ -726,7 +754,8 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
         CompanyRun run,
         CompanyTask task,
         ICompanyAgentInvoker invoker,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Action<string>? reportActivity = null)
     {
         CompanyUnit unit = company.Unit(task.UnitId)
             ?? throw new InvalidOperationException($"Unit '{task.UnitId}' was not found.");
@@ -806,6 +835,7 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
             string result;
             try
             {
+                reportActivity?.Invoke($"{role.Title} is working on {task.Title}...");
                 result = await invoker.RunAsync(
                     new CompanyAgentRequest(
                         company, store, role, unit, agent, run.Directive, prompt,
@@ -957,6 +987,7 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
             string synthesis;
             try
             {
+                reportActivity?.Invoke($"{manager.Title} is consolidating {unit.Name}...");
                 synthesis = await invoker.RunAsync(
                     new CompanyAgentRequest(
                         company, store, manager, unit, managerAgent,
@@ -1562,6 +1593,8 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
         };
         run = ReplaceTask(run, task.Id, failedTask) with
         {
+            CurrentUnitId = null,
+            CurrentActivity = "",
             Messages = [.. run.Messages, .. result.Messages],
             ArtifactPaths = [.. run.ArtifactPaths.Union(
                 result.Artifacts, StringComparer.OrdinalIgnoreCase)],
@@ -2019,6 +2052,25 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
         {
             text.AppendLine("Executive report:");
             text.AppendLine(Truncate(report, 8000));
+        }
+        string? qaPath = previous.ArtifactPaths.FirstOrDefault(path =>
+            path.Contains("unit-qa", StringComparison.OrdinalIgnoreCase)
+            && path.EndsWith(".md", StringComparison.OrdinalIgnoreCase));
+        if (qaPath is not null)
+        {
+            try
+            {
+                string full = CompanyArtifacts.Resolve(store, qaPath);
+                if (File.Exists(full))
+                {
+                    text.AppendLine("Previous QA report:");
+                    text.AppendLine(Truncate(File.ReadAllText(full), 4000));
+                }
+            }
+            catch
+            {
+                // The artifact path is still in the list below.
+            }
         }
         if (previous.ArtifactPaths.Count > 0)
         {

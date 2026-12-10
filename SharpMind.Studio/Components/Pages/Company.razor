@@ -342,6 +342,14 @@ else
                         Shown by the Use example link under the directive box. Adapt it to this company.
                     </span>
                 </div>
+                <div class="field">
+                    <label class="field-label">Standing instructions / handbook</label>
+                    <textarea class="input" rows="6" @bind="_handbookDraft" @bind:event="oninput"
+                              placeholder="Permanent instructions for the Executive Assistant and every unit."></textarea>
+                    <span class="small faint">
+                        Sent to the Executive Assistant and every unit on every task.
+                    </span>
+                </div>
                 <div class="row" style="gap:.6rem; align-items:flex-end; flex-wrap:wrap;">
                     <div class="field">
                         <label class="field-label">Run start</label>
@@ -748,6 +756,11 @@ else
                                 <div class="eyebrow">@UnitName(unitId)</div>
                                 <strong>@RoleTitle(unitTask.OwnerRoleId)</strong>
                                 <span class="status @UnitStatusClass(unitId)">@UnitStatusLabel(unitId)</span>
+                                @if (_run.CurrentUnitId == unitId
+                                    && !string.IsNullOrWhiteSpace(_run.CurrentActivity))
+                                {
+                                    <span class="small faint">@_run.CurrentActivity</span>
+                                }
                                 @if (UnitNeedsApproval(unitId))
                                 {
                                     <span class="small faint">CEO approval needed</span>
@@ -948,6 +961,24 @@ else
                                 </button>
                             </div>
                         </div>
+                        <div class="field">
+                            <label class="field-label">Standing instruction for the Executive Assistant</label>
+                            <textarea class="input" rows="2" @bind="_standingInstructionDraft" @bind:event="oninput"
+                                      placeholder="For example: append each new game to the README and keep the previous entries."></textarea>
+                            <div class="row" style="margin-top:.4rem;">
+                                <button type="button" class="button" @onclick="SaveStandingInstructionAsync"
+                                        disabled="@(_busy || string.IsNullOrWhiteSpace(_standingInstructionDraft))">
+                                    Save standing instruction
+                                </button>
+                                @if (!string.IsNullOrWhiteSpace(_standingStatus))
+                                {
+                                    <span class="small faint">@_standingStatus</span>
+                                }
+                            </div>
+                            <span class="small faint">
+                                Permanent. It is added to the handbook and every future prompt.
+                            </span>
+                        </div>
                         <div class="eyebrow">Plan tasks</div>
                         @foreach (CompanyTask task in _run.Plan.Tasks)
                         {
@@ -969,6 +1000,34 @@ else
                             </div>
                             <span class="status @TaskClass(task.Status)">@TaskQuality(task)</span>
                         </div>
+                        @if (_run.CurrentUnitId == task.UnitId
+                            && task.Status == CompanyTaskStatus.Running
+                            && !string.IsNullOrWhiteSpace(_run.CurrentActivity))
+                        {
+                            <div class="small">
+                                <span class="spinner-ring"></span> @_run.CurrentActivity
+                            </div>
+                        }
+                        <details class="settings-collapsible" open="@(_run.CurrentUnitId == task.UnitId)">
+                            <summary class="small">Activity (@UnitActivity(task.UnitId).Count)</summary>
+                            <div class="stack" style="gap:.35rem; margin-top:.4rem;">
+                                @if (UnitActivity(task.UnitId).Count == 0)
+                                {
+                                    <div class="small faint">No activity yet.</div>
+                                }
+                                @foreach (CompanyMessage activity in UnitActivity(task.UnitId).TakeLast(20))
+                                {
+                                    <div class="company-message @MessageClass(activity.Kind)">
+                                        <div class="spread">
+                                            <strong>@activity.Subject</strong>
+                                            <span class="small faint">@activity.Kind · @activity.CreatedUtc.ToLocalTime().ToString("HH:mm:ss")</span>
+                                        </div>
+                                        <div class="small faint">@RoleTitle(activity.FromRoleId) → @(string.IsNullOrWhiteSpace(activity.ToRoleId) ? "CEO" : RoleTitle(activity.ToRoleId))</div>
+                                        <div class="company-message-body markdown">@MarkdownBody(activity.Body)</div>
+                                    </div>
+                                }
+                            </div>
+                        </details>
                         <div class="field">
                             <label class="field-label">Guidance for @UnitName(task.UnitId)</label>
                             <textarea class="input" rows="2" value="@UnitGuidanceDraft(task.UnitId)"
@@ -1385,6 +1444,9 @@ else
     private string? _previewPath;
     private string _newName = "";
     private string _missionDraft = "";
+    private string _handbookDraft = "";
+    private string _standingInstructionDraft = "";
+    private string _standingStatus = "";
     private string _newUnitName = "";
     private string _newUnitParent = "";
     private string _newAgentName = "";
@@ -1551,6 +1613,8 @@ else
         _draftAgents = _store.Agents.Load();
         _nameDraft = _draftCompany.Name;
         _missionDraft = _draftCompany.Mission;
+        _handbookDraft = _store.ReadHandbook();
+        _standingStatus = "";
         _repositoryStatus = _draftCompany.Repository.LastStatus;
         _showAllUnits.Clear();
         foreach (string unit in _draftCompany.ShowAllUnits) _showAllUnits.Add(unit);
@@ -1789,6 +1853,11 @@ else
             ?? _draftCompany?.Role(message.ToRoleId);
         return role?.UnitId;
     }
+
+    private IReadOnlyList<CompanyMessage> UnitActivity(string unitId) =>
+        _run is null
+            ? []
+            : [.. _run.Messages.Where(message => MessageUnit(message) == unitId)];
 
     private CompanyMessage? PlanSummaryMessage() =>
         _run?.Messages.LastOrDefault(message =>
@@ -2159,6 +2228,19 @@ else
         }
     }
 
+    private async Task SaveStandingInstructionAsync()
+    {
+        if (_store is null || string.IsNullOrWhiteSpace(_standingInstructionDraft)) return;
+        string note = _standingInstructionDraft.Trim();
+        string handbook = _store.ReadHandbook();
+        string entry = $"\n\n## Standing instruction — {DateTimeOffset.Now:yyyy-MM-dd HH:mm}\n\n{note}\n";
+        _store.WriteHandbook(handbook.TrimEnd() + entry);
+        _handbookDraft = _store.ReadHandbook();
+        _standingInstructionDraft = "";
+        _standingStatus = "Standing instruction saved.";
+        await Task.CompletedTask;
+    }
+
     private async Task AskToPublishAsync()
     {
         if (_store is null || _run is null) return;
@@ -2254,6 +2336,7 @@ else
 
         _store.Save(candidate);
         _store.Agents.Save(_draftAgents);
+        _store.WriteHandbook(_handbookDraft);
         _draftCompany = _store.Load();
         _editing = false;
         _error = null;

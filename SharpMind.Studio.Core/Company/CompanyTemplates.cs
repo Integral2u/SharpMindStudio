@@ -366,9 +366,11 @@ public static class CompanyTemplates
                 + "to the company repository.",
             Principles =
                 "Keep scope small. One clear arcade loop beats many shallow systems. "
-                + "Every game is a single self-contained HTML file. Write the game and a "
-                + "clear README into the repository, and nothing else. Every task produces "
-                + "an artifact. External spend is always the CEO's call.",
+                + "Every game is a single self-contained HTML file. Keep the repository "
+                + "README as an append-only catalogue: add each new game and never remove "
+                + "earlier entries. Use the previous QA report when planning the next "
+                + "cycle. Every task produces an artifact. External spend is always the "
+                + "CEO's call.",
             ExampleDirective = RetroArcadeExample,
             ExecutiveRoleId = eaRole.Id,
             External = new CompanyExternalPolicy(),

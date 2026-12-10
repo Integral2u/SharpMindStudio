@@ -788,6 +788,29 @@ public sealed class CompanyRunTests : IDisposable
             message.Subject.Contains("held the publish", StringComparison.OrdinalIgnoreCase));
     }
 
+    [Fact]
+    public async Task NextCycle_IncludesThePreviousQaReport()
+    {
+        CompanyStore store = CompanyWorkspaces.CreateFromTemplate(
+            CompanyTemplates.EntertainmentGame());
+        var invoker = new FakeInvoker();
+        var service = NewService(invoker);
+
+        CompanyRun first = await RunToCompletionAsync(
+            service, store, await service.PlanAsync(store, "Design a tiny 2D game."));
+        string qa = $"Artifacts/{first.Id}/unit-qa/role-playtest.md";
+        File.WriteAllText(
+            CompanyArtifacts.Resolve(store, qa),
+            "# QA report\n\nNOT READY: fix the README before publishing.");
+
+        invoker.Prompts.Clear();
+        await service.PlanAsync(store, "Plan a simple racing game.", first.Id);
+
+        Assert.Contains(invoker.Prompts, prompt =>
+            prompt.Contains("Previous QA report", StringComparison.OrdinalIgnoreCase)
+            && prompt.Contains("NOT READY", StringComparison.OrdinalIgnoreCase));
+    }
+
     private static CompanyRunService NewService(
         ICompanyAgentInvoker invoker,
         ICompanyRepositoryPublisher? publisher = null)

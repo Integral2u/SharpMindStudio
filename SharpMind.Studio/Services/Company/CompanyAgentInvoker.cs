@@ -238,6 +238,9 @@ public sealed class CompanyAgentInvoker(
         text.AppendLine();
         text.AppendLine("Company handbook:");
         text.AppendLine(Truncate(request.Store.ReadHandbook(), 6000));
+        text.AppendLine(
+            "Standing instructions in the handbook are permanent. Apply them to every "
+            + "plan, report and publish decision; do not ask the CEO to repeat them.");
         text.AppendLine("Decisions:");
         text.AppendLine(Truncate(request.Store.ReadDecisions(), 3000));
         text.AppendLine();
