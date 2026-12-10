@@ -857,6 +857,31 @@ else
                                 </div>
                             </div>
                         }
+                        else if (_run.Phase == CompanyPhase.AwaitingApproval)
+                        {
+                            <div class="small faint">
+                                The plan is waiting for your approval. Review it below.
+                            </div>
+                            @if (PlanSummaryMessage() is { } planSummary)
+                            {
+                                <div class="company-message is-decision">
+                                    <div class="spread">
+                                        <strong>@planSummary.Subject</strong>
+                                        <span class="small faint">Executive Assistant → CEO</span>
+                                    </div>
+                                    <div class="company-message-body markdown">@MarkdownBody(planSummary.Body)</div>
+                                </div>
+                            }
+                            <div class="eyebrow">Unit plan</div>
+                            @foreach (CompanyTask planTask in _run.Plan.Tasks)
+                            {
+                                <button type="button" class="company-plan-row" @onclick="() => SelectBoard(planTask.UnitId)">
+                                    <span><strong>@UnitName(planTask.UnitId)</strong> · @planTask.Title</span>
+                                    <span class="status @TaskClass(planTask.Status)">@TaskQuality(planTask)</span>
+                                    <span class="small faint" style="grid-column:1 / -1;">@planTask.Deliverable</span>
+                                </button>
+                            }
+                        }
                         else
                         {
                             <div class="small faint">No decision is waiting.</div>
