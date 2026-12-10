@@ -22,6 +22,7 @@
 @inject SharpMind.Studio.Services.StudioDeviceAccess DeviceAccess
 @inject SharpMind.Studio.Services.ShareService Shares
 @inject CompanyEntitlementService CompanyEntitlements
+@inject CompanyRunService CompanyRuns
 @inject RegistrySession Session
 
 <div class="studio-root" data-theme="@Theme.Theme" data-appearance="@Theme.Appearance" style="@Theme.CssVariables">
@@ -254,9 +255,9 @@
                 <div class="nav-chat-row">
                     <NavLink class="nav-link" href="company">
                         <span class="nav-index">05</span> Companies
-                        @if (_companyList.Count > 0)
+                        @if (_companyList.Any(company => CompanyRuns.IsRunning(company.Id)))
                         {
-                            <span class="nav-badge" title="@_companyAccess.Label">@_companyList.Count</span>
+                            <span class="spinner-ring" title="Company run active"></span>
                         }
                     </NavLink>
                     <button type="button" class="nav-expand" @onclick="ToggleCompanies"
@@ -280,9 +281,22 @@
                                 <div class="nav-chat-item">
                                     <div class="nav-chat-main">
                                         <a href="/company?id=@company.Id" class="nav-chat-link"
-                                           title="@company.Mission">@company.Name</a>
+                                           title="@company.Mission">
+                                            @company.Name
+                                            @if (CompanyRuns.IsRunning(company.Id))
+                                            {
+                                                <span class="spinner-ring" title="Company run active"></span>
+                                            }
+                                        </a>
                                         <div class="nav-chat-preview">
-                                            @company.Units unit(s) · @company.Roles role(s)
+                                            @if (CompanyRuns.IsRunning(company.Id))
+                                            {
+                                                <span class="status running">running</span>
+                                            }
+                                            else
+                                            {
+                                                <text>@company.Units unit(s) · @company.Roles role(s)</text>
+                                            }
                                         </div>
                                     </div>
                                 </div>
@@ -588,6 +602,7 @@
         Training.Changed += OnBackgroundChanged;
         Rehearsal.Changed += OnBackgroundChanged;
         Exam.Changed += OnBackgroundChanged;
+        CompanyRuns.Changed += OnBackgroundChanged;
         Workspace.ProjectChanged += OnWorkspaceChanged;
         Nav.LocationChanged += OnLocationChanged;
         Compute.Changed += OnComputeChanged;
@@ -612,6 +627,7 @@
         Training.Changed -= OnBackgroundChanged;
         Rehearsal.Changed -= OnBackgroundChanged;
         Exam.Changed -= OnBackgroundChanged;
+        CompanyRuns.Changed -= OnBackgroundChanged;
         Workspace.ProjectChanged -= OnWorkspaceChanged;
         Nav.LocationChanged -= OnLocationChanged;
         Compute.Changed -= OnComputeChanged;

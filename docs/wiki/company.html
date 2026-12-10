@@ -187,15 +187,16 @@
                 <li>Paste an HTTPS, SSH or local URL. The branch is optional; blank uses the repository default.</li>
                 <li>Press <strong>Connect repository</strong>. The first connect clones; later connects pull.</li>
                 <li>Run a directive. The company writes the deliverable into the repository.</li>
-                <li>Press <strong>Publish this run</strong>, or enable <strong>auto-publish</strong>.</li>
+                <li>Finish the run. The CEO gets a <strong>publish decision</strong>: approve it to publish and finish, or hold it. With autonomy enabled, the Executive Assistant can decide.</li>
             </ol>
             <p>
-                If the units did not write into the repository, the app stages the
-                playable prototype and executive report under
-                <span class="mono">deliverables/&lt;slug&gt;/</span> and adds a README
-                entry. Work the units already published keeps its own structure.
-                Authentication uses the machine's git credentials or SSH agent; no token
-                is stored in the company document.
+                Each cycle publishes into its own folder and appends a line to the
+                repository README, so the repository grows into a catalogue instead of
+                replacing the previous game. If the units did not write into the
+                repository, the app stages the playable prototype and executive report
+                under <span class="mono">deliverables/&lt;name&gt;/</span>. Authentication
+                uses the machine's git credentials or SSH agent; no token is stored in the
+                company document.
             </p>
             <p>
                 SharpMind's own Entertainment company publishes to

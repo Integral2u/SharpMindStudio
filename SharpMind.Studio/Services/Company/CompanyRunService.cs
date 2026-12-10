@@ -595,13 +595,6 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
                 };
             }
 
-            run = run with
-            {
-                Phase = CompanyPhase.Completed,
-                CompletedUtc = DateTimeOffset.UtcNow,
-            };
-            runs.Save(run);
-
             // The first run is the one that needs a CEO plan approval. Later
             // directives can use the established plan shape.
             bool companyChanged = false;
@@ -611,19 +604,88 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
                 companyChanged = true;
             }
 
-            if (company.Repository.IsConfigured && company.Repository.AutoPublish)
+            if (company.Repository.IsConfigured)
             {
-                CompanyRepositoryService? repositories = scope.ServiceProvider
-                    .GetService<CompanyRepositoryService>();
-                if (repositories is not null)
+                StudioAgentDefinition? publishAgent = executive is null
+                    ? null
+                    : FindAgent(store, executive);
+                bool eaPublishes =
+                    company.Autonomy.PublishApproval == CompanyStartApproval.EaDecides
+                    && executive is { Authority: CompanyAuthority.Decide }
+                    && publishAgent is not null;
+
+                if (eaPublishes)
                 {
-                    CompanyRepositoryResult published = await repositories.PublishAsync(
-                        store, company, run, cts.Token).ConfigureAwait(false);
-                    company = company with { Repository = published.Repository };
-                    companyChanged = true;
+                    string decision = await EaPublishDecisionAsync(
+                        company, store, run, executive!, publishAgent!, invoker, cts.Token)
+                        .ConfigureAwait(false);
+                    run = run with
+                    {
+                        Messages =
+                        [
+                            .. run.Messages,
+                            new CompanyMessage
+                            {
+                                FromRoleId = executive!.Id,
+                                Kind = CompanyMessageKind.Decision,
+                                Subject = "EA publish decision",
+                                Body = decision,
+                            },
+                        ],
+                    };
+                    runs.Save(run);
+                    Notify();
+
+                    if (decision.Contains("PUBLISH: approve", StringComparison.OrdinalIgnoreCase))
+                    {
+                        CompanyRepositoryResult published = await PublishRunAsync(
+                            scope.ServiceProvider, store, company, run, cts.Token)
+                            .ConfigureAwait(false);
+                        company = company with { Repository = published.Repository };
+                        companyChanged = true;
+                        if (published.Ok)
+                        {
+                            run = run with
+                            {
+                                Phase = CompanyPhase.Completed,
+                                CompletedUtc = DateTimeOffset.UtcNow,
+                                Messages = [.. run.Messages, PublishMessage(published)],
+                            };
+                            runs.Save(run);
+                            if (companyChanged) store.Save(company);
+                            Notify();
+                            return run;
+                        }
+
+                        run = run with
+                        {
+                            Phase = CompanyPhase.AwaitingDecision,
+                            PendingDecision = PublishDecision(company, run, published.Message),
+                        };
+                        runs.Save(run);
+                        if (companyChanged) store.Save(company);
+                        Notify();
+                        return run;
+                    }
                 }
+
+                run = run with
+                {
+                    Phase = CompanyPhase.AwaitingDecision,
+                    PendingDecision = PublishDecision(company, run, ""),
+                };
+                runs.Save(run);
+                if (companyChanged) store.Save(company);
+                Notify();
+                return run;
             }
 
+            run = run with
+            {
+                Phase = CompanyPhase.Completed,
+                CompletedUtc = DateTimeOffset.UtcNow,
+            };
+            runs.Save(run);
             if (companyChanged) store.Save(company);
             Notify();
             return run;
@@ -838,6 +900,28 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
 
             if (!wrotePrototype)
                 CompanyArtifacts.Ensure(store, artifactPath, result);
+
+            // A unit may write its real deliverable with a tool and return only a
+            // short status. Use the artifact for the report/result so the EA and
+            // CEO see the review, not "I'll start by examining".
+            if (!prototype)
+            {
+                string storedPath = CompanyArtifacts.Resolve(store, artifactPath);
+                if (File.Exists(storedPath))
+                {
+                    string stored = await File.ReadAllTextAsync(
+                        storedPath, cancellationToken).ConfigureAwait(false);
+                    if (stored.Length > result.Length
+                        && (result.Length < 400
+                            || result.Contains(
+                                "I'll start by examining",
+                                StringComparison.OrdinalIgnoreCase)))
+                    {
+                        result = stored;
+                    }
+                }
+            }
+
             artifacts.Add(artifactPath);
             summaries.Add($"{role.Title}: {result}");
             messages.Add(new CompanyMessage
@@ -1020,6 +1104,33 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
                 break;
             }
 
+            case CompanyDecisionKind.Publish:
+            {
+                CompanyDocument company = store.Load();
+                using var scope = scopes.CreateScope();
+                CompanyRepositoryResult published = await PublishRunAsync(
+                    scope.ServiceProvider, store, company, run, cancellationToken)
+                    .ConfigureAwait(false);
+                company = company with { Repository = published.Repository };
+                store.Save(company);
+                run = run with
+                {
+                    Phase = published.Ok
+                        ? CompanyPhase.Completed
+                        : CompanyPhase.AwaitingDecision,
+                    CompletedUtc = published.Ok
+                        ? DateTimeOffset.UtcNow
+                        : run.CompletedUtc,
+                    PendingDecision = published.Ok
+                        ? null
+                        : PublishDecision(company, run, published.Message),
+                    Messages = [.. run.Messages, PublishMessage(published)],
+                };
+                runs.Save(run);
+                Notify();
+                return run;
+            }
+
             default:
                 run = run with
                 {
@@ -1058,6 +1169,29 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
         string note = string.IsNullOrWhiteSpace(feedback)
             ? "The CEO sent this back for another pass."
             : feedback.Trim();
+
+        if (decision.Kind == CompanyDecisionKind.Publish)
+        {
+            run = run with
+            {
+                Phase = CompanyPhase.Completed,
+                CompletedUtc = DateTimeOffset.UtcNow,
+                PendingDecision = null,
+                Messages =
+                [
+                    .. run.Messages,
+                    new CompanyMessage
+                    {
+                        Kind = CompanyMessageKind.Decision,
+                        Subject = "CEO held the publish",
+                        Body = note,
+                    },
+                ],
+            };
+            runs.Save(run);
+            Notify();
+            return run;
+        }
 
         if (decision.Kind == CompanyDecisionKind.Failure)
         {
@@ -1325,6 +1459,47 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
         return Task.FromResult(run);
     }
 
+    /// <summary>
+    /// Turns a completed, unpublished run into a CEO publish decision. Used for
+    /// runs finished before publish became part of the flow.
+    /// </summary>
+    public Task<CompanyRun> RequestPublishDecisionAsync(
+        CompanyStore store,
+        string runId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        ArgumentException.ThrowIfNullOrWhiteSpace(runId);
+
+        CompanyDocument company = store.Load();
+        if (!company.Repository.IsConfigured)
+            throw new InvalidOperationException("The company has no repository configured.");
+        var runs = new CompanyRunStore(store.Root);
+        CompanyRun run = runs.Load(runId)
+            ?? throw new InvalidOperationException("The company run was not found.");
+        if (run.Phase != CompanyPhase.Completed)
+            throw new InvalidOperationException("Only a completed run can request a publish decision.");
+
+        run = run with
+        {
+            Phase = CompanyPhase.AwaitingDecision,
+            PendingDecision = PublishDecision(company, run, ""),
+            Messages =
+            [
+                .. run.Messages,
+                new CompanyMessage
+                {
+                    Kind = CompanyMessageKind.Decision,
+                    Subject = "Publish requested",
+                    Body = "The CEO asked for a publish decision on this run.",
+                },
+            ],
+        };
+        runs.Save(run);
+        Notify();
+        return Task.FromResult(run);
+    }
+
     /// <summary>Resumes a paused, stopped or failed run with optional new guidance.</summary>
     public async Task<CompanyRun> ResumeAsync(
         CompanyStore store,
@@ -1557,6 +1732,89 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
             ArtifactPaths = [.. artifacts],
             Options = ["Retry the unit", "Skip the unit", "Stop the run"],
         };
+    }
+
+    private static CompanyDecision PublishDecision(
+        CompanyDocument company,
+        CompanyRun run,
+        string error)
+    {
+        string? prototype = run.ArtifactPaths.FirstOrDefault(path =>
+            path.EndsWith("prototype/index.html", StringComparison.OrdinalIgnoreCase));
+        return new CompanyDecision
+        {
+            Kind = CompanyDecisionKind.Publish,
+            Subject = "Publish this cycle?",
+            Question = "Publish the deliverable and README entry to the company repository, "
+                + "or hold it?",
+            Recommendation = string.IsNullOrWhiteSpace(error)
+                ? "Publish the playable build and update the repository README index."
+                : "The publish attempt failed: " + error,
+            Context = company.Repository.Url,
+            ArtifactPaths = prototype is null ? [] : [prototype],
+            Options = ["Publish and finish", "Hold"],
+        };
+    }
+
+    private static CompanyMessage PublishMessage(CompanyRepositoryResult published) => new()
+    {
+        Kind = published.Ok ? CompanyMessageKind.Approval : CompanyMessageKind.Note,
+        Subject = published.Ok ? "Published to the repository" : "Publish failed",
+        Body = published.Message
+            + (string.IsNullOrWhiteSpace(published.Repository.LastCommit)
+                ? ""
+                : $" Commit {published.Repository.LastCommit}."),
+    };
+
+    private static async Task<CompanyRepositoryResult> PublishRunAsync(
+        IServiceProvider services,
+        CompanyStore store,
+        CompanyDocument company,
+        CompanyRun run,
+        CancellationToken cancellationToken)
+    {
+        ICompanyRepositoryPublisher? publisher = services
+            .GetService<ICompanyRepositoryPublisher>();
+        if (publisher is null)
+        {
+            return new CompanyRepositoryResult(
+                false, "Repository publishing is not available.", company.Repository);
+        }
+
+        return await publisher.PublishAsync(store, company, run, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    private static async Task<string> EaPublishDecisionAsync(
+        CompanyDocument company,
+        CompanyStore store,
+        CompanyRun run,
+        CompanyRole executive,
+        StudioAgentDefinition eaAgent,
+        ICompanyAgentInvoker invoker,
+        CancellationToken cancellationToken)
+    {
+        string report = run.Messages
+            .LastOrDefault(message =>
+                message.Kind == CompanyMessageKind.Report
+                && message.Subject.Equals(
+                    "Executive report", StringComparison.OrdinalIgnoreCase))?.Body
+            ?? "";
+        string prompt =
+            $"The run is complete. The company repository is {company.Repository.Url}.\n\n"
+            + (report.Length > 0
+                ? $"Executive report:\n{Truncate(report, 5000)}\n\n"
+                : "")
+            + "Decide whether to publish this cycle. Approve only when the deliverable "
+            + "is complete, the repository README is updated, and nothing external or "
+            + "over budget is involved. Reply with exactly one line: "
+            + "PUBLISH: approve or PUBLISH: hold.";
+        string answer = await invoker.RunAsync(
+            new CompanyAgentRequest(
+                company, store, executive, company.Unit(executive.UnitId), eaAgent,
+                run.Directive, prompt, AllowTools: false),
+            cancellationToken).ConfigureAwait(false);
+        return IsEmptyAnswer(answer) ? "PUBLISH: hold" : answer.Trim();
     }
 
     private static async Task<string> EaStartDecisionAsync(

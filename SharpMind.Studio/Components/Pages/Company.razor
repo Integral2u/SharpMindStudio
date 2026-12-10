@@ -360,6 +360,14 @@ else
                         </select>
                     </div>
                     <div class="field">
+                        <label class="field-label">Publish</label>
+                        <select class="input" value="@company.Autonomy.PublishApproval"
+                                @onchange="e => UpdateAutonomy(a => a with { PublishApproval = ParseStartApproval(e) })">
+                            <option value="AskCeo">Ask the CEO</option>
+                            <option value="EaDecides">Executive Assistant decides</option>
+                        </select>
+                    </div>
+                    <div class="field">
                         <label class="field-label">Max retries</label>
                         <input class="input" type="number" min="0" max="1"
                                value="@company.Autonomy.MaxRetries"
@@ -795,20 +803,33 @@ else
                                     </div>
                                 }
                                 <div class="field">
-                                    <label class="field-label">Feedback to the Executive Assistant (optional)</label>
+                                    <label class="field-label">
+                                        @(decision.Kind == CompanyDecisionKind.Publish
+                                            ? "Publish note (optional)"
+                                            : "Feedback to the Executive Assistant (optional)")
+                                    </label>
                                     <textarea class="input" rows="3" @bind="_decisionFeedback" @bind:event="oninput"
                                               placeholder="What needs to change before this can continue?"></textarea>
                                 </div>
                                 <div class="row" style="gap:.5rem; flex-wrap:wrap;">
                                     <button type="button" class="button primary" @onclick="ApproveDecisionAsync" disabled="@_busy">
-                                        @(decision.Kind == CompanyDecisionKind.Failure
-                                            ? "Retry the unit"
-                                            : "Approve and continue")
+                                        @(decision.Kind switch
+                                        {
+                                            CompanyDecisionKind.Failure => "Retry the unit",
+                                            CompanyDecisionKind.Publish => "Publish and finish",
+                                            _ => "Approve and continue",
+                                        })
                                     </button>
                                     @if (decision.Kind == CompanyDecisionKind.UnitGate)
                                     {
                                         <button type="button" class="button danger" @onclick="RejectDecisionAsync" disabled="@_busy">
                                             Send back with feedback
+                                        </button>
+                                    }
+                                    @if (decision.Kind == CompanyDecisionKind.Publish)
+                                    {
+                                        <button type="button" class="button" @onclick="RejectDecisionAsync" disabled="@_busy">
+                                            Hold the publish
                                         </button>
                                     }
                                     @if (decision.Kind == CompanyDecisionKind.Failure)
@@ -826,6 +847,20 @@ else
                         else
                         {
                             <div class="small faint">No decision is waiting.</div>
+                            @if (_run.Phase == CompanyPhase.Completed
+                                && _draftCompany.Repository.IsConfigured
+                                && _draftCompany.Repository.LastPublishedUtc is null)
+                            {
+                                <div class="row">
+                                    <button type="button" class="button primary" @onclick="AskToPublishAsync"
+                                            disabled="@(_busy || _repositoryBusy)">
+                                        Request publish decision
+                                    </button>
+                                    <span class="small faint">
+                                        The CEO chooses whether this cycle is published.
+                                    </span>
+                                </div>
+                            }
                         }
                         @if (!string.IsNullOrWhiteSpace(_run.LockedConcept))
                         {
@@ -1068,11 +1103,6 @@ else
                 Leave the branch blank to use the repository's default branch. The company
                 decides the repository structure; put any structure guidance in the mission.
             </div>
-            <label class="tool-toggle small">
-                <input type="checkbox" checked="@_draftCompany.Repository.AutoPublish"
-                       @onchange="e => UpdateRepository(r => r with { AutoPublish = e.Value is true })" />
-                <span>Commit and push automatically when a run completes</span>
-            </label>
             <div class="row" style="gap:.5rem; flex-wrap:wrap;">
                 <button type="button" class="button" @onclick="ConnectRepositoryAsync"
                         disabled="@_repositoryBusy">
@@ -1080,13 +1110,6 @@ else
                         ? "Connect repository"
                         : "Update repository")
                 </button>
-                @if (_run is { Phase: CompanyPhase.Completed })
-                {
-                    <button type="button" class="button primary" @onclick="PublishRepositoryAsync"
-                            disabled="@_repositoryBusy">
-                        Publish this run
-                    </button>
-                }
                 <button type="button" class="button" @onclick="SaveRepository"
                         disabled="@_repositoryBusy">
                     Save settings
@@ -1174,11 +1197,9 @@ else
                 <div class="row" style="gap:.5rem; flex-wrap:wrap;">
                     @if (_draftCompany.Repository.IsConfigured)
                     {
-                        <button type="button" class="button primary" @onclick="PublishRepositoryAsync"
-                                disabled="@_repositoryBusy">
-                            @(string.IsNullOrWhiteSpace(_draftCompany.Repository.LastCommit)
-                                ? "Publish to repository"
-                                : "Publish again")
+                        <button type="button" class="button primary" @onclick="AskToPublishAsync"
+                                disabled="@(_busy || _repositoryBusy)">
+                            Publish decision
                         </button>
                     }
                     <button type="button" class="button" @onclick="ToggleEdit">
@@ -2138,21 +2159,16 @@ else
         }
     }
 
-    private async Task PublishRepositoryAsync()
+    private async Task AskToPublishAsync()
     {
-        if (_store is null || _draftCompany is null || _run is null) return;
-        _repositoryBusy = true;
+        if (_store is null || _run is null) return;
+        _busy = true;
         _error = null;
         try
         {
-            SaveRepository();
-            CompanyDocument company = _store.Load();
-            CompanyRepositoryResult result = await Repositories.PublishAsync(
-                _store, company, _run);
-            company = company with { Repository = result.Repository };
-            _store.Save(company);
-            _draftCompany = _draftCompany with { Repository = result.Repository };
-            _repositoryStatus = result.Message;
+            _run = await Runs.RequestPublishDecisionAsync(_store, _run.Id);
+            _selectedBoard = "ceo";
+            await ReloadRunsAsync();
         }
         catch (Exception ex)
         {
@@ -2160,7 +2176,7 @@ else
         }
         finally
         {
-            _repositoryBusy = false;
+            _busy = false;
         }
     }
 

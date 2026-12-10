@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Net;
 using System.Text.RegularExpressions;
 using SharpMind.Studio.Core.Company;
 
@@ -11,6 +12,16 @@ public sealed record CompanyRepositoryResult(
     string Message,
     CompanyRepository Repository);
 
+/// <summary>Publishes one run into the company repository. Faked in tests.</summary>
+public interface ICompanyRepositoryPublisher
+{
+    Task<CompanyRepositoryResult> PublishAsync(
+        CompanyStore store,
+        CompanyDocument company,
+        CompanyRun run,
+        CancellationToken cancellationToken = default);
+}
+
 /// <summary>
 /// Clones, updates and publishes a company's git repository. The working copy
 /// lives at <c>&lt;company&gt;/Repository</c>, so the normal company file tools can
@@ -18,7 +29,7 @@ public sealed record CompanyRepositoryResult(
 /// credentials (HTTPS credential manager or SSH agent); no token is stored in
 /// the company document.
 /// </summary>
-public sealed partial class CompanyRepositoryService
+public sealed partial class CompanyRepositoryService : ICompanyRepositoryPublisher
 {
     private static readonly TimeSpan Timeout = TimeSpan.FromMinutes(2);
 
@@ -195,8 +206,7 @@ public sealed partial class CompanyRepositoryService
     }
 
     /// <summary>A stable folder name for the run, from the locked concept or directive.</summary>
-    public static string Slug(CompanyRun run)
-    {
+    public static string Slug(CompanyRun run)    {
         ArgumentNullException.ThrowIfNull(run);
         string source = !string.IsNullOrWhiteSpace(run.LockedConcept)
             ? run.LockedConcept
@@ -208,6 +218,39 @@ public sealed partial class CompanyRepositoryService
         string slug = NonSlug().Replace(line.ToLowerInvariant(), "-").Trim('-');
         if (slug.Length > 48) slug = slug[..48].Trim('-');
         return string.IsNullOrWhiteSpace(slug) ? $"game-cycle-{run.Cycle}" : slug;
+    }
+
+    /// <summary>The prototype's title when it has one, otherwise the run slug.</summary>
+    public static string DeliverableName(CompanyStore store, CompanyRun run)
+    {
+        string? prototype = run.ArtifactPaths.FirstOrDefault(path =>
+            path.EndsWith("prototype/index.html", StringComparison.OrdinalIgnoreCase));
+        if (prototype is not null)
+        {
+            try
+            {
+                string full = CompanyArtifacts.Resolve(store, prototype);
+                if (File.Exists(full))
+                {
+                    Match match = TitlePattern().Match(File.ReadAllText(full));
+                    if (match.Success)
+                    {
+                        string title = WebUtility.HtmlDecode(match.Groups[1].Value).Trim();
+                        string slug = NonSlug().Replace(title.ToLowerInvariant(), "-").Trim('-');
+                        if (slug.Length > 0)
+                        {
+                            return slug.Length <= 48 ? slug : slug[..48].Trim('-');
+                        }
+                    }
+                }
+            }
+            catch
+            {
+                // Fall back to the run slug.
+            }
+        }
+
+        return Slug(run);
     }
 
     public static bool IsSafeUrl(string? url)
@@ -252,8 +295,11 @@ public sealed partial class CompanyRepositoryService
         if (!File.Exists(source) || !IsHtmlFile(source)) return;
 
         string folder = "deliverables";
-        string slug = Slug(run);
-        string targetDirectory = Path.Combine(repositoryPath, folder, slug);
+        string slug = DeliverableName(store, run);
+        // Keep each cycle's build as its own entry so the README grows into a
+        // catalogue instead of replacing the previous game.
+        string folderName = run.Cycle <= 1 ? slug : $"{slug}-c{run.Cycle}";
+        string targetDirectory = Path.Combine(repositoryPath, folder, folderName);
         Directory.CreateDirectory(targetDirectory);
         File.Copy(source, Path.Combine(targetDirectory, "index.html"), overwrite: true);
 
@@ -272,14 +318,14 @@ public sealed partial class CompanyRepositoryService
         }
 
         string readmePath = Path.Combine(repositoryPath, "README.md");
-        string marker = $"{folder}/{slug}/";
+        string marker = $"{folder}/{folderName}/";
         string readme = File.Exists(readmePath)
             ? File.ReadAllText(readmePath)
             : "# Deliverables\n\nPublished by this SharpMind company.\n";
         if (!readme.Contains(marker, StringComparison.OrdinalIgnoreCase))
         {
             if (!readme.EndsWith('\n')) readme += "\n";
-            readme += $"\n- [{slug}]({marker}index.html)\n";
+            readme += $"\n- [{folderName}]({marker}index.html)\n";
             File.WriteAllText(readmePath, readme);
         }
     }
@@ -385,6 +431,9 @@ public sealed partial class CompanyRepositoryService
 
     [GeneratedRegex(@"^[A-Za-z0-9._/-]+$")]
     private static partial Regex BranchPattern();
+
+    [GeneratedRegex(@"<title[^>]*>(.*?)</title>", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
+    private static partial Regex TitlePattern();
 
     private sealed record GitResult(bool Ok, string Output);
 }

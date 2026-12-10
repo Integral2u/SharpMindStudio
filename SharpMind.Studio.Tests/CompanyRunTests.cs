@@ -720,10 +720,81 @@ public sealed class CompanyRunTests : IDisposable
             && prompt.Contains("guidance for this unit", StringComparison.OrdinalIgnoreCase));
     }
 
-    private static CompanyRunService NewService(ICompanyAgentInvoker invoker)
+    [Fact]
+    public async Task CompletedRun_WithRepository_AsksTheCeoToPublish()
+    {
+        CompanyStore store = CompanyWorkspaces.CreateFromTemplate(
+            CompanyTemplates.EntertainmentGame());
+        store.Save(WithAutonomy(store.Load(),
+            CompanyStartApproval.AskCeo,
+            CompanyFailureHandling.AskCeo,
+            CompanyAuthority.AskWhenUnsure,
+            requiresCeoApproval: false) with
+        {
+            Repository = new CompanyRepository
+            {
+                Enabled = true,
+                Url = "https://example.com/games.git",
+            },
+        });
+        var invoker = new FakeInvoker();
+        var publisher = new FakePublisher();
+        var service = NewService(invoker, publisher);
+
+        CompanyRun planned = await service.PlanAsync(store, "Design a tiny 2D game.");
+        CompanyRun run = await service.ExecuteAsync(store, planned.Id);
+
+        Assert.Equal(CompanyPhase.AwaitingDecision, run.Phase);
+        Assert.NotNull(run.PendingDecision);
+        Assert.Equal(CompanyDecisionKind.Publish, run.PendingDecision!.Kind);
+        Assert.Equal(0, publisher.Calls);
+
+        CompanyRun published = await service.ApproveDecisionAsync(store, run.Id);
+
+        Assert.Equal(CompanyPhase.Completed, published.Phase);
+        Assert.Equal(1, publisher.Calls);
+        Assert.Contains(published.Messages, message =>
+            message.Subject.Contains("Published", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task PublishDecision_CanBeHeldWithoutPublishing()
+    {
+        CompanyStore store = CompanyWorkspaces.CreateFromTemplate(
+            CompanyTemplates.EntertainmentGame());
+        store.Save(WithAutonomy(store.Load(),
+            CompanyStartApproval.AskCeo,
+            CompanyFailureHandling.AskCeo,
+            CompanyAuthority.AskWhenUnsure,
+            requiresCeoApproval: false) with
+        {
+            Repository = new CompanyRepository
+            {
+                Enabled = true,
+                Url = "https://example.com/games.git",
+            },
+        });
+        var invoker = new FakeInvoker();
+        var publisher = new FakePublisher();
+        var service = NewService(invoker, publisher);
+
+        CompanyRun planned = await service.PlanAsync(store, "Design a tiny 2D game.");
+        CompanyRun run = await service.ExecuteAsync(store, planned.Id);
+        CompanyRun held = await service.RejectDecisionAsync(store, run.Id, "Not yet.");
+
+        Assert.Equal(CompanyPhase.Completed, held.Phase);
+        Assert.Equal(0, publisher.Calls);
+        Assert.Contains(held.Messages, message =>
+            message.Subject.Contains("held the publish", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static CompanyRunService NewService(
+        ICompanyAgentInvoker invoker,
+        ICompanyRepositoryPublisher? publisher = null)
     {
         var services = new ServiceCollection();
         services.AddSingleton(invoker);
+        services.AddSingleton(publisher ?? new FakePublisher());
         // Keep the provider alive for the service's scopes.
         ServiceProvider provider = services.BuildServiceProvider();
         return new CompanyRunService(
@@ -774,6 +845,28 @@ public sealed class CompanyRunTests : IDisposable
         }
 
         return run;
+    }
+
+    private sealed class FakePublisher : ICompanyRepositoryPublisher
+    {
+        public int Calls { get; private set; }
+
+        public Task<CompanyRepositoryResult> PublishAsync(
+            CompanyStore store,
+            CompanyDocument company,
+            CompanyRun run,
+            CancellationToken cancellationToken = default)
+        {
+            Calls++;
+            CompanyRepository repository = company.Repository with
+            {
+                LastPublishedUtc = DateTimeOffset.UtcNow,
+                LastStatus = "Published.",
+                LastCommit = "test123",
+            };
+            return Task.FromResult(new CompanyRepositoryResult(
+                true, "Published.", repository));
+        }
     }
 
     private sealed class FakeInvoker : ICompanyAgentInvoker

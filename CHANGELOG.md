@@ -32,16 +32,18 @@ _Planned for 1.1.4._
 - **Company git repositories.** A company can be connected to a git repository
   and publish its deliverables. The working copy lives in the company workspace
   at `Repository`, so agents can write into it with relative paths. Connect
-  clones or pulls; **Publish this run** commits and pushes, and auto-publish can
-  do it at the end of a run. The branch is optional and blank uses the
-  repository default. The repository structure is left to the company and its
-  mission; if the units write nothing, the app stages the prototype and
-  executive report under `deliverables/<slug>/`. Authentication uses the
-  machine's git credentials or SSH agent; no token is stored. The Entertainment
-  sample is now **Entertainment — Retro Arcade**, starting as **SharpMind
-  Entertainment**, with a Release unit that publishes free games. Every company
-  has its own **Use example** directive, and companies can be renamed in the
-  editor. SharpMind's own games publish to
+  clones or pulls. When a run finishes, the CEO gets a **publish decision**;
+  approving it commits and pushes, and the Executive Assistant can decide when
+  autonomy allows. Each cycle gets its own folder and appends a line to the
+  repository README, so the repository becomes a catalogue. The branch is
+  optional and blank uses the repository default. The repository structure is
+  left to the company and its mission; if the units write nothing, the app stages
+  the prototype and executive report under `deliverables/<name>/`. Authentication
+  uses the machine's git credentials or SSH agent; no token is stored. The
+  Entertainment sample is now **Entertainment — Retro Arcade**, starting as
+  **SharpMind Entertainment**, with a Release unit that publishes free games.
+  Every company has its own **Use example** directive, and companies can be
+  renamed in the editor. SharpMind's own games publish to
   [SharpMindEntertainment](https://github.com/Integral2u/SharpMindEntertainment).
 
 - **Company console layout.** The company page now has a pinned CEO and Executive

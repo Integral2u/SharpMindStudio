@@ -25,6 +25,7 @@ public enum CompanyDecisionKind
     StartApproval,
     UnitGate,
     Failure,
+    Publish,
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<CompanyMessageKind>))]

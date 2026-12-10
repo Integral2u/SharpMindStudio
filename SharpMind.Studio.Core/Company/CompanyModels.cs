@@ -50,6 +50,7 @@ public sealed record CompanyAutonomy
 {
     public CompanyStartApproval StartApproval { get; init; } = CompanyStartApproval.AskCeo;
     public CompanyFailureHandling FailureHandling { get; init; } = CompanyFailureHandling.AskCeo;
+    public CompanyStartApproval PublishApproval { get; init; } = CompanyStartApproval.AskCeo;
     public int MaxRetries { get; init; } = 1;
 }
 
