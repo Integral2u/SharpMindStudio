@@ -1600,6 +1600,46 @@ details.panel.settings-collapsible > summary.panel-head:hover {
     border-color: var(--line-strong);
 }
 
+.company-activity-group {
+    border: 1px solid var(--line);
+    border-radius: .45rem;
+    background: var(--panel-soft);
+    padding: .35rem .55rem;
+}
+
+.company-activity-summary {
+    display: flex;
+    justify-content: space-between;
+    gap: .5rem;
+    cursor: pointer;
+    list-style: none;
+}
+
+.company-activity-summary::-webkit-details-marker {
+    display: none;
+}
+
+.company-activity-lines {
+    display: flex;
+    flex-direction: column;
+    gap: .15rem;
+    margin-top: .35rem;
+    max-height: 14rem;
+    overflow: auto;
+}
+
+.company-activity-line {
+    display: flex;
+    gap: .5rem;
+    font-size: .82rem;
+    line-height: 1.35;
+}
+
+.company-activity-line .mono {
+    color: var(--faint);
+    flex: 0 0 auto;
+}
+
 .company-executive-box {
     display: flex;
     flex-direction: column;

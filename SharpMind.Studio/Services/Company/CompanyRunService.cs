@@ -532,6 +532,7 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
                             Kind = CompanyMessageKind.Activity,
                             Subject = "Activity",
                             Body = $"Starting {unit.Name}...",
+                            FromRoleId = unit.ManagerRoleId,
                             TaskId = task.Id,
                         },
                     ],
@@ -541,7 +542,7 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
 
                 UnitRun result = await RunUnitAsync(
                     store, company, run, task, invoker, cts.Token,
-                    activity =>
+                    (activity, roleId) =>
                     {
                         CompanyRun latestRun = runs.Load(run.Id) ?? run;
                         bool duplicate = latestRun.Messages.LastOrDefault(message =>
@@ -558,6 +559,7 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
                                     Kind = CompanyMessageKind.Activity,
                                     Subject = "Activity",
                                     Body = activity,
+                                    FromRoleId = roleId,
                                     TaskId = task.Id,
                                 }],
                         };
@@ -779,7 +781,7 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
         CompanyTask task,
         ICompanyAgentInvoker invoker,
         CancellationToken cancellationToken,
-        Action<string>? reportActivity = null)
+        Action<string, string?>? reportActivity = null)
     {
         CompanyUnit unit = company.Unit(task.UnitId)
             ?? throw new InvalidOperationException($"Unit '{task.UnitId}' was not found.");
@@ -859,11 +861,12 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
             string result;
             try
             {
-                reportActivity?.Invoke($"{role.Title} is working on {task.Title}...");
+                reportActivity?.Invoke($"{role.Title} is working on {task.Title}...", role.Id);
                 result = await invoker.RunAsync(
                     new CompanyAgentRequest(
                         company, store, role, unit, agent, run.Directive, prompt,
-                        AllowTools: allowTools, Status: reportActivity),
+                        AllowTools: allowTools,
+                        Status: text => reportActivity?.Invoke(text, role.Id)),
                     cancellationToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
@@ -1011,7 +1014,9 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
             string synthesis;
             try
             {
-                reportActivity?.Invoke($"{manager.Title} is consolidating {unit.Name}...");
+                reportActivity?.Invoke(
+                    $"{manager.Title} is consolidating {unit.Name}...",
+                    manager.Id);
                 synthesis = await invoker.RunAsync(
                     new CompanyAgentRequest(
                         company, store, manager, unit, managerAgent,
@@ -1431,8 +1436,26 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
         CompanyStore store,
         string runId,
         string guidance,
-        CancellationToken cancellationToken = default) =>
-        PauseAsync(store, runId, guidance, cancellationToken);
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        ArgumentException.ThrowIfNullOrWhiteSpace(runId);
+
+        var runs = new CompanyRunStore(store.Root);
+        CompanyRun run = runs.Load(runId)
+            ?? throw new InvalidOperationException("The company run was not found.");
+        string note = guidance?.Trim() ?? "";
+        if (note.Length == 0) return Task.FromResult(run);
+
+        run = run with
+        {
+            Guidance = AppendGuidance(run.Guidance, note),
+            Messages = [.. run.Messages, GuidanceMessage(note)],
+        };
+        runs.Save(run);
+        Notify();
+        return Task.FromResult(run);
+    }
 
     /// <summary>Pauses after the current unit. An empty note still pauses.</summary>
     public Task<CompanyRun> PauseAsync(

@@ -979,8 +979,9 @@ else
                         <div class="company-executive-box">
                             <div class="eyebrow">Executive office</div>
                             <div class="small faint">
-                                Send a note to the Executive Assistant for the remaining units. It
-                                pauses after the current unit.
+                                Send a note to the Executive Assistant for the remaining units.
+                                It is added to their next prompts. Use <strong>Pause after this
+                                unit</strong> in the run status card to stop.
                             </div>
                             <textarea class="input" rows="2" @bind="_guidanceDraft" @bind:event="oninput"
                                       placeholder="New direction, constraint or mandate update."></textarea>
@@ -1048,7 +1049,29 @@ else
                                 {
                                     <div class="small faint">No activity yet.</div>
                                 }
-                                @foreach (CompanyMessage activity in UnitActivity(task.UnitId).TakeLast(20))
+                                @foreach (IGrouping<string, CompanyMessage> group in ActivityGroups(task.UnitId))
+                                {
+                                    <details class="company-activity-group">
+                                        <summary class="company-activity-summary">
+                                            <strong>@(string.IsNullOrWhiteSpace(group.Key) ? "Unit" : RoleTitle(group.Key))</strong>
+                                            <span class="small faint">
+                                                @group.Count() step(s) ·
+                                                @group.First().CreatedUtc.ToLocalTime().ToString("HH:mm:ss")–@group.Last().CreatedUtc.ToLocalTime().ToString("HH:mm:ss")
+                                            </span>
+                                        </summary>
+                                        <div class="company-activity-lines">
+                                            @foreach (CompanyMessage activity in group)
+                                            {
+                                                <div class="company-activity-line">
+                                                    <span class="mono small">@activity.CreatedUtc.ToLocalTime().ToString("HH:mm:ss")</span>
+                                                    <span>@activity.Body</span>
+                                                </div>
+                                            }
+                                        </div>
+                                    </details>
+                                }
+                                @foreach (CompanyMessage activity in UnitActivity(task.UnitId)
+                                    .Where(message => message.Kind != CompanyMessageKind.Activity))
                                 {
                                     <div class="company-message @MessageClass(activity.Kind)">
                                         <div class="spread">
@@ -1903,6 +1926,11 @@ else
         _run is null
             ? []
             : [.. _run.Messages.Where(message => MessageUnit(message) == unitId)];
+
+    private IReadOnlyList<IGrouping<string, CompanyMessage>> ActivityGroups(string unitId) =>
+        [.. UnitActivity(unitId)
+            .Where(message => message.Kind == CompanyMessageKind.Activity)
+            .GroupBy(message => message.FromRoleId ?? "")];
 
     private CompanyMessage? PlanSummaryMessage() =>
         _run?.Messages.LastOrDefault(message =>
