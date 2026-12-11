@@ -78,6 +78,29 @@ _Planned for 1.1.4._
   later in a long conversation, and is allowed by default because it is
   read-only.
 
+- **Company agent chat.** Each team detail now has an **Agent chat** log beside the
+  activity feed. It shows the task, each finished assistant turn, the provider's
+  reasoning when it streams separately, every tool call with its arguments, and
+  every tool result. While a role is still streaming, a **Live** card shows the
+  text and reasoning being written. The log is stored per run and unit under
+  `Artifacts`, so it survives a reload; the raw system prompt is never stored.
+  The Executive office shows the same log for the Executive Assistant.
+
+### Fixed
+
+- **Company role runs no longer fail while another part of the run is saving.**
+  Status snapshots and the run loop could write the same JSON file at once, and
+  both used one `run.json.tmp` path, so the slower move raised `Access to the
+  path is denied`. Writes now use a unique temp file, hold a process lock, retry
+  a transient lock, and a failed activity snapshot no longer aborts the agent
+  turn. Each role also honours a tool-call budget, then finishes as text instead
+  of looping until the timeout.
+- **Large company builds are no longer cut off at ten minutes.** A single-file game
+  can stream for longer than the old cap, and the Engineering role was killed
+  while it was still writing. A role now gets 25 minutes, every timeout is written
+  to the company error log, and the live chat shows what the role was doing before
+  the timeout.
+
 ## [1.1.3.0] - 2026-12-05
 
 ### Added
@@ -321,13 +344,6 @@ _Planned for 1.1.4._
 
 ### Fixed
 
-- **Company role runs no longer fail while another part of the run is saving.**
-  Status snapshots and the run loop could write the same JSON file at once, and
-  both used one `run.json.tmp` path, so the slower move raised `Access to the
-  path is denied`. Writes now use a unique temp file, hold a process lock, retry
-  a transient lock, and a failed activity snapshot no longer aborts the agent
-  turn. Each role also honours a tool-call budget, then finishes as text instead
-  of looping until the ten-minute timeout.
 - **Artifact popovers close on an outside click.** The per-message artifact menu
   now closes when the prompt input, header or any other control is clicked, and
   the click still reaches that control, so the composer focuses on the first try.

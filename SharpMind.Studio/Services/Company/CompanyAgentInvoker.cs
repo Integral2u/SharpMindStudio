@@ -21,7 +21,8 @@ public sealed record CompanyAgentRequest(
     bool AllowTools = true,
     LoadedStudioModel? CurrentModel = null,
     ResolvedInference? CurrentProfile = null,
-    Action<string>? Status = null);
+    Action<string>? Status = null,
+    Action<CompanyTranscriptEntry>? Transcript = null);
 
 /// <summary>Runs one company role. Implemented by the local/remote invoker and faked in tests.</summary>
 public interface ICompanyAgentInvoker
@@ -42,9 +43,10 @@ public sealed class CompanyAgentInvoker(
     OpenRouterSettingsService openRouter,
     OpenRouterChatBackend remoteBackend) : ICompanyAgentInvoker
 {
-    // A remote or local role call should not hold the whole run forever. Ten
-    // minutes allows a large build; a slower model can be retried or changed.
-    private static readonly TimeSpan RoleTimeout = TimeSpan.FromMinutes(10);
+    // A remote or local role call should not hold the whole run forever. A full
+    // single-file game can stream for more than ten minutes on a busy provider,
+    // so allow 25 minutes; the tool-call budget stops a stuck agent loop.
+    private static readonly TimeSpan RoleTimeout = TimeSpan.FromMinutes(25);
 
     public async Task<string> RunAsync(
         CompanyAgentRequest request,
@@ -54,6 +56,14 @@ public sealed class CompanyAgentInvoker(
         string prompt = BuildPrompt(request);
         var factory = new CompanyToolFactory(request.Company, request.Store.Root);
         var failures = new List<string>();
+
+        request.Transcript?.Invoke(new CompanyTranscriptEntry
+        {
+            Kind = CompanyTranscriptKinds.User,
+            RoleId = request.Role.Id,
+            RoleTitle = request.Role.Title,
+            Body = TrimText(request.Task, 12_000),
+        });
 
         foreach (AgentModelChoice choice in request.Agent.EffectiveModelChain())
         {
@@ -86,11 +96,17 @@ public sealed class CompanyAgentInvoker(
             }
             catch (TimeoutException)
             {
+                var timedOut = new TimeoutException(
+                    $"Role timed out after {RoleTimeout.TotalMinutes:0} minutes.");
+                TryLogFailure(request, timedOut);
                 failures.Add($"{ChoiceLabel(choice)}: timed out after "
                     + $"{RoleTimeout.TotalMinutes:0} minutes");
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
+                var timedOut = new TimeoutException(
+                    $"Role timed out after {RoleTimeout.TotalMinutes:0} minutes.");
+                TryLogFailure(request, timedOut);
                 failures.Add($"{ChoiceLabel(choice)}: timed out after "
                     + $"{RoleTimeout.TotalMinutes:0} minutes");
             }
@@ -152,7 +168,8 @@ public sealed class CompanyAgentInvoker(
             MaxToolCalls = Math.Max(1, request.Company.Budget.MaxToolCallsPerRole),
         };
 
-        return await localRunner.RunAsync(
+        request.Status?.Invoke("Running the local model...");
+        string? result = await localRunner.RunAsync(
             effective,
             request.Task,
             request.CurrentModel,
@@ -166,6 +183,19 @@ public sealed class CompanyAgentInvoker(
                 ? agent => factory.Build(agent, prompt)
                 : _ => null,
             nestedDelegates: false).ConfigureAwait(false);
+
+        if (!string.IsNullOrWhiteSpace(result))
+        {
+            request.Transcript?.Invoke(new CompanyTranscriptEntry
+            {
+                Kind = CompanyTranscriptKinds.Assistant,
+                RoleId = request.Role.Id,
+                RoleTitle = request.Role.Title,
+                Body = TrimText(result, 24_000),
+            });
+        }
+
+        return result;
     }
 
     private async Task<string?> RunRemoteAsync(
@@ -216,6 +246,23 @@ public sealed class CompanyAgentInvoker(
                 request.Agent.MaxToolCalls,
                 Math.Max(1, request.Company.Budget.MaxToolCallsPerRole))
             : Math.Max(1, request.Company.Budget.MaxToolCallsPerRole);
+
+        void EmitTranscript(ChatTranscriptEvent evt)
+        {
+            int max = evt.Kind == CompanyTranscriptKinds.ToolResult ? 8_000 : 24_000;
+            request.Transcript?.Invoke(new CompanyTranscriptEntry
+            {
+                Kind = evt.Kind,
+                RoleId = request.Role.Id,
+                RoleTitle = request.Role.Title,
+                Name = evt.Name,
+                Body = TrimText(evt.Body, max),
+                Reasoning = TrimText(evt.Reasoning, 24_000),
+                Turn = evt.Turn,
+                Partial = evt.Partial,
+            });
+        }
+
         await remoteBackend.RunTurnAsync(
             new ChatBackendContext
             {
@@ -228,6 +275,7 @@ public sealed class CompanyAgentInvoker(
                 UseWorkToolGate = false,
                 MaxToolCalls = maxToolCalls,
                 SetStatus = status => request.Status?.Invoke(status),
+                Transcript = EmitTranscript,
                 Notify = () => { },
             },
             cancellationToken).ConfigureAwait(false);
@@ -308,6 +356,11 @@ public sealed class CompanyAgentInvoker(
             : text.Length <= max
                 ? text.Trim()
                 : text[..max].TrimEnd() + "\n[truncated]";
+
+    private static string? TrimText(string? text, int max) =>
+        string.IsNullOrEmpty(text) || text.Length <= max
+            ? text
+            : text[..max].TrimEnd() + "\n… (truncated)";
 
     private static string ChoiceLabel(AgentModelChoice choice) => choice.Kind switch
     {

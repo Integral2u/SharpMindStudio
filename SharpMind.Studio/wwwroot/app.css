@@ -1640,6 +1640,68 @@ details.panel.settings-collapsible > summary.panel-head:hover {
     flex: 0 0 auto;
 }
 
+.company-transcript {
+    display: flex;
+    flex-direction: column;
+    gap: .4rem;
+    margin-top: .4rem;
+    max-height: 32rem;
+    overflow: auto;
+}
+
+.company-transcript-entry {
+    border: 1px solid var(--line);
+    border-radius: .45rem;
+    background: var(--panel-soft);
+    padding: .45rem .6rem;
+}
+
+.company-transcript-entry.is-tool {
+    border-left: 2px solid var(--accent);
+}
+
+.company-transcript-entry.is-result {
+    border-left: 2px solid var(--line-strong);
+}
+
+.company-transcript-entry.is-attempt {
+    border-style: dashed;
+    background: transparent;
+    font-size: .8rem;
+}
+
+.company-transcript-entry.is-error {
+    border-color: #d8262c;
+}
+
+.company-transcript-text {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font-size: .82rem;
+    line-height: 1.45;
+    margin-top: .25rem;
+    max-height: 24rem;
+    overflow: auto;
+}
+
+pre.company-transcript-text {
+    font-family: var(--mono);
+    background: var(--inset);
+    padding: .4rem .55rem;
+    border-radius: .35rem;
+}
+
+.company-transcript-live {
+    border: 1px solid var(--line-strong);
+    border-radius: .5rem;
+    background: var(--panel-soft);
+    padding: .55rem .65rem;
+}
+
+.company-transcript-reasoning {
+    margin-top: .3rem;
+}
+
 .company-executive-box {
     display: flex;
     flex-direction: column;

@@ -995,6 +995,42 @@ else
                                 <div class="company-message-body markdown">@MarkdownBody(summary.Body)</div>
                             </div>
                         }
+                        @if (TranscriptEntries(ExecutiveUnitId) is { Count: > 0 } executiveChat)
+                        {
+                            <details class="settings-collapsible">
+                                <summary class="small">Executive Assistant chat (@executiveChat.Count)</summary>
+                                <div class="company-transcript">
+                                    @foreach (CompanyTranscriptEntry entry in executiveChat)
+                                    {
+                                        <div class="company-transcript-entry @TranscriptClass(entry.Kind)">
+                                            <div class="spread">
+                                                <strong>@TranscriptLabel(entry)</strong>
+                                                <span class="small faint">@entry.CreatedUtc.ToLocalTime().ToString("HH:mm:ss")</span>
+                                            </div>
+                                            @if (!string.IsNullOrWhiteSpace(entry.Reasoning))
+                                            {
+                                                <details class="company-transcript-reasoning">
+                                                    <summary class="small faint">Thinking</summary>
+                                                    <div class="company-transcript-text">@entry.Reasoning</div>
+                                                </details>
+                                            }
+                                            @if (!string.IsNullOrWhiteSpace(entry.Body)
+                                                && entry.Kind != CompanyTranscriptKinds.Attempt)
+                                            {
+                                                @if (TranscriptMarkdown(entry))
+                                                {
+                                                    <div class="company-transcript-text markdown">@MarkdownBody(entry.Body)</div>
+                                                }
+                                                else
+                                                {
+                                                    <pre class="company-transcript-text">@entry.Body</pre>
+                                                }
+                                            }
+                                        </div>
+                                    }
+                                </div>
+                            </details>
+                        }
                         @if (!string.IsNullOrWhiteSpace(_run.PlanFeedback))
                         {
                             <div class="company-message is-escalation">
@@ -1121,6 +1157,62 @@ else
                                 }
                             </div>
                         </details>
+                        @if (LiveTranscript(task.UnitId) is { } live)
+                        {
+                            <div class="company-transcript-live">
+                                <div class="spread">
+                                    <strong>Live · @(string.IsNullOrWhiteSpace(live.RoleTitle) ? "Agent" : live.RoleTitle)</strong>
+                                    <span class="small faint">@live.CreatedUtc.ToLocalTime().ToString("HH:mm:ss")</span>
+                                </div>
+                                @if (!string.IsNullOrWhiteSpace(live.Reasoning))
+                                {
+                                    <details open="@string.IsNullOrWhiteSpace(live.Body)">
+                                        <summary class="small faint">Thinking</summary>
+                                        <div class="company-transcript-text">@live.Reasoning</div>
+                                    </details>
+                                }
+                                @if (!string.IsNullOrWhiteSpace(live.Body))
+                                {
+                                    <div class="company-transcript-text">@live.Body</div>
+                                }
+                            </div>
+                        }
+                        @if (TranscriptEntries(task.UnitId) is { Count: > 0 } transcript)
+                        {
+                            <details class="settings-collapsible" open="@(_run.CurrentUnitId == task.UnitId)">
+                                <summary class="small">Agent chat (@transcript.Count)</summary>
+                                <div class="company-transcript">
+                                    @foreach (CompanyTranscriptEntry entry in transcript)
+                                    {
+                                        <div class="company-transcript-entry @TranscriptClass(entry.Kind)">
+                                            <div class="spread">
+                                                <strong>@TranscriptLabel(entry)</strong>
+                                                <span class="small faint">@entry.CreatedUtc.ToLocalTime().ToString("HH:mm:ss")</span>
+                                            </div>
+                                            @if (!string.IsNullOrWhiteSpace(entry.Reasoning))
+                                            {
+                                                <details class="company-transcript-reasoning">
+                                                    <summary class="small faint">Thinking</summary>
+                                                    <div class="company-transcript-text">@entry.Reasoning</div>
+                                                </details>
+                                            }
+                                            @if (!string.IsNullOrWhiteSpace(entry.Body)
+                                                && entry.Kind != CompanyTranscriptKinds.Attempt)
+                                            {
+                                                @if (TranscriptMarkdown(entry))
+                                                {
+                                                    <div class="company-transcript-text markdown">@MarkdownBody(entry.Body)</div>
+                                                }
+                                                else
+                                                {
+                                                    <pre class="company-transcript-text">@entry.Body</pre>
+                                                }
+                                            }
+                                        </div>
+                                    }
+                                </div>
+                            </details>
+                        }
                         <div class="field">
                             <label class="field-label">Guidance for @UnitName(task.UnitId)</label>
                             <textarea class="input" rows="2" value="@UnitGuidanceDraft(task.UnitId)"
@@ -1484,6 +1576,10 @@ else
     private StudioAgentsDocument _draftAgents = new();
     private IReadOnlyList<CompanyRun> _runs = [];
     private CompanyRun? _run;
+    private readonly Dictionary<string, (DateTime WriteUtc, IReadOnlyList<CompanyTranscriptEntry> Entries)> _transcriptCache =
+        new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, (DateTime WriteUtc, CompanyTranscriptEntry? Entry)> _liveTranscriptCache =
+        new(StringComparer.OrdinalIgnoreCase);
     private string _directive = "";
     private bool _busy;
     private string? _error;
@@ -1947,6 +2043,83 @@ else
                 or CompanyMessageKind.Decision
                 or CompanyMessageKind.Escalation
                 or CompanyMessageKind.Note);
+
+    private IReadOnlyList<CompanyTranscriptEntry> TranscriptEntries(string unitId)
+    {
+        if (_store is null || _run is null) return [];
+        string path = CompanyTranscriptStore.TranscriptPath(_store.Root, _run.Id, unitId);
+        DateTime write = TranscriptWrite(path);
+        if (_transcriptCache.TryGetValue(unitId, out var cached) && cached.WriteUtc == write)
+            return cached.Entries;
+
+        IReadOnlyList<CompanyTranscriptEntry> entries =
+            CompanyTranscriptStore.Load(_store.Root, _run.Id, unitId);
+        _transcriptCache[unitId] = (write, entries);
+        return entries;
+    }
+
+    private CompanyTranscriptEntry? LiveTranscript(string unitId)
+    {
+        if (_store is null || _run is null) return null;
+        string path = CompanyTranscriptStore.LivePath(_store.Root, _run.Id, unitId);
+        DateTime write = TranscriptWrite(path);
+        if (_liveTranscriptCache.TryGetValue(unitId, out var cached) && cached.WriteUtc == write)
+            return cached.Entry;
+
+        CompanyTranscriptEntry? entry =
+            CompanyTranscriptStore.LoadLive(_store.Root, _run.Id, unitId);
+        _liveTranscriptCache[unitId] = (write, entry);
+        return entry;
+    }
+
+    private static DateTime TranscriptWrite(string path)
+    {
+        try
+        {
+            return System.IO.File.Exists(path)
+                ? System.IO.File.GetLastWriteTimeUtc(path)
+                : DateTime.MinValue;
+        }
+        catch (IOException)
+        {
+            return DateTime.MinValue;
+        }
+    }
+
+    private static string TranscriptLabel(CompanyTranscriptEntry entry)
+    {
+        if (entry.Kind == CompanyTranscriptKinds.Attempt)
+            return string.IsNullOrWhiteSpace(entry.Body) ? "Attempt" : entry.Body!;
+
+        string role = string.IsNullOrWhiteSpace(entry.RoleTitle) ? "Agent" : entry.RoleTitle!;
+        string kind = entry.Kind switch
+        {
+            CompanyTranscriptKinds.User => "task",
+            CompanyTranscriptKinds.Assistant => "response",
+            CompanyTranscriptKinds.Reasoning => "thinking",
+            CompanyTranscriptKinds.ToolCall => "tool call",
+            CompanyTranscriptKinds.ToolResult => "tool result",
+            CompanyTranscriptKinds.Error => "error",
+            _ => entry.Kind,
+        };
+        return string.IsNullOrWhiteSpace(entry.Name)
+            ? $"{role} · {kind}"
+            : $"{role} · {kind} · {entry.Name}";
+    }
+
+    private static string TranscriptClass(string kind) => kind switch
+    {
+        CompanyTranscriptKinds.ToolCall => "is-tool",
+        CompanyTranscriptKinds.ToolResult => "is-result",
+        CompanyTranscriptKinds.Error => "is-error",
+        CompanyTranscriptKinds.Attempt => "is-attempt",
+        _ => "",
+    };
+
+    private static bool TranscriptMarkdown(CompanyTranscriptEntry entry) =>
+        entry.Kind is CompanyTranscriptKinds.User
+            or CompanyTranscriptKinds.Assistant
+            or CompanyTranscriptKinds.Error;
 
     private CompanyMessage? PlanSummaryMessage() =>
         _run?.Messages.LastOrDefault(message =>

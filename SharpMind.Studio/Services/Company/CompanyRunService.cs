@@ -326,7 +326,8 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
             string draft = await invoker.RunAsync(
                 new CompanyAgentRequest(
                     company, store, manager, unit, agent, run.Directive, prompt,
-                    AllowTools: false),
+                    AllowTools: false,
+                    Transcript: RoleTranscript(store, run, company, manager)),
                 cancellationToken).ConfigureAwait(false);
             if (IsEmptyAnswer(draft))
                 draft = $"{manager.Title} produced no plan draft.";
@@ -384,7 +385,8 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
             string summary = await invoker.RunAsync(
                 new CompanyAgentRequest(
                     company, store, executive, company.Unit(executive.UnitId), eaAgent,
-                    run.Directive, prompt, AllowTools: false),
+                    run.Directive, prompt, AllowTools: false,
+                    Transcript: RoleTranscript(store, run, company, executive)),
                 cancellationToken).ConfigureAwait(false);
             if (IsEmptyAnswer(summary))
                 summary = feedback.Length > 0
@@ -637,7 +639,8 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
                 string report = await invoker.RunAsync(
                     new CompanyAgentRequest(
                         company, store, executive, company.Unit(executive.UnitId), eaAgent,
-                        run.Directive, prompt, AllowTools: false),
+                        run.Directive, prompt, AllowTools: false,
+                        Transcript: RoleTranscript(store, run, company, executive)),
                     cts.Token).ConfigureAwait(false);
                 string reportPath = $"Artifacts/{run.Id}/exec-report.md";
                 if (IsEmptyAnswer(report))
@@ -811,6 +814,18 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
         ];
         if (members.Count == 0 && manager is not null) members.Add(manager);
 
+        int attempt = task.Attempts + 1;
+        void WriteTranscript(CompanyTranscriptEntry entry) =>
+            CaptureTranscript(store, run.Id, unit.Id, attempt, entry);
+        CompanyTranscriptStore.ClearLive(store.Root, run.Id, unit.Id);
+        CompanyTranscriptStore.Append(store.Root, run.Id, unit.Id, new CompanyTranscriptEntry
+        {
+            Kind = CompanyTranscriptKinds.Attempt,
+            RoleTitle = unit.Name,
+            Body = $"Attempt {attempt} started",
+            Attempt = attempt,
+        });
+
         var messages = new List<CompanyMessage>();
         var artifacts = new List<string>();
         var summaries = new List<string>();
@@ -882,7 +897,8 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
                     new CompanyAgentRequest(
                         company, store, role, unit, agent, run.Directive, prompt,
                         AllowTools: allowTools,
-                        Status: text => reportActivity?.Invoke(text, role.Id)),
+                        Status: text => reportActivity?.Invoke(text, role.Id),
+                        Transcript: WriteTranscript),
                     cancellationToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
@@ -1036,7 +1052,8 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
                 synthesis = await invoker.RunAsync(
                     new CompanyAgentRequest(
                         company, store, manager, unit, managerAgent,
-                        run.Directive, synthesisPrompt, AllowTools: false),
+                        run.Directive, synthesisPrompt, AllowTools: false,
+                        Transcript: WriteTranscript),
                     cancellationToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
@@ -1923,7 +1940,7 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
             .ConfigureAwait(false);
     }
 
-    private static async Task<string> EaPublishDecisionAsync(
+    private async Task<string> EaPublishDecisionAsync(
         CompanyDocument company,
         CompanyStore store,
         CompanyRun run,
@@ -1950,12 +1967,13 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
         string answer = await invoker.RunAsync(
             new CompanyAgentRequest(
                 company, store, executive, company.Unit(executive.UnitId), eaAgent,
-                run.Directive, prompt, AllowTools: false),
+                run.Directive, prompt, AllowTools: false,
+                Transcript: RoleTranscript(store, run, company, executive)),
             cancellationToken).ConfigureAwait(false);
         return IsEmptyAnswer(answer) ? "PUBLISH: hold" : answer.Trim();
     }
 
-    private static async Task<string> EaStartDecisionAsync(
+    private async Task<string> EaStartDecisionAsync(
         CompanyDocument company,
         CompanyStore store,
         CompanyRun run,
@@ -1975,12 +1993,13 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
         string answer = await invoker.RunAsync(
             new CompanyAgentRequest(
                 company, store, executive, company.Unit(executive.UnitId), eaAgent,
-                run.Directive, prompt, AllowTools: false),
+                run.Directive, prompt, AllowTools: false,
+                Transcript: RoleTranscript(store, run, company, executive)),
             cancellationToken).ConfigureAwait(false);
         return IsEmptyAnswer(answer) ? "START: ask CEO" : answer.Trim();
     }
 
-    private static async Task<string> EaFailureDecisionAsync(
+    private async Task<string> EaFailureDecisionAsync(
         CompanyDocument company,
         CompanyStore store,
         CompanyRun run,
@@ -2011,7 +2030,8 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
         string answer = await invoker.RunAsync(
             new CompanyAgentRequest(
                 company, store, executive, company.Unit(executive.UnitId), eaAgent,
-                run.Directive, prompt, AllowTools: false),
+                run.Directive, prompt, AllowTools: false,
+                Transcript: RoleTranscript(store, run, company, executive)),
             cancellationToken).ConfigureAwait(false);
         return IsEmptyAnswer(answer) ? "DECISION: ask CEO" : answer.Trim();
     }
@@ -2256,6 +2276,44 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
         };
 
     private void Notify() => Changed?.Invoke();
+
+    private void CaptureTranscript(
+        CompanyStore store,
+        string runId,
+        string unitId,
+        int attempt,
+        CompanyTranscriptEntry entry)
+    {
+        try
+        {
+            CompanyTranscriptEntry tagged = entry with { Attempt = attempt };
+            if (tagged.Partial)
+            {
+                CompanyTranscriptStore.WriteLive(store.Root, runId, unitId, tagged);
+            }
+            else
+            {
+                CompanyTranscriptStore.Append(store.Root, runId, unitId, tagged);
+                CompanyTranscriptStore.ClearLive(store.Root, runId, unitId);
+            }
+            Notify();
+        }
+        catch
+        {
+            // Transcript capture must never abort a running agent turn.
+        }
+    }
+
+    private Action<CompanyTranscriptEntry>? RoleTranscript(
+        CompanyStore store,
+        CompanyRun run,
+        CompanyDocument company,
+        CompanyRole? role,
+        int attempt = 0)
+    {
+        if (role is null || company.Unit(role.UnitId) is not { } unit) return null;
+        return entry => CaptureTranscript(store, run.Id, unit.Id, attempt, entry);
+    }
 
     private sealed record UnitRun(
         IReadOnlyList<string> Artifacts,
