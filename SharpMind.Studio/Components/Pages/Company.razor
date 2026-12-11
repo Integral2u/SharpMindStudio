@@ -1068,6 +1068,17 @@ else
                                 <span class="spinner-ring"></span> @_run.CurrentActivity
                             </div>
                         }
+                        @if (LatestOutput(task.UnitId) is { } latestOutput)
+                        {
+                            <div class="company-message">
+                                <div class="spread">
+                                    <strong>Latest output · @latestOutput.Subject</strong>
+                                    <span class="small faint">@latestOutput.CreatedUtc.ToLocalTime().ToString("HH:mm:ss")</span>
+                                </div>
+                                <div class="small faint">@RoleTitle(latestOutput.FromRoleId) → @(string.IsNullOrWhiteSpace(latestOutput.ToRoleId) ? "CEO" : RoleTitle(latestOutput.ToRoleId))</div>
+                                <div class="company-message-body markdown">@MarkdownBody(latestOutput.Body)</div>
+                            </div>
+                        }
                         <details class="settings-collapsible" open="@(_run.CurrentUnitId == task.UnitId)">
                             <summary class="small">Activity (@UnitActivity(task.UnitId).Count)</summary>
                             <div class="stack" style="gap:.35rem; margin-top:.4rem;">
@@ -1929,6 +1940,13 @@ else
         [.. UnitActivity(unitId)
             .Where(message => message.Kind == CompanyMessageKind.Activity)
             .GroupBy(message => message.FromRoleId ?? "")];
+
+    private CompanyMessage? LatestOutput(string unitId) =>
+        UnitActivity(unitId).LastOrDefault(message =>
+            message.Kind is CompanyMessageKind.Report
+                or CompanyMessageKind.Decision
+                or CompanyMessageKind.Escalation
+                or CompanyMessageKind.Note);
 
     private CompanyMessage? PlanSummaryMessage() =>
         _run?.Messages.LastOrDefault(message =>

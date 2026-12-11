@@ -98,9 +98,37 @@ public sealed class CompanyAgentInvoker(
             {
                 throw;
             }
+            catch (UnauthorizedAccessException ex) when (request.AllowTools)
+            {
+                TryLogFailure(request, ex);
+                request.Status?.Invoke(
+                    "Remote tool access denied. Retrying the same model without tools...");
+                try
+                {
+                    Task<string?> safeCall = RunRemoteAsync(
+                        request with { AllowTools = false },
+                        choice, prompt, factory, timeout.Token);
+                    string? safeResult = await safeCall
+                        .WaitAsync(RoleTimeout, cancellationToken)
+                        .ConfigureAwait(false);
+                    if (!string.IsNullOrWhiteSpace(safeResult)) return safeResult;
+                    failures.Add($"{ChoiceLabel(choice)}: tools-off retry returned no answer");
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (Exception safeEx)
+                {
+                    TryLogFailure(request, safeEx);
+                    failures.Add($"{ChoiceLabel(choice)}: tools-off retry: "
+                        + DescribeException(safeEx));
+                }
+            }
             catch (Exception ex)
             {
-                failures.Add($"{ChoiceLabel(choice)}: {ex.GetType().Name}: {ex.Message}");
+                TryLogFailure(request, ex);
+                failures.Add($"{ChoiceLabel(choice)}: {DescribeException(ex)}");
             }
         }
 
@@ -279,4 +307,35 @@ public sealed class CompanyAgentInvoker(
         AgentModelKind.Compute => $"compute {choice.ProviderId ?? "?"}/{choice.Model ?? "?"}",
         _ => choice.Kind.ToString(),
     };
+
+    private static string DescribeException(Exception ex)
+    {
+        Exception root = ex.GetBaseException();
+        string text = $"{ex.GetType().Name}: {ex.Message}";
+        if (!ReferenceEquals(root, ex))
+            text += $" | {root.GetType().Name}: {root.Message}";
+        string? frame = ex.StackTrace?
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            .FirstOrDefault()?
+            .Trim();
+        if (!string.IsNullOrWhiteSpace(frame))
+            text += $" | {frame}";
+        return text.Length <= 900 ? text : text[..900].TrimEnd() + "…";
+    }
+
+    private static void TryLogFailure(CompanyAgentRequest request, Exception ex)
+    {
+        try
+        {
+            string folder = Path.Combine(request.Store.Root, "Logs");
+            Directory.CreateDirectory(folder);
+            File.AppendAllText(
+                Path.Combine(folder, "company-errors.log"),
+                $"{DateTimeOffset.Now:O} | {request.Role.Title} | {ex}\n\n");
+        }
+        catch
+        {
+            // Diagnostic logging must never break the run.
+        }
+    }
 }
