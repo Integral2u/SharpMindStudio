@@ -210,6 +210,16 @@ public sealed class OpenRouterChatBackend(
             assistant = ChatMessage.Agent("", agent?.AgentName);
             document.Messages.Add(assistant);
             context.Notify();
+
+            if (context.MaxToolCalls is int maxCalls && toolCallsUsed >= maxCalls && tools is not null)
+            {
+                tools = null;
+                messages.Add(new JsonObject
+                {
+                    ["role"] = "user",
+                    ["content"] = "Tool call budget reached. Do not call any more tools; provide your final answer now.",
+                });
+            }
         }
 
         if (string.IsNullOrWhiteSpace(assistant.Content) && assistant.Metadata is null)

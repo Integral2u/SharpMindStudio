@@ -321,6 +321,13 @@ _Planned for 1.1.4._
 
 ### Fixed
 
+- **Company role runs no longer fail while another part of the run is saving.**
+  Status snapshots and the run loop could write the same JSON file at once, and
+  both used one `run.json.tmp` path, so the slower move raised `Access to the
+  path is denied`. Writes now use a unique temp file, hold a process lock, retry
+  a transient lock, and a failed activity snapshot no longer aborts the agent
+  turn. Each role also honours a tool-call budget, then finishes as text instead
+  of looping until the ten-minute timeout.
 - **Artifact popovers close on an outside click.** The per-message artifact menu
   now closes when the prompt input, header or any other control is clicked, and
   the click still reaches that control, so the composer focuses on the first try.

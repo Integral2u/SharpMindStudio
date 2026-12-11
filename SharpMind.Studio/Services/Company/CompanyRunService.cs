@@ -544,27 +544,43 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
                     store, company, run, task, invoker, cts.Token,
                     (activity, roleId) =>
                     {
-                        CompanyRun latestRun = runs.Load(run.Id) ?? run;
-                        bool duplicate = latestRun.Messages.LastOrDefault(message =>
-                            message.Kind == CompanyMessageKind.Activity
-                            && message.TaskId == task.Id)?.Body == activity;
-                        run = latestRun with
+                        try
                         {
-                            CurrentUnitId = unit.Id,
-                            CurrentActivity = activity,
-                            Messages = duplicate
-                                ? latestRun.Messages
-                                : [.. latestRun.Messages, new CompanyMessage
-                                {
-                                    Kind = CompanyMessageKind.Activity,
-                                    Subject = "Activity",
-                                    Body = activity,
-                                    FromRoleId = roleId,
-                                    TaskId = task.Id,
-                                }],
-                        };
-                        runs.Save(run);
-                        Notify();
+                            CompanyRun latestRun = runs.Load(run.Id) ?? run;
+                            CompanyMessage? lastActivity = latestRun.Messages.LastOrDefault(message =>
+                                message.Kind == CompanyMessageKind.Activity
+                                && message.TaskId == task.Id);
+                            if (lastActivity?.Body == activity
+                                && string.Equals(lastActivity.FromRoleId, roleId, StringComparison.OrdinalIgnoreCase)
+                                && latestRun.CurrentActivity == activity)
+                            {
+                                return;
+                            }
+
+                            bool duplicate = lastActivity?.Body == activity
+                                && string.Equals(lastActivity.FromRoleId, roleId, StringComparison.OrdinalIgnoreCase);
+                            run = latestRun with
+                            {
+                                CurrentUnitId = unit.Id,
+                                CurrentActivity = activity,
+                                Messages = duplicate
+                                    ? latestRun.Messages
+                                    : [.. latestRun.Messages, new CompanyMessage
+                                    {
+                                        Kind = CompanyMessageKind.Activity,
+                                        Subject = "Activity",
+                                        Body = activity,
+                                        FromRoleId = roleId,
+                                        TaskId = task.Id,
+                                    }],
+                            };
+                            runs.Save(run);
+                            Notify();
+                        }
+                        catch
+                        {
+                            // A status save collision must never abort a running agent turn.
+                        }
                     }).ConfigureAwait(false);
 
                 // Keep any guidance or interrupt that arrived while the unit ran.

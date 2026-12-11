@@ -42,6 +42,12 @@ public sealed class ChatBackendContext
     /// </summary>
     public bool UseWorkToolGate { get; init; } = true;
 
+    /// <summary>
+    /// Optional cap on tool calls in a single turn. When reached, the next round
+    /// disables tools and asks the model to produce its final answer.
+    /// </summary>
+    public int? MaxToolCalls { get; init; }
+
     public required Action<string> SetStatus { get; init; }
 
     public required Action Notify { get; init; }

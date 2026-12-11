@@ -211,6 +211,11 @@ public sealed class CompanyAgentInvoker(
         if (validation is not null)
             throw new InvalidOperationException(validation);
 
+        int maxToolCalls = request.Agent.MaxToolCalls > 0
+            ? Math.Min(
+                request.Agent.MaxToolCalls,
+                Math.Max(1, request.Company.Budget.MaxToolCallsPerRole))
+            : Math.Max(1, request.Company.Budget.MaxToolCallsPerRole);
         await remoteBackend.RunTurnAsync(
             new ChatBackendContext
             {
@@ -221,12 +226,17 @@ public sealed class CompanyAgentInvoker(
                     ? factory.Build(request.Agent, prompt)
                     : null,
                 UseWorkToolGate = false,
+                MaxToolCalls = maxToolCalls,
                 SetStatus = status => request.Status?.Invoke(status),
                 Notify = () => { },
             },
             cancellationToken).ConfigureAwait(false);
 
-        string answer = assistant.Content.Trim();
+        string answer = (document.Messages
+            .LastOrDefault(message =>
+                message.Role == ChatRole.Agent
+                && !string.IsNullOrWhiteSpace(message.Content))?.Content
+            ?? assistant.Content).Trim();
         return answer.Length == 0
             ? $"Role '{request.Role.Title}' produced no text."
             : answer;
