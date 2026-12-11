@@ -890,6 +890,32 @@ else
                                 </button>
                             }
                         }
+                        else if (_run.Phase is CompanyPhase.Paused
+                            or CompanyPhase.Stopped
+                            or CompanyPhase.Failed)
+                        {
+                            @if (!string.IsNullOrWhiteSpace(_run.Error))
+                            {
+                                <div class="error-line">@_run.Error</div>
+                            }
+                            else
+                            {
+                                <div class="small faint">Nothing is running.</div>
+                            }
+                            <div class="row" style="gap:.5rem; flex-wrap:wrap;">
+                                <button type="button" class="button primary" @onclick="ResumeAsync"
+                                        disabled="@_busy">
+                                    Resume from the last good unit
+                                </button>
+                                <button type="button" class="button" @onclick="ToggleEdit">
+                                    Edit mission and org chart
+                                </button>
+                            </div>
+                            <div class="small faint">
+                                You can also send guidance in the Executive office, or start a
+                                new directive above.
+                            </div>
+                        }
                         else
                         {
                             <div class="small faint">No decision is waiting.</div>
@@ -1323,34 +1349,6 @@ else
                     <span class="small faint">
                         Or write a new directive above and press Plan to start a fresh cycle.
                     </span>
-                </div>
-            </div>
-        </section>
-    }
-
-    @if (_run is { Phase: CompanyPhase.Failed or CompanyPhase.Stopped or CompanyPhase.Paused })
-    {
-        <section class="panel" style="margin-top:1rem;">
-            <div class="panel-head">
-                <div><div class="eyebrow">Run outcome</div><h2>@_run.Phase</h2></div>
-                <span class="status @PhaseClass(_run.Phase)">@_run.Phase</span>
-            </div>
-            <div class="panel-body stack">
-                @if (!string.IsNullOrWhiteSpace(_run.Error))
-                {
-                    <div class="error-line">@_run.Error</div>
-                }
-                <div class="small faint">
-                    Send guidance, resume from the last good unit, edit the mission and org
-                    chart, or start a new directive in the box above.
-                </div>
-                <div class="row" style="gap:.5rem; flex-wrap:wrap;">
-                    <button type="button" class="button primary" @onclick="ResumeAsync" disabled="@_busy">
-                        Resume from the last good unit
-                    </button>
-                    <button type="button" class="button" @onclick="ToggleEdit">
-                        Edit mission and org chart
-                    </button>
                 </div>
             </div>
         </section>
