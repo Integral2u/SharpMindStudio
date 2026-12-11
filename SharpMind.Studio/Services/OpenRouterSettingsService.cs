@@ -2,6 +2,8 @@ using System.Collections.Concurrent;
 using SharpMind.Studio.Core.OpenRouter;
 using SharpMind.Studio.Core.Storage;
 using SharpMind.Studio.Core.Vault;
+using SharpMind.Studio.Registry;
+using SharpMind.Studio.Services.HostedInference;
 
 namespace SharpMind.Studio.Services;
 
@@ -15,18 +17,33 @@ public sealed class OpenRouterSettingsService
 {
     private readonly OpenRouterSettingsStore _store;
     private readonly OpenRouterClient _client;
+    private readonly ITokenStore _tokens;
+    private readonly HostedInferenceService _hosted;
     private readonly ConcurrentDictionary<string, IReadOnlyList<OpenRouterModel>> _catalog =
         new(StringComparer.OrdinalIgnoreCase);
     private readonly SemaphoreSlim _catalogGate = new(1, 1);
 
-    public OpenRouterSettingsService(OpenRouterClient client, ISecretResolver secrets)
+    public OpenRouterSettingsService(
+        OpenRouterClient client,
+        ISecretResolver secrets,
+        ITokenStore tokens,
+        HostedInferenceService hosted)
     {
         _client = client ?? throw new ArgumentNullException(nameof(client));
+        _tokens = tokens;
+        _hosted = hosted;
         StudioPaths.EnsureCreated();
         _store = new OpenRouterSettingsStore(
             StudioPaths.OpenRouterFile,
             StudioPaths.OpenRouterKeyFile,
             secrets);
+
+        // The hosted models live in the registry catalog, not the local store.
+        _hosted.Changed += () =>
+        {
+            _catalog.TryRemove(RemoteProviders.SharpMind, out _);
+            Changed?.Invoke();
+        };
     }
 
     public event Action? Changed;
@@ -34,6 +51,8 @@ public sealed class OpenRouterSettingsService
     public IReadOnlyList<RemoteProviderPreset> Providers => RemoteProviders.All;
 
     public RemoteProviderPreset Preset(string? providerId) => RemoteProviders.Find(providerId);
+
+    private bool IsHosted(string? providerId) => RemoteProviders.IsSharpMind(providerId);
 
     // OpenRouter defaults, kept for the existing chat and settings callers.
     public string BaseUrl => BaseUrlFor(RemoteProviders.OpenRouter);
@@ -46,29 +65,58 @@ public sealed class OpenRouterSettingsService
     public string? ApiKey => ApiKeyFor(RemoteProviders.OpenRouter);
     public OpenRouterConnection Connection => ConnectionFor(RemoteProviders.OpenRouter);
 
-    public string BaseUrlFor(string? providerId) => _store.Profile(providerId).BaseUrl;
-    public string? DefaultModelFor(string? providerId) => _store.Profile(providerId).DefaultModel;
+    public string BaseUrlFor(string? providerId) =>
+        IsHosted(providerId) ? _hosted.Endpoint ?? "" : _store.Profile(providerId).BaseUrl;
+
+    public string? DefaultModelFor(string? providerId) =>
+        IsHosted(providerId) ? _hosted.DefaultModel : _store.Profile(providerId).DefaultModel;
+
     public IReadOnlyList<string> ActiveModelsFor(string? providerId) =>
-        _store.Profile(providerId).ActiveModels;
+        IsHosted(providerId)
+            ? _hosted.Models.Select(model => model.Id).ToList()
+            : _store.Profile(providerId).ActiveModels;
+
     public IReadOnlyList<string> RecentModelsFor(string? providerId) =>
-        _store.Profile(providerId).RecentModels;
+        IsHosted(providerId) ? [] : _store.Profile(providerId).RecentModels;
+
     public bool FreeModelsSeededFor(string? providerId) =>
-        _store.Profile(providerId).FreeModelsSeeded;
+        IsHosted(providerId) || _store.Profile(providerId).FreeModelsSeeded;
+
     public bool HasApiKeyFor(string? providerId) =>
-        !string.IsNullOrWhiteSpace(ApiKeyFor(providerId));
-    public bool IsConfiguredFor(string? providerId) => _store.IsConfigured(providerId);
-    public string? ApiKeyFor(string? providerId) => _store.GetApiKey(providerId);
-    public string? ApiKeySecretFor(string? providerId) => _store.ApiKeySecret(providerId);
+        IsHosted(providerId)
+            ? _hosted.IsEnabled && _tokens.AccessToken is { Length: > 0 }
+            : !string.IsNullOrWhiteSpace(ApiKeyFor(providerId));
+
+    public bool IsConfiguredFor(string? providerId) =>
+        IsHosted(providerId) ? _hosted.IsEnabled : _store.IsConfigured(providerId);
+
+    public string? ApiKeyFor(string? providerId) =>
+        IsHosted(providerId)
+            ? _hosted.IsEnabled ? _tokens.AccessToken : null
+            : _store.GetApiKey(providerId);
+
+    public string? ApiKeySecretFor(string? providerId) =>
+        IsHosted(providerId) ? null : _store.ApiKeySecret(providerId);
 
     /// <summary>Uses a named Vault secret for this provider, dropping any inline key.</summary>
     public void UseSecretFor(string? providerId, string? secretName)
     {
+        if (IsHosted(providerId)) return;
         _store.SetApiKeySecret(providerId, secretName);
         Changed?.Invoke();
     }
 
     public OpenRouterConnection ConnectionFor(string? providerId)
     {
+        if (IsHosted(providerId))
+        {
+            return new OpenRouterConnection(
+                ApiKeyFor(providerId) ?? "",
+                BaseUrlFor(providerId),
+                Referer: null,
+                Title: null);
+        }
+
         RemoteProviderPreset preset = RemoteProviders.Find(providerId);
         return new OpenRouterConnection(
             ApiKeyFor(preset.Id) ?? "",
@@ -87,6 +135,7 @@ public sealed class OpenRouterSettingsService
         string? baseUrl,
         string? defaultModel)
     {
+        if (IsHosted(providerId)) return;
         if (apiKey is not null)
             _store.SetApiKey(providerId, apiKey);
         _store.SetDefaults(providerId, baseUrl, defaultModel);
@@ -98,6 +147,7 @@ public sealed class OpenRouterSettingsService
 
     public void SetDefaultModelFor(string? providerId, string? model)
     {
+        if (IsHosted(providerId)) return;
         _store.SetDefaultModel(providerId, model);
         Changed?.Invoke();
     }
@@ -107,6 +157,7 @@ public sealed class OpenRouterSettingsService
 
     public bool AddActiveModelFor(string? providerId, string? model)
     {
+        if (IsHosted(providerId)) return false;
         bool added = _store.AddActiveModel(providerId, model);
         if (added) Changed?.Invoke();
         return added;
@@ -117,6 +168,7 @@ public sealed class OpenRouterSettingsService
 
     public int AddActiveModelsFor(string? providerId, IEnumerable<string> models)
     {
+        if (IsHosted(providerId)) return 0;
         int added = _store.AddActiveModels(providerId, models);
         if (added > 0) Changed?.Invoke();
         return added;
@@ -127,6 +179,7 @@ public sealed class OpenRouterSettingsService
 
     public bool RemoveActiveModelFor(string? providerId, string? model)
     {
+        if (IsHosted(providerId)) return false;
         bool removed = _store.RemoveActiveModel(providerId, model);
         if (removed) Changed?.Invoke();
         return removed;
@@ -137,6 +190,7 @@ public sealed class OpenRouterSettingsService
 
     public void MarkFreeModelsSeededFor(string? providerId)
     {
+        if (IsHosted(providerId)) return;
         _store.MarkFreeModelsSeeded(providerId);
         Changed?.Invoke();
     }
@@ -145,6 +199,7 @@ public sealed class OpenRouterSettingsService
 
     public void ClearApiKeyFor(string? providerId)
     {
+        if (IsHosted(providerId)) return;
         _store.ClearApiKey(providerId);
         Changed?.Invoke();
     }
@@ -154,6 +209,7 @@ public sealed class OpenRouterSettingsService
 
     public void RememberModelFor(string? providerId, string? model)
     {
+        if (IsHosted(providerId)) return;
         _store.RememberModel(providerId, model);
         Changed?.Invoke();
     }
@@ -167,6 +223,9 @@ public sealed class OpenRouterSettingsService
         string? providerId,
         CancellationToken cancellationToken = default)
     {
+        if (IsHosted(providerId))
+            return HostedModelList();
+
         RemoteProviderPreset preset = RemoteProviders.Find(providerId);
         IReadOnlyList<OpenRouterModel> models = await _client
             .ListModelsAsync(ConnectionFor(preset.Id), cancellationToken)
@@ -184,6 +243,9 @@ public sealed class OpenRouterSettingsService
         string? providerId,
         CancellationToken cancellationToken = default)
     {
+        if (IsHosted(providerId))
+            return HostedModelList();
+
         RemoteProviderPreset preset = RemoteProviders.Find(providerId);
         if (_catalog.TryGetValue(preset.Id, out IReadOnlyList<OpenRouterModel>? cached))
             return cached;
@@ -241,6 +303,7 @@ public sealed class OpenRouterSettingsService
         string? providerId,
         CancellationToken cancellationToken = default)
     {
+        if (IsHosted(providerId)) return 0;
         IReadOnlyList<OpenRouterModel> models =
             await FetchModelsForAsync(providerId, cancellationToken).ConfigureAwait(false);
         int added = AddActiveModelsFor(providerId,
@@ -261,6 +324,7 @@ public sealed class OpenRouterSettingsService
         string? providerId,
         CancellationToken cancellationToken = default)
     {
+        if (IsHosted(providerId)) return 0;
         RemoteProviderPreset preset = RemoteProviders.Find(providerId);
         IReadOnlyList<OpenRouterModel> models =
             await FetchModelsForAsync(providerId, cancellationToken).ConfigureAwait(false);
@@ -275,6 +339,14 @@ public sealed class OpenRouterSettingsService
         return added;
     }
 
+    private IReadOnlyList<OpenRouterModel> HostedModelList() =>
+        [.. _hosted.Models.Select(model => new OpenRouterModel(
+            model.Id,
+            model.Name,
+            model.Limits?.ContextTokens,
+            IsFree: false,
+            SupportsTools: model.SupportsTools))];
+
     /// <summary>
     /// Validates the saved key against the provider without spending credit.
     /// Providers without a <c>/key</c> endpoint fall back to the model catalog.
@@ -283,6 +355,17 @@ public sealed class OpenRouterSettingsService
         string? providerId,
         CancellationToken cancellationToken = default)
     {
+        if (IsHosted(providerId))
+        {
+            return new RemoteKeyInfo(
+                "hosted",
+                "SharpMind",
+                null,
+                null,
+                null,
+                "USD");
+        }
+
         RemoteProviderPreset preset = RemoteProviders.Find(providerId);
         if (!preset.KeyTestUsesModels)
             return await _client.GetKeyInfoAsync(ConnectionFor(preset.Id), cancellationToken)

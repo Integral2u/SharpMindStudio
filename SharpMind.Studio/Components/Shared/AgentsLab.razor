@@ -206,7 +206,8 @@
                             {
                                 <select class="input" value="@(choice.ProviderId ?? RemoteProviders.OpenRouter)"
                                         @onchange="e => _editing = SetChainProvider(editing, index, e.Value?.ToString())">
-                                    @foreach (RemoteProviderPreset provider in RemoteProviders.All)
+                                    @foreach (RemoteProviderPreset provider in RemoteProviders.All.Where(provider =>
+                                        provider.Id != RemoteProviders.SharpMind || OpenRouter.HasApiKeyFor(provider.Id)))
                                     {
                                         <option value="@provider.Id">@provider.Name</option>
                                     }

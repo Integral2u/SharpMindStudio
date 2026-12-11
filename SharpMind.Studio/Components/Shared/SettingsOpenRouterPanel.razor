@@ -1,7 +1,10 @@
 @using SharpMind.Studio.Core.OpenRouter
 @using SharpMind.Studio.Core.Storage
 @using SharpMind.Studio.Services
+@using SharpMind.Studio.Services.HostedInference
+@implements IDisposable
 @inject OpenRouterSettingsService OpenRouter
+@inject HostedInferenceService Hosted
 @inject IJSRuntime JS
 
 <details class="settings-subgroup">
@@ -16,6 +19,42 @@
         </div>
     </summary>
     <div class="settings-subgroup-body stack">
+        <div class="training-subsection">
+            <div class="training-subsection-head">
+                <label class="field-label">SharpMind hosted</label>
+                <button type="button" class="button" @onclick="RefreshHostedAsync">Refresh</button>
+            </div>
+            @if (Hosted.State == "available")
+            {
+                <div class="small faint">
+                    Available for this account. No key is needed; the signed-in session is used.
+                </div>
+                <div class="mono small">@Hosted.Endpoint</div>
+                <div class="small faint">
+                    @Hosted.Models.Count model(s): @string.Join(", ", Hosted.Models.Select(model => model.Name))
+                </div>
+            }
+            else if (Hosted.State == "restricted")
+            {
+                <div class="small faint">
+                    Restricted@(Hosted.Reason is { Length: > 0 } reason ? $" ({reason})" : "")
+                    @(Hosted.RequiresTier is { Length: > 0 } tier ? $" - requires {tier}" : "").
+                </div>
+            }
+            else if (Hosted.State == "error")
+            {
+                <div class="small faint">Unavailable right now.</div>
+                <div class="error-line">@Hosted.LastError</div>
+            }
+            else
+            {
+                <div class="small faint">Not configured for this account.</div>
+            }
+            <div class="small faint">
+                Last checked: @(Hosted.LastChecked?.ToLocalTime().ToString("g") ?? "never")
+            </div>
+        </div>
+
         <p class="small faint">
             Chat and Work can use a remote provider. Each provider keeps its own encrypted
             key, base URL and model list. Leave the key field blank to keep the existing key.
@@ -28,9 +67,9 @@
                         @bind="_providerId" @bind:after="OnProviderChanged">
                     @{
                         List<RemoteProviderPreset> configuredProviders =
-                            [.. RemoteProviders.All.Where(provider => OpenRouter.HasApiKeyFor(provider.Id))];
+                            [.. RemoteProviders.KeyBased.Where(provider => OpenRouter.HasApiKeyFor(provider.Id))];
                         List<RemoteProviderPreset> availableProviders =
-                            [.. RemoteProviders.All.Where(provider => !OpenRouter.HasApiKeyFor(provider.Id))];
+                            [.. RemoteProviders.KeyBased.Where(provider => !OpenRouter.HasApiKeyFor(provider.Id))];
                     }
                     @if (configuredProviders.Count > 0)
                     {
@@ -93,8 +132,7 @@
             </div>
             <div class="field training-form-wide">
                 <label class="field-label" for="remote-base">Base URL</label>
-                <input id="remote-base" class="input" @bind="_baseUrl" />
-                <span class="small faint">
+                <input id="remote-base" class="input" @bind="_baseUrl" />                <span class="small faint">
                     To run tool calls through a local safety proxy, point this at the proxy and
                     start the proxy pointed at @_preset.DefaultBaseUrl. For example, Hugging Face
                     <span class="mono">safeagents start @_preset.DefaultBaseUrl 8787</span>, then
@@ -202,7 +240,28 @@
 
     private RemoteProviderPreset _preset => RemoteProviders.Find(_providerId);
 
-    protected override void OnInitialized() => LoadProfile();
+    protected override void OnInitialized()
+    {
+        Hosted.Changed += OnHostedChanged;
+        LoadProfile();
+    }
+
+    public void Dispose() => Hosted.Changed -= OnHostedChanged;
+
+    private void OnHostedChanged() => _ = InvokeAsync(StateHasChanged);
+
+    private async Task RefreshHostedAsync()
+    {
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            await Hosted.RefreshAsync(timeout.Token);
+        }
+        catch
+        {
+            // The read-only block reports the failure through Hosted.LastError.
+        }
+    }
 
     private void LoadProfile()
     {

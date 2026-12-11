@@ -5,6 +5,7 @@ using SharpMind.Inference.Chat;
 using SharpMind.Studio.Core.Chat;
 using SharpMind.Studio.Core.OpenRouter;
 using SharpMind.Studio.Core.Safety;
+using SharpMind.Studio.Services.HostedInference;
 
 namespace SharpMind.Studio.Services.Chat;
 
@@ -18,7 +19,8 @@ public sealed class OpenRouterChatBackend(
     OpenRouterClient client,
     StudioSafetyService safety,
     WorkToolService toolCatalog,
-    ToolIoGate gate) : IChatBackend
+    ToolIoGate gate,
+    HostedInferenceService hosted) : IChatBackend
 {
     public string Provider => "openrouter";
 
@@ -26,6 +28,10 @@ public sealed class OpenRouterChatBackend(
     {
         string providerId = RemoteProviders.NormalizeId(document.RemoteProvider);
         RemoteProviderPreset preset = RemoteProviders.Find(providerId);
+
+        if (RemoteProviders.IsSharpMind(providerId) && !hosted.IsEnabled)
+            return "SharpMind hosted inference is not available for this account.";
+
         if (!settings.ConnectionFor(providerId).IsUsable)
             return $"{preset.Name} is not configured. Add an API key in Settings.";
 
@@ -41,6 +47,12 @@ public sealed class OpenRouterChatBackend(
         ChatSessionDocument document = context.Document;
         string providerId = RemoteProviders.NormalizeId(document.RemoteProvider);
         RemoteProviderPreset preset = RemoteProviders.Find(providerId);
+
+        // Hosted inference uses the signed-in session token; refresh it before a
+        // turn rather than risk a stale access token on the first request.
+        if (RemoteProviders.IsSharpMind(providerId))
+            await hosted.EnsureFreshTokenAsync(cancellationToken).ConfigureAwait(false);
+
         OpenRouterConnection connection = settings.ConnectionFor(providerId)
             with { SessionId = document.Id };
         string model = ResolveModel(document, providerId) ?? "";

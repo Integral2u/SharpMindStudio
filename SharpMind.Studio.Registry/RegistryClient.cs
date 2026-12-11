@@ -19,6 +19,8 @@ public sealed class RegistryClient
 
     private readonly HttpClient _http;
     private readonly ITokenStore _tokens;
+    private readonly SemaphoreSlim _refreshGate = new(1, 1);
+    private DateTimeOffset? _accessExpiresAt;
 
     /// <summary>Create the client.</summary>
     public RegistryClient(HttpClient http, RegistryOptions options, ITokenStore tokens)
@@ -37,30 +39,63 @@ public sealed class RegistryClient
             .ConfigureAwait(false);
 
         TokenResponse tokens = await ReadAsync<TokenResponse>(response, cancellationToken).ConfigureAwait(false);
-        _tokens.Save(tokens.AccessToken, tokens.RefreshToken);
+        SaveTokens(tokens);
         return tokens;
     }
 
-    /// <summary>Exchange the refresh token. Returns false when the session is over.</summary>
+    /// <summary>
+    /// Exchange the refresh token. Returns false when the session is over.
+    /// Refreshes are serialized so a rotated refresh token is never replayed by
+    /// two overlapping calls.
+    /// </summary>
     public async Task<bool> TryRefreshAsync(CancellationToken cancellationToken = default)
     {
-        string? refresh = _tokens.RefreshToken;
-        if (string.IsNullOrEmpty(refresh))
-            return false;
-
-        using HttpResponseMessage response = await _http
-            .PostAsJsonAsync("v1/auth/refresh", new RefreshRequest(refresh), Json, cancellationToken)
-            .ConfigureAwait(false);
-
-        if (!response.IsSuccessStatusCode)
+        await _refreshGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
         {
-            _tokens.Clear();
+            string? refresh = _tokens.RefreshToken;
+            if (string.IsNullOrEmpty(refresh))
+                return false;
+
+            using HttpResponseMessage response = await _http
+                .PostAsJsonAsync("v1/auth/refresh", new RefreshRequest(refresh), Json, cancellationToken)
+                .ConfigureAwait(false);
+
+            if (!response.IsSuccessStatusCode)
+            {
+                _tokens.Clear();
+                _accessExpiresAt = null;
+                return false;
+            }
+
+            TokenResponse tokens = (await ReadAsync<TokenResponse>(response, cancellationToken).ConfigureAwait(false))!;
+            SaveTokens(tokens);
+            return true;
+        }
+        finally
+        {
+            _refreshGate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Ensure the access token will outlive the next few minutes. Hosted
+    /// inference sends this token directly, so a chat turn must not start on a
+    /// token that is about to expire. On first use in a process the expiry is
+    /// unknown, so the token is refreshed once.
+    /// </summary>
+    public async Task<bool> EnsureFreshAccessTokenAsync(CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(_tokens.AccessToken))
             return false;
+
+        if (_accessExpiresAt is { } expires
+            && expires - DateTimeOffset.UtcNow > TimeSpan.FromMinutes(2))
+        {
+            return true;
         }
 
-        TokenResponse tokens = (await ReadAsync<TokenResponse>(response, cancellationToken).ConfigureAwait(false))!;
-        _tokens.Save(tokens.AccessToken, tokens.RefreshToken);
-        return true;
+        return await TryRefreshAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Sign out on the server and forget the tokens locally.</summary>
@@ -291,6 +326,13 @@ public sealed class RegistryClient
         }
 
         return response;
+    }
+
+    private void SaveTokens(TokenResponse tokens)
+    {
+        _tokens.Save(tokens.AccessToken, tokens.RefreshToken);
+        _accessExpiresAt = DateTimeOffset.UtcNow.AddSeconds(
+            Math.Max(tokens.ExpiresIn, 60));
     }
 
     private static async Task<T> ReadAsync<T>(HttpResponseMessage response, CancellationToken cancellationToken)

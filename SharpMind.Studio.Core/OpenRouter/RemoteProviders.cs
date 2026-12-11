@@ -29,6 +29,7 @@ public static class RemoteProviders
     public const string OpenRouter = "openrouter";
     public const string EuroRouter = "eurouter";
     public const string OpenCodeGo = "opencode-go";
+    public const string SharpMind = "sharpmind";
     public const string OpenRouterDefaultBaseUrl = "https://openrouter.ai/api/v1";
     public const string EuroRouterDefaultBaseUrl = "https://api.eurouter.ai";
     public const string OpenCodeGoDefaultBaseUrl = "https://opencode.ai/inference/go/openai/v1";
@@ -65,10 +66,38 @@ public static class RemoteProviders
         AppendsApiV1: false,
         ReasoningStyle: ReasoningRequestStyle.OpenAiEffort);
 
-    public static IReadOnlyList<RemoteProviderPreset> All { get; } =
+    /// <summary>
+    /// The SharpMind hosted provider. It has no base URL or key of its own: the
+    /// registry feature supplies the endpoint and the signed-in session is the
+    /// credential. It is only offered when the feature is available.
+    /// </summary>
+    public static readonly RemoteProviderPreset SharpMindPreset = new(
+        SharpMind,
+        "SharpMind",
+        "",
+        "Registry session",
+        SignupUrl: null,
+        Beta: false,
+        AttributionHeaders: false,
+        DefaultModelId: null,
+        Currency: "USD",
+        SessionHeader: null,
+        KeyTestUsesModels: false,
+        AppendsApiV1: false);
+
+    /// <summary>The providers that keep an API key and model list in Settings.</summary>
+    public static IReadOnlyList<RemoteProviderPreset> KeyBased { get; } =
         [OpenRouterPreset, EuroRouterPreset, OpenCodeGoPreset];
 
+    public static IReadOnlyList<RemoteProviderPreset> All { get; } =
+        [OpenRouterPreset, EuroRouterPreset, OpenCodeGoPreset, SharpMindPreset];
+
     public static RemoteProviderPreset Default => OpenRouterPreset;
+
+    /// <summary>True when the id is the hosted SharpMind provider.</summary>
+    public static bool IsSharpMind(string? id) =>
+        !string.IsNullOrWhiteSpace(id)
+        && id.Equals(SharpMind, StringComparison.OrdinalIgnoreCase);
 
     public static bool IsRemote(string? id) =>
         !string.IsNullOrWhiteSpace(id)

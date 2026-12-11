@@ -11,6 +11,7 @@ using SharpMind.Studio.Core.A2ui;
 using SharpMind.Studio.Core.Gateway;
 using SharpMind.Studio.Core.HuggingFace;
 using SharpMind.Studio.Core.OpenRouter;
+using SharpMind.Studio.Services.HostedInference;
 using Yarp.ReverseProxy.Forwarder;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -61,6 +62,14 @@ builder.Services.AddSingleton(sp => new RegistryClient(
     sp.GetRequiredService<RegistryOptions>(),
     sp.GetRequiredService<ITokenStore>()));
 builder.Services.AddSingleton<RegistrySession>();
+builder.Services.Configure<HostedInferenceOptions>(
+    builder.Configuration.GetSection("Studio:HostedInference"));
+builder.Services.AddHttpClient(HostedInferenceService.HttpClientName, client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(30);
+});
+builder.Services.AddSingleton<HostedInferenceService>();
+builder.Services.AddHostedService<HostedInferenceRefreshService>();
 builder.Services.AddSingleton<InstanceKeyStore>();
 builder.Services.AddSingleton<InstancePresenceService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<InstancePresenceService>());

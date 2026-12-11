@@ -10,10 +10,12 @@
 @using SharpMind.Studio.Core.Compute
 @using SharpMind.Studio.Core.OpenRouter
 @using SharpMind.Studio.Services
+@using SharpMind.Studio.Services.HostedInference
 @inject ThemeService Theme
 @inject ModelCatalogService Catalog
 @inject InferenceSettingsService Inference
 @inject OpenRouterSettingsService OpenRouter
+@inject HostedInferenceService Hosted
 @inject ComputeProviderService Compute
 @inject StudioChatService ChatService
 @inject StudioWorkspaceService Workspace
@@ -223,9 +225,11 @@
                 <option value="local" selected="@(!_remoteChat)">Local model</option>
                 @{
                     List<RemoteProviderPreset> configuredProviders =
-                        [.. RemoteProviders.All.Where(provider => OpenRouter.HasApiKeyFor(provider.Id))];
+                        [.. RemoteProviders.KeyBased.Where(provider => OpenRouter.HasApiKeyFor(provider.Id))];
+                    if (Hosted.IsEnabled)
+                        configuredProviders.Insert(0, RemoteProviders.SharpMindPreset);
                     List<RemoteProviderPreset> availableProviders =
-                        [.. RemoteProviders.All.Where(provider => !OpenRouter.HasApiKeyFor(provider.Id))];
+                        [.. RemoteProviders.KeyBased.Where(provider => !OpenRouter.HasApiKeyFor(provider.Id))];
                 }
                 @if (configuredProviders.Count > 0)
                 {
@@ -385,17 +389,28 @@
     {
         <div class="tool-warning">
             <div>
-                <strong>@RemotePreset.Name needs an API key.</strong>
-                <span class="small faint">Add it in Settings, then return here.</span>
-            </div>
-            <div class="row">
-                <button type="button" class="button" @onclick="OpenRouterSettings">Open Settings</button>
-                @if (RemotePreset.HasSignup)
+                @if (_remoteProviderId == RemoteProviders.SharpMind)
                 {
-                    <a class="button" href="@RemotePreset.SignupUrl" target="_blank"
-                       rel="sponsored noopener">Sign up</a>
+                    <strong>SharpMind hosted inference is unavailable.</strong>
+                    <span class="small faint">Check your plan, or sign in again.</span>
+                }
+                else
+                {
+                    <strong>@RemotePreset.Name needs an API key.</strong>
+                    <span class="small faint">Add it in Settings, then return here.</span>
                 }
             </div>
+            @if (_remoteProviderId != RemoteProviders.SharpMind)
+            {
+                <div class="row">
+                    <button type="button" class="button" @onclick="OpenRouterSettings">Open Settings</button>
+                    @if (RemotePreset.HasSignup)
+                    {
+                        <a class="button" href="@RemotePreset.SignupUrl" target="_blank"
+                           rel="sponsored noopener">Sign up</a>
+                    }
+                </div>
+            }
         </div>
     }
     @if (_remoteChat && _computeProviderId is null && RemoteHasApiKey)
@@ -586,8 +601,15 @@
     private const long MaxContextTotalBytes = 192 * 1024;
 
     private RemoteProviderPreset RemotePreset => RemoteProviders.Find(_remoteProviderId);
-    private IReadOnlyList<string> RemoteActiveModels => OpenRouter.ActiveModelsFor(_remoteProviderId);
-    private bool RemoteHasApiKey => OpenRouter.HasApiKeyFor(_remoteProviderId);
+    private IReadOnlyList<string> RemoteActiveModels =>
+        _computeProviderId is null && _remoteProviderId == RemoteProviders.SharpMind
+            ? Hosted.Models.Select(model => model.Id).ToList()
+            : OpenRouter.ActiveModelsFor(_remoteProviderId);
+    private bool RemoteHasApiKey =>
+        _computeProviderId is null
+        && (_remoteProviderId == RemoteProviders.SharpMind
+            ? Hosted.IsEnabled
+            : OpenRouter.HasApiKeyFor(_remoteProviderId));
 
     private string ProviderValue => _computeProviderId is { } computeId
         ? $"compute:{computeId}"
@@ -623,6 +645,7 @@
         }
 
         ChatService.Changed += OnChatChanged;
+        Hosted.Changed += OnHostedChanged;
         _models = await Catalog.RefreshAsync();
         _runs = await Workspace.RecentRunsAsync();
         _sessions = ChatService.Sessions;
@@ -638,7 +661,23 @@
         RefreshTuneSelection();
     }
 
-    public void Dispose() => ChatService.Changed -= OnChatChanged;
+    public void Dispose()
+    {
+        ChatService.Changed -= OnChatChanged;
+        Hosted.Changed -= OnHostedChanged;
+    }
+
+    private void OnHostedChanged() => _ = InvokeAsync(() =>
+    {
+        if (!_remoteChat
+            && RemoteProviders.IsSharpMind(Theme.LastRemoteProvider)
+            && Hosted.IsEnabled)
+        {
+            ApplyLastRemoteProvider();
+        }
+
+        StateHasChanged();
+    });
 
     private void OnChatChanged() => _ = InvokeAsync(() =>
     {
@@ -1922,7 +1961,10 @@
     private void ApplyLastRemoteProvider()
     {
         string? last = Theme.LastRemoteProvider;
-        _remoteChat = RemoteProviders.IsRemote(last) && OpenRouter.HasApiKeyFor(last);
+        _remoteChat = RemoteProviders.IsRemote(last)
+            && (RemoteProviders.IsSharpMind(last)
+                ? Hosted.IsEnabled
+                : OpenRouter.HasApiKeyFor(last));
         _remoteProviderId = _remoteChat
             ? RemoteProviders.NormalizeId(last)
             : RemoteProviders.OpenRouter;
