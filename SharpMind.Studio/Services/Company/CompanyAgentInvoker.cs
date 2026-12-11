@@ -100,7 +100,7 @@ public sealed class CompanyAgentInvoker(
             }
             catch (Exception ex)
             {
-                failures.Add($"{ChoiceLabel(choice)}: {ex.Message}");
+                failures.Add($"{ChoiceLabel(choice)}: {ex.GetType().Name}: {ex.Message}");
             }
         }
 
@@ -192,6 +192,7 @@ public sealed class CompanyAgentInvoker(
                 Agent = request.AllowTools
                     ? factory.Build(request.Agent, prompt)
                     : null,
+                UseWorkToolGate = false,
                 SetStatus = status => request.Status?.Invoke(status),
                 Notify = () => { },
             },

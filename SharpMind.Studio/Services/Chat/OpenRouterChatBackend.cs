@@ -174,18 +174,18 @@ public sealed class OpenRouterChatBackend(
                     safety.SetActivePlugin(plugin ? call.Name : null);
                     try
                     {
-                        result = await Task.Run(
-                            () => gate.RunAsync(
-                                call.Name,
-                                arguments,
-                                () => agent.CallToolAsync(
-                                    new JsonObject
-                                    {
-                                        ["tool"] = call.Name,
-                                        ["arguments"] = arguments,
-                                    },
-                                    cancellationToken)),
-                            cancellationToken).ConfigureAwait(false);
+                        Func<Task<JsonObject>> invoke = () => agent.CallToolAsync(
+                            new JsonObject
+                            {
+                                ["tool"] = call.Name,
+                                ["arguments"] = arguments,
+                            },
+                            cancellationToken);
+                        result = context.UseWorkToolGate
+                            ? await Task.Run(
+                                () => gate.RunAsync(call.Name, arguments, invoke),
+                                cancellationToken).ConfigureAwait(false)
+                            : await invoke().ConfigureAwait(false);
                     }
                     finally
                     {

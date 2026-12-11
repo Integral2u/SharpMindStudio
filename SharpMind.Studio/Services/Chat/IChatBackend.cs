@@ -36,6 +36,12 @@ public sealed class ChatBackendContext
     /// </summary>
     public IAgentBuilder? Agent { get; init; }
 
+    /// <summary>
+    /// False for Company runs: their tools are jailed to the company workspace
+    /// and must not be re-checked against the current Work project.
+    /// </summary>
+    public bool UseWorkToolGate { get; init; } = true;
+
     public required Action<string> SetStatus { get; init; }
 
     public required Action Notify { get; init; }
