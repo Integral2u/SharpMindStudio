@@ -243,6 +243,38 @@ public sealed class RegistryClient
             : new Dictionary<string, Contracts.Features.FeatureState>(payload.Features, StringComparer.Ordinal);
     }
 
+    /// <summary>Hosted inference balance, or null when unavailable.</summary>
+    public async Task<decimal?> GetInferenceBalanceAsync(CancellationToken cancellationToken = default)
+    {
+        using HttpResponseMessage response = await SendAsync(
+            HttpMethod.Get, "inference/v1/me/balance", null, cancellationToken).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode)
+            return null;
+
+        BalanceResponse? balance = await response.Content
+            .ReadFromJsonAsync<BalanceResponse>(Json, cancellationToken).ConfigureAwait(false);
+        return balance?.Balance;
+    }
+
+    /// <summary>Start a Stripe checkout for inference credit and return its URL.</summary>
+    public async Task<string?> CreateInferenceTopUpAsync(
+        decimal amount,
+        CancellationToken cancellationToken = default)
+    {
+        using HttpResponseMessage response = await SendAsync(
+            HttpMethod.Post, "inference/v1/me/topup", new { amount }, cancellationToken).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode)
+            return null;
+
+        TopUpResponse? topUp = await response.Content
+            .ReadFromJsonAsync<TopUpResponse>(Json, cancellationToken).ConfigureAwait(false);
+        return topUp?.Url;
+    }
+
+    private sealed record BalanceResponse(decimal Balance);
+
+    private sealed record TopUpResponse(string Url);
+
     /// <summary>Start a Stripe checkout; returns the URL to open.</summary>
     public Task<string?> CreateCheckoutAsync(CancellationToken cancellationToken = default) =>
         PostForUrlAsync("v1/billing/checkout", cancellationToken);

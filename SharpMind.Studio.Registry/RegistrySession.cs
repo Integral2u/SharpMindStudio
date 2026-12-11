@@ -101,6 +101,16 @@ public sealed class RegistrySession
     public Task<string?> CreateCheckoutUrlAsync(CancellationToken cancellationToken = default) =>
         _client.CreateCheckoutAsync(cancellationToken);
 
+    /// <summary>Hosted inference credit, or null when it is unavailable.</summary>
+    public Task<decimal?> GetInferenceBalanceAsync(CancellationToken cancellationToken = default) =>
+        _client.GetInferenceBalanceAsync(cancellationToken);
+
+    /// <summary>Start a Stripe top-up for inference credit and return the URL to open.</summary>
+    public Task<string?> CreateInferenceTopUpAsync(
+        decimal amount,
+        CancellationToken cancellationToken = default) =>
+        _client.CreateInferenceTopUpAsync(amount, cancellationToken);
+
     /// <summary>Open the billing portal and return the URL to open.</summary>
     public Task<string?> CreatePortalUrlAsync(CancellationToken cancellationToken = default) =>
         _client.CreatePortalAsync(cancellationToken);
