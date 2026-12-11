@@ -46,6 +46,13 @@ _Planned for 1.1.4._
   renamed in the editor. SharpMind's own games publish to
   [SharpMindEntertainment](https://github.com/Integral2u/SharpMindEntertainment).
 
+- **Company showcase page.** SharpMind Entertainment's GitHub Pages home is an
+  80s-style arcade with one cabinet per published game, a play link and a report
+  link, plus a link back to the SharpMind Studio wiki. A new **Showcase Curator**
+  role in the company owns the page; the CEO's publish decision commits it with
+  the game, so the showcase grows without replacing earlier entries. The Company
+  wiki now links to the live arcade.
+
 - **Company console layout.** The company page now has a pinned CEO and Executive
   office strip with a horizontal team carousel. Clicking a team opens its task,
   artifacts and a team-specific guidance box; the Executive office box sends
