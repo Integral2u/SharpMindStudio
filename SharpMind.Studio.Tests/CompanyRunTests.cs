@@ -289,6 +289,10 @@ public sealed class CompanyRunTests : IDisposable
         CompanyTask task = failed.Tasks.First(task => task.UnitId == "unit-ideation");
         Assert.Equal(CompanyTaskStatus.Failed, task.Status);
         Assert.Contains("no deliverable", task.LastError, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("DECISION: ask CEO", failed.PendingDecision.Recommendation,
+            StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(failed.Messages, message =>
+            message.Subject.Contains("failure review", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]

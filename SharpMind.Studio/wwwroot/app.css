@@ -1564,6 +1564,11 @@ details.panel.settings-collapsible > summary.panel-head:hover {
     background: rgba(var(--accent-rgb), .08);
 }
 
+.company-team-card.is-alert {
+    border-color: var(--bad);
+    box-shadow: 0 0 0 1px rgba(248, 113, 113, .28);
+}
+
 .company-team-card:hover {
     border-color: var(--line-strong);
 }

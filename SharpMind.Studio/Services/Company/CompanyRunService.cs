@@ -863,7 +863,7 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
                 result = await invoker.RunAsync(
                     new CompanyAgentRequest(
                         company, store, role, unit, agent, run.Directive, prompt,
-                        AllowTools: allowTools),
+                        AllowTools: allowTools, Status: reportActivity),
                     cancellationToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
@@ -1634,12 +1634,49 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
             && eaAgent is not null;
 
         int maxRetries = Math.Clamp(company.Autonomy.MaxRetries, 0, 1);
-        if (eaMayDecide
-            && failedTask.Retries < maxRetries)
+        string eaReview = "";
+        if (executive is not null && eaAgent is not null)
         {
-            string decision = await EaFailureDecisionAsync(
-                company, store, run, failedTask, error, executive!, eaAgent!, invoker,
-                cancellationToken).ConfigureAwait(false);
+            try
+            {
+                eaReview = await EaFailureDecisionAsync(
+                    company, store, run, failedTask, error, executive, eaAgent, invoker,
+                    cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                eaReview =
+                    $"The Executive Assistant could not review the failure: {ex.Message}";
+            }
+
+            run = run with
+            {
+                Messages =
+                [
+                    .. run.Messages,
+                    new CompanyMessage
+                    {
+                        FromRoleId = executive.Id,
+                        Kind = CompanyMessageKind.Decision,
+                        Subject = "Executive Assistant failure review",
+                        Body = eaReview,
+                        TaskId = task.Id,
+                    },
+                ],
+            };
+            runs.Save(run);
+            Notify();
+        }
+
+        if (eaMayDecide
+            && failedTask.Retries < maxRetries
+            && !string.IsNullOrWhiteSpace(eaReview))
+        {
+            string decision = eaReview;
             string normalized = decision.ToLowerInvariant();
 
             if (normalized.Contains("retry", StringComparison.Ordinal))
@@ -1727,7 +1764,12 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
         run = run with
         {
             Phase = CompanyPhase.AwaitingDecision,
-            PendingDecision = FailureDecision(company, failedTask, error, result.Artifacts),
+            PendingDecision = FailureDecision(company, failedTask, error, result.Artifacts) with
+            {
+                Recommendation = string.IsNullOrWhiteSpace(eaReview)
+                    ? "Retry once with a stricter prompt, or stop and change the directive."
+                    : Truncate(eaReview, 1200),
+            },
         };
         runs.Save(run);
         Notify();
@@ -1919,10 +1961,14 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
                 : $"Acceptance criteria: {task.AcceptanceCriteria}\n\n")
             + $"The CEO's directive is: {run.Directive}\n\n"
             + "Decide what to do. You may retry once with a specific change, continue "
-            + "and record the gap, stop the run, or ask the CEO. You may not grant "
+            + "and record the gap, stop the run, or ask the CEO. If the error is a model "
+            + "timeout or no available model, recommend retrying with tools off, changing "
+            + "the model, or asking the CEO. If the directive or concept is ambiguous, ask "
+            + "the CEO one to three short clarification questions. You may not grant "
             + "external access or extra spend. Reply with one line: DECISION: retry, "
             + "DECISION: continue, DECISION: stop, or DECISION: ask CEO. If you retry, "
-            + "add a second line starting with CHANGE:.";
+            + "add a second line starting with CHANGE:. If you ask the CEO, add a line "
+            + "starting with QUESTIONS:.";
         string answer = await invoker.RunAsync(
             new CompanyAgentRequest(
                 company, store, executive, company.Unit(executive.UnitId), eaAgent,

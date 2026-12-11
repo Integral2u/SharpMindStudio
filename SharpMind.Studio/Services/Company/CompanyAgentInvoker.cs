@@ -20,7 +20,8 @@ public sealed record CompanyAgentRequest(
     string Task,
     bool AllowTools = true,
     LoadedStudioModel? CurrentModel = null,
-    ResolvedInference? CurrentProfile = null);
+    ResolvedInference? CurrentProfile = null,
+    Action<string>? Status = null);
 
 /// <summary>Runs one company role. Implemented by the local/remote invoker and faked in tests.</summary>
 public interface ICompanyAgentInvoker
@@ -191,7 +192,7 @@ public sealed class CompanyAgentInvoker(
                 Agent = request.AllowTools
                     ? factory.Build(request.Agent, prompt)
                     : null,
-                SetStatus = _ => { },
+                SetStatus = status => request.Status?.Invoke(status),
                 Notify = () => { },
             },
             cancellationToken).ConfigureAwait(false);

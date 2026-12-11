@@ -285,22 +285,6 @@ else
         </section>
     }
 
-    @if (_run?.PendingDecision is { } pendingDecision)
-    {
-        <section class="panel" style="margin-bottom:1rem; border-color:var(--accent);">
-            <div class="spread" style="align-items:center; gap:1rem;">
-                <div>
-                    <div class="eyebrow">Decision needed</div>
-                    <strong>@pendingDecision.Subject</strong>
-                    <div class="small faint">@pendingDecision.Question</div>
-                </div>
-                <button type="button" class="button primary" @onclick='() => SelectBoard("ceo")'>
-                    Open decision
-                </button>
-            </div>
-        </section>
-    }
-
     @if (_showSaveTemplate && _companyAccess.CanUsePersonalTemplates)
     {
         <section class="panel" style="margin-bottom:1rem;">
@@ -733,14 +717,14 @@ else
                 <div class="company-team-board">
                     <div class="company-team-pinned">
                         <button type="button"
-                                class="company-team-card is-ceo @(SelectedBoard == "ceo" ? "is-selected" : "")"
+                                class="company-team-card is-ceo @(SelectedBoard == "ceo" ? "is-selected" : "") @(_run.PendingDecision is { Kind: CompanyDecisionKind.Failure } ? "is-alert" : "")"
                                 @onclick='() => SelectBoard("ceo")'>
                             <div class="eyebrow">CEO</div>
                             <strong>You</strong>
                             <span class="status @PhaseClass(_run.Phase)">@RunStatusTitle(_run)</span>
                             @if (_run.PendingDecision is { } pending)
                             {
-                                <span class="status running">Action needed</span>
+                                <span class="status @(pending.Kind == CompanyDecisionKind.Failure ? "bad" : "running")">Action needed</span>
                                 <div class="small faint">@pending.Subject</div>
                             }
                             else
@@ -761,11 +745,11 @@ else
                         </button>
                     </div>
                     <div class="company-team-carousel">
-                        @foreach (string unitId in _run.Plan.Tasks
+                        @foreach (string unitId in _run.Tasks
                             .Select(task => task.UnitId)
                             .Distinct(StringComparer.OrdinalIgnoreCase))
                         {
-                            CompanyTask unitTask = _run.Plan.Tasks.First(task => task.UnitId == unitId);
+                            CompanyTask unitTask = _run.Tasks.First(task => task.UnitId == unitId);
                             <button type="button"
                                     class="company-team-card @(SelectedBoard == unitId ? "is-selected" : "")"
                                     @onclick="() => SelectBoard(unitId)">
@@ -773,6 +757,7 @@ else
                                 <strong>@RoleTitle(unitTask.OwnerRoleId)</strong>
                                 <span class="status @UnitStatusClass(unitId)">@UnitStatusLabel(unitId)</span>
                                 @if (_run.CurrentUnitId == unitId
+                                    && unitTask.Status == CompanyTaskStatus.Running
                                     && !string.IsNullOrWhiteSpace(_run.CurrentActivity))
                                 {
                                     <span class="small faint">@_run.CurrentActivity</span>
@@ -896,7 +881,7 @@ else
                                 </div>
                             }
                             <div class="eyebrow">Unit plan</div>
-                            @foreach (CompanyTask planTask in _run.Plan.Tasks)
+                            @foreach (CompanyTask planTask in _run.Tasks)
                             {
                                 <button type="button" class="company-plan-row" @onclick="() => SelectBoard(planTask.UnitId)">
                                     <span><strong>@UnitName(planTask.UnitId)</strong> · @planTask.Title</span>
@@ -1028,7 +1013,7 @@ else
                             </span>
                         </div>
                         <div class="eyebrow">Plan tasks</div>
-                        @foreach (CompanyTask task in _run.Plan.Tasks)
+                        @foreach (CompanyTask task in _run.Tasks)
                         {
                             <button type="button" class="company-plan-row" @onclick="() => SelectBoard(task.UnitId)">
                                 <span><strong>@UnitName(task.UnitId)</strong> · @task.Title</span>
@@ -1038,7 +1023,7 @@ else
                         }
                     </div>
                 }
-                else if (_run.Plan.Tasks.FirstOrDefault(task => task.UnitId == SelectedBoard) is { } task)
+                else if (_run.Tasks.FirstOrDefault(task => task.UnitId == SelectedBoard) is { } task)
                 {
                     <div class="company-detail-panel">
                         <div class="spread">
