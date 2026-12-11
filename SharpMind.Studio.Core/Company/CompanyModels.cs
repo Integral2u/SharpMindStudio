@@ -112,7 +112,12 @@ public sealed record CompanyBudget
     public decimal SpendLimit { get; init; }
     public int MaxAgentsPerTurn { get; init; } = 12;
     public int MaxDepth { get; init; } = 6;
-    public int MaxToolCallsPerRole { get; init; } = 20;
+    /// <summary>
+    /// Cap on tool calls for one role turn. Review roles need to read a whole
+    /// build and then write their finding, so 20 is too tight; the role timeout
+    /// and the run budget still bound a stuck loop.
+    /// </summary>
+    public int MaxToolCallsPerRole { get; init; } = 40;
     public int MaxRevisions { get; init; } = 2;
     public int MaxRunMinutes { get; init; } = 60;
 }

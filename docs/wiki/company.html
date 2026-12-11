@@ -334,7 +334,10 @@
                 <strong>Agent chat</strong> log with the role's messages, reasoning, tool calls
                 and tool results. While a role streams, a <strong>Live</strong> card shows the
                 text it is currently writing; the log keeps the finished turns. A role gets up
-                to 25 minutes, so a large single-file build is not cut off at ten minutes.
+                to 25 minutes, so a large single-file build is not cut off at ten minutes, and
+                it may make up to 40 tool calls, so a review role can read the build and still
+                write its report. When the CEO approves a unit checkpoint, the chosen concept is
+                locked from the report's recommendation or selected-concept section.
             </p>
             <p>
                 On completion, failure or a stop, the run shows an outcome panel with the

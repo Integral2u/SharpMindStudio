@@ -100,6 +100,15 @@ _Planned for 1.1.4._
   while it was still writing. A role now gets 25 minutes, every timeout is written
   to the company error log, and the live chat shows what the role was doing before
   the timeout.
+- **Review roles no longer run out of tool calls before writing.** QA spent its
+  twenty calls reading the build and then could not save the report. The default
+  per-role cap and new seeded company agents now allow forty calls; an existing
+  agent's **Max tool calls** can be raised in the company editor.
+- **A locked unit concept starts at the recommendation.** An ideation report often
+  opens with a note about a missing artifact or a prior-work conflict, and the
+  old extraction locked that note as the concept. It now starts at the
+  recommendation or selected-concept section, so every later unit sees the
+  chosen game first.
 
 ## [1.1.3.0] - 2026-12-05
 

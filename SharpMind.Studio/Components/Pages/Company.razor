@@ -618,7 +618,7 @@ else
                                 <div class="field">
                                     <label class="field-label">Max tool calls</label>
                                     <input class="input" type="number" value="@agent.MaxToolCalls"
-                                           @onchange="e => UpdateAgent(agent.Id, a => a with { MaxToolCalls = ParseInt(e, 20) })" />
+                                           @onchange="e => UpdateAgent(agent.Id, a => a with { MaxToolCalls = ParseInt(e, 40) })" />
                                 </div>
                             </div>
                         </div>
@@ -2742,7 +2742,7 @@ else
                 Delete = WorkPermission.Ask,
                 Web = WorkPermission.Ask,
             },
-            MaxToolCalls = 20,
+            MaxToolCalls = 40,
             TtlMinutes = 60,
         };
         _draftAgents = _draftAgents with { Agents = [.. _draftAgents.Agents, agent] };

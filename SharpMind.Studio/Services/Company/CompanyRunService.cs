@@ -2146,8 +2146,37 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
         return text.ToString().Trim();
     }
 
-    private static string ExtractConcept(string result) =>
-        string.IsNullOrWhiteSpace(result) ? "" : Truncate(result.Trim(), 1200);
+    private static string ExtractConcept(string result)
+    {
+        if (string.IsNullOrWhiteSpace(result)) return "";
+        string text = result.Trim();
+
+        // Ideation reports often open with a note about a missing artifact or a
+        // conflict. Prefer the recommendation/selected section so the locked
+        // concept starts with the chosen concept, not with bookkeeping.
+        string[] markers =
+        [
+            "## Recommendation",
+            "**Recommended:",
+            "Recommended:",
+            "Recommendation:",
+            "## Selected concept",
+            "Selected concept",
+            "LOCKED CONCEPT",
+            "Locked concept",
+        ];
+        foreach (string marker in markers)
+        {
+            int index = text.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+            if (index > 0)
+            {
+                text = text[index..];
+                break;
+            }
+        }
+
+        return Truncate(text.Trim(), 1200);
+    }
 
     private static StudioAgentDefinition? FindAgent(CompanyStore store, CompanyRole role)
     {

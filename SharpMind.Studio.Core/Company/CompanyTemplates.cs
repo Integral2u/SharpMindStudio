@@ -75,7 +75,7 @@ public static class CompanyTemplates
                     Delete = WorkPermission.Ask,
                     Web = WorkPermission.Ask,
                 },
-                MaxToolCalls = 20,
+                MaxToolCalls = 40,
                 TtlMinutes = 60,
             };
             agents.Agents.Add(agent);
@@ -426,7 +426,7 @@ public static class CompanyTemplates
                     Delete = WorkPermission.Ask,
                     Web = WorkPermission.Ask,
                 },
-                MaxToolCalls = 20,
+                MaxToolCalls = 40,
                 TtlMinutes = 60,
             };
             agents.Agents.Add(agent);
