@@ -132,6 +132,15 @@ public sealed record CompanyRun
     /// <summary>The run this cycle followed, when planning from a previous report.</summary>
     public string? PreviousRunId { get; init; }
 
+    /// <summary>The completed run this post update revises, when it is an update.</summary>
+    public string? PostUpdateOfRunId { get; init; }
+
+    /// <summary>The existing deliverables folder a post update replaces.</summary>
+    public string? DeliverableFolder { get; init; }
+
+    [JsonIgnore]
+    public bool IsPostUpdate => !string.IsNullOrWhiteSpace(PostUpdateOfRunId);
+
     /// <summary>1 for the first directive, 2 for the next cycle, and so on.</summary>
     public int Cycle { get; init; } = 1;
 

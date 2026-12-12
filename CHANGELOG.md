@@ -53,6 +53,13 @@ _Planned for 1.1.4._
   the game, so the showcase grows without replacing earlier entries. The Company
   wiki now links to the live arcade.
 
+- **Post updates for a completed cycle.** The Final product panel now has a
+  **Post update to this cycle** box. It creates a focused update run with
+  Engineering, QA and the Showcase Curator, reuses the existing
+  `deliverables/<game>` folder, replaces the game and report, keeps a single
+  README entry and updates the existing showcase card in place. It does not
+  create a new game folder.
+
 - **Company console layout.** The company page now has a pinned CEO and Executive
   office strip with a horizontal team carousel. Clicking a team opens its task,
   artifacts and a team-specific guidance box; the Executive office box sends

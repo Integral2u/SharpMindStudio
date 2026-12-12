@@ -149,6 +149,37 @@ public sealed class CompanyRepositoryTests : IDisposable
         (bool ok, string log) = Git(origin, "log", "--oneline");
         Assert.True(ok, log);
         Assert.Contains("Company cycle 1", log);
+
+        // A post update reuses the published folder even when the new title changes.
+        var update = new CompanyRun
+        {
+            CompanyId = company.Id,
+            Cycle = run.Cycle,
+            Directive = "Post update: make the game faster.",
+            PostUpdateOfRunId = run.Id,
+            DeliverableFolder = slug,
+            LockedConcept = run.LockedConcept,
+        };
+        string updatePrototype = $"Artifacts/{update.Id}/prototype/index.html";
+        CompanyArtifacts.Ensure(
+            store,
+            updatePrototype,
+            "<!doctype html><title>NEON DRIFT v2</title><canvas id='updated'></canvas>");
+        update = update with { ArtifactPaths = [updatePrototype] };
+
+        CompanyRepositoryResult updated = await repositoryService.PublishAsync(
+            store, company, update);
+        Assert.True(updated.Ok, updated.Message);
+        Assert.True(File.Exists(Path.Combine(
+            store.RepositoryPath, "deliverables", slug, "index.html")));
+        Assert.Contains("id='updated'", File.ReadAllText(
+            Path.Combine(store.RepositoryPath, "deliverables", slug, "index.html")));
+
+        string readmeAfterUpdate = File.ReadAllText(
+            Path.Combine(store.RepositoryPath, "README.md"));
+        Assert.DoesNotContain(
+            "neon-drift-v2", readmeAfterUpdate, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(1, readmeAfterUpdate.Split("- [neon-drift]").Length - 1);
     }
 
     private static bool GitAvailable()

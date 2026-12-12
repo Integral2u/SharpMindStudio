@@ -215,6 +215,157 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
     }
 
     /// <summary>
+    /// Creates a focused update run for an already published game. It reuses the
+    /// published folder and runs only the units that can revise the game:
+    /// Engineering, then QA and Showcase when the company has them.
+    /// </summary>
+    public Task<CompanyRun> PlanPostUpdateAsync(
+        CompanyStore store,
+        string sourceRunId,
+        string note,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        ArgumentException.ThrowIfNullOrWhiteSpace(sourceRunId);
+        string update = note?.Trim() ?? "";
+        if (update.Length == 0)
+            throw new InvalidOperationException("Describe the change for this update.");
+
+        var runs = new CompanyRunStore(store.Root);
+        CompanyRun source = runs.Load(sourceRunId)
+            ?? throw new InvalidOperationException("The source run was not found.");
+        if (source.Phase != CompanyPhase.Completed)
+            throw new InvalidOperationException("Only a completed run can receive a post update.");
+        if (IsRunning(source.CompanyId))
+            throw new InvalidOperationException("This company is already running.");
+
+        CompanyDocument company = store.Load();
+        CompanyUnit? engineering = PostUpdateUnit(company, "unit-engineering", "Engineering");
+        if (engineering is null)
+            throw new InvalidOperationException(
+                "The company has no Engineering unit to apply the update.");
+        CompanyUnit? qa = PostUpdateUnit(company, "unit-qa", "QA");
+        CompanyUnit? showcase = PostUpdateUnit(company, "unit-showcase", "Showcase");
+
+        string folder = CompanyRepositoryService.DeliverableFolder(store, source);
+        string target = $"Repository/deliverables/{folder}/index.html";
+        string directive =
+            $"Post update to the published game at {target}. "
+            + $"Requested change: {update} "
+            + "Read the published file first. Keep the existing game identity, controls, "
+            + "loop and README entry. Write the updated single-file build; do not create "
+            + "a new game, folder or duplicate showcase card.";
+        string previous = PreviousContext(store, source);
+        string guidance =
+            $"This is a post update to an existing published game. Target: {target}. "
+            + "Edit that game in place; keep the existing identity and README entry. "
+            + "Do not create a new deliverables folder or a duplicate showcase card. "
+            + "The existing showcase card may be updated in place with an update tag."
+            + (previous.Length > 0 ? "\n\n" + Truncate(previous, 6000) : "");
+
+        var tasks = new List<CompanyTask>();
+        string? previousTask = null;
+
+        CompanyTask AddTask(
+            CompanyUnit unit, string title, string deliverable, string acceptance)
+        {
+            string taskId = $"task-post-{unit.Id}";
+            var task = new CompanyTask
+            {
+                Id = taskId,
+                Title = title,
+                Description =
+                    $"Post update request: {update}\n\n"
+                    + $"Target: {target}\n\n"
+                    + $"Unit: {unit.Name} — {unit.Mission}\n\n"
+                    + $"Deliverable: {deliverable}",
+                UnitId = unit.Id,
+                OwnerRoleId = unit.ManagerRoleId ?? unit.MemberRoleIds.FirstOrDefault() ?? "",
+                DependsOn = previousTask is null ? [] : [previousTask],
+                Deliverable = deliverable,
+                AcceptanceCriteria = acceptance,
+            };
+            tasks.Add(task);
+            previousTask = taskId;
+            return task;
+        }
+
+        AddTask(
+            engineering,
+            "Post update",
+            "Updated playable prototype",
+            "The published game is updated at the existing path, the requested change is "
+            + "visible, and it still starts with no console errors.");
+        if (qa is not null)
+        {
+            AddTask(
+                qa,
+                "Update QA",
+                "Review of the post update",
+                "The updated build is checked against the request and still starts, runs "
+                + "and restarts.");
+        }
+        if (showcase is not null)
+        {
+            AddTask(
+                showcase,
+                "Showcase update",
+                "Updated cabinet card and release note",
+                $"The existing card for {folder} is updated in place; no duplicate card is "
+                + "added and every link still resolves.");
+        }
+
+        var plan = new CompanyPlan
+        {
+            Summary = $"Post update to Cycle {source.Cycle}: {Truncate(update, 200)}",
+            Tasks = tasks,
+            EstimatedAgents = tasks.Count,
+            ExternalRequests = [],
+        };
+
+        var run = new CompanyRun
+        {
+            CompanyId = company.Id,
+            Directive = directive,
+            PreviousRunId = source.Id,
+            PostUpdateOfRunId = source.Id,
+            DeliverableFolder = folder,
+            Cycle = source.Cycle,
+            Phase = CompanyPhase.AwaitingApproval,
+            Plan = plan,
+            Tasks = [.. tasks],
+            LockedConcept = source.LockedConcept,
+            Guidance = guidance,
+            Messages =
+            [
+                new CompanyMessage
+                {
+                    Kind = CompanyMessageKind.Note,
+                    Subject = "Post update planned",
+                    Body = $"Update for the published game in `{folder}`:\n\n{update}",
+                },
+                new CompanyMessage
+                {
+                    FromRoleId = company.ExecutiveRoleId,
+                    Kind = CompanyMessageKind.Report,
+                    Subject = "Post update plan ready",
+                    Body = plan.Summary,
+                },
+            ],
+        };
+        runs.Save(run);
+        Notify();
+        return Task.FromResult(run);
+    }
+
+    private static CompanyUnit? PostUpdateUnit(
+        CompanyDocument company, string preferredId, string namePart) =>
+        company.Units.FirstOrDefault(unit =>
+            string.Equals(unit.Id, preferredId, StringComparison.OrdinalIgnoreCase))
+        ?? company.Units.FirstOrDefault(unit =>
+            unit.Name.Contains(namePart, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
     /// Rejects the current plan, records the CEO's feedback and runs the planning
     /// round again on the same run. The deterministic unit tasks stay; managers
     /// and the EA see the feedback in their prompts.

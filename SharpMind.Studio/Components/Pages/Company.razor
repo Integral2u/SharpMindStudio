@@ -1438,6 +1438,24 @@ else
                         The new plan receives this run's executive report and artifact paths as context.
                     </span>
                 </div>
+                @if (CanPlanPostUpdate())
+                {
+                    <div class="field">
+                        <label class="field-label">Post update to this cycle</label>
+                        <textarea class="input" rows="2" @bind="_postUpdateNote" @bind:event="oninput"
+                                  placeholder="What should change in the published game? For example: make it faster, remove the tether line."></textarea>
+                        <div class="row" style="margin-top:.4rem;">
+                            <button type="button" class="button" @onclick="PlanPostUpdateAsync"
+                                    disabled="@(_busy || Runs.IsRunning(_run.CompanyId) || string.IsNullOrWhiteSpace(_postUpdateNote))">
+                                Plan post update
+                            </button>
+                        </div>
+                        <span class="small faint">
+                            A focused update run for the published game. It reuses the existing
+                            deliverables folder and runs Engineering, QA and Showcase.
+                        </span>
+                    </div>
+                }
                 <div class="row" style="gap:.5rem; flex-wrap:wrap;">
                     @if (_draftCompany.Repository.IsConfigured)
                     {
@@ -1603,6 +1621,7 @@ else
             : CompanyTemplates.ExampleDirectiveFor(_draftCompany);
     private string _nextDirective =
         "Review the previous cycle and plan the next cycle toward the company mission.";
+    private string _postUpdateNote = "";
     private string? _previewPath;
     private string _newName = "";
     private string _missionDraft = "";
@@ -1979,6 +1998,41 @@ else
         {
             string previousId = _run.Id;
             _run = await Runs.PlanAsync(_store, directive, previousId);
+            await ReloadRunsAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private bool CanPlanPostUpdate()
+    {
+        if (_store is null || _run is null || _run.Phase != CompanyPhase.Completed)
+            return false;
+        if (_draftCompany?.Repository.IsConfigured != true)
+            return false;
+        string folder = CompanyRepositoryService.DeliverableFolder(_store, _run);
+        if (string.IsNullOrWhiteSpace(folder)) return false;
+        return System.IO.Directory.Exists(
+            System.IO.Path.Combine(_store.Root, "Repository", "deliverables", folder));
+    }
+
+    private async Task PlanPostUpdateAsync()
+    {
+        if (_store is null || _run is null || string.IsNullOrWhiteSpace(_postUpdateNote))
+            return;
+        _busy = true;
+        _error = null;
+        try
+        {
+            string note = _postUpdateNote.Trim();
+            _postUpdateNote = "";
+            _run = await Runs.PlanPostUpdateAsync(_store, _run.Id, note);
             await ReloadRunsAsync();
         }
         catch (Exception ex)

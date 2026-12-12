@@ -253,6 +253,19 @@ public sealed partial class CompanyRepositoryService : ICompanyRepositoryPublish
         return Slug(run);
     }
 
+    /// <summary>
+    /// The published folder for a run. A post update stores the source folder so
+    /// it replaces that game instead of creating a new cycle folder.
+    /// </summary>
+    public static string DeliverableFolder(CompanyStore store, CompanyRun run)
+    {
+        if (!string.IsNullOrWhiteSpace(run.DeliverableFolder))
+            return run.DeliverableFolder!;
+
+        string slug = DeliverableName(store, run);
+        return run.Cycle <= 1 ? slug : $"{slug}-c{run.Cycle}";
+    }
+
     public static bool IsSafeUrl(string? url)
     {
         if (string.IsNullOrWhiteSpace(url)) return false;
@@ -295,10 +308,8 @@ public sealed partial class CompanyRepositoryService : ICompanyRepositoryPublish
         if (!File.Exists(source) || !IsHtmlFile(source)) return;
 
         string folder = "deliverables";
-        string slug = DeliverableName(store, run);
-        // Keep each cycle's build as its own entry so the README grows into a
-        // catalogue instead of replacing the previous game.
-        string folderName = run.Cycle <= 1 ? slug : $"{slug}-c{run.Cycle}";
+        // A post update reuses the source folder; a normal cycle gets its own.
+        string folderName = DeliverableFolder(store, run);
         string targetDirectory = Path.Combine(repositoryPath, folder, folderName);
         Directory.CreateDirectory(targetDirectory);
         File.Copy(source, Path.Combine(targetDirectory, "index.html"), overwrite: true);
