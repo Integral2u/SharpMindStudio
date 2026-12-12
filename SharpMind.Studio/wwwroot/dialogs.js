@@ -32,7 +32,7 @@
 
             const okButton = document.createElement('button');
             okButton.type = 'button';
-            okButton.className = 'studio-dialog-button primary';
+            okButton.className = 'studio-dialog-button ' + (options.danger ? 'danger' : 'primary');
             okButton.textContent = options.confirmText || 'OK';
 
             actions.append(cancelButton, okButton);
@@ -53,7 +53,7 @@
                 if (event.key === 'Escape') {
                     event.preventDefault();
                     cancel();
-                } else if (event.key === 'Enter') {
+                } else if (event.key === 'Enter' && !options.danger) {
                     event.preventDefault();
                     accept();
                 }
@@ -70,6 +70,9 @@
                 if (options.input) {
                     input.focus();
                     input.select();
+                } else if (options.danger) {
+                    // A destructive action needs a deliberate click, not Enter.
+                    cancelButton.focus();
                 } else {
                     okButton.focus();
                 }
@@ -77,8 +80,15 @@
         });
     }
 
-    window.confirm = function (message) {
-        return show({ message: message, confirmText: 'OK', cancelText: 'Cancel' });
+    window.confirm = function (message, options) {
+        const opts = (options && typeof options === 'object') ? options : {};
+        return show({
+            title: opts.title || 'Are you sure?',
+            message: message,
+            confirmText: opts.confirmText || 'OK',
+            cancelText: opts.cancelText || 'Cancel',
+            danger: !!opts.danger
+        });
     };
 
     window.prompt = function (message, defaultValue) {

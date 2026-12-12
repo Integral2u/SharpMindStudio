@@ -116,6 +116,12 @@ _Planned for 1.1.4._
   old extraction locked that note as the concept. It now starts at the
   recommendation or selected-concept section, so every later unit sees the
   chosen game first.
+- **Delete needs a deliberate yes.** Deleting a company or a run now opens a red
+  confirmation with **Yes, delete** and **No, keep it**. Enter does not confirm a
+  destructive dialog, and **No, keep it** is focused first.
+- **The company console stays live during a run.** Approving a plan or a
+  checkpoint no longer blocks the page, so guidance, pause and stop remain usable
+  while the units work.
 
 ## [1.1.3.0] - 2026-12-05
 

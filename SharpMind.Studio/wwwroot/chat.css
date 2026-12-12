@@ -689,6 +689,18 @@
     font-weight: 700;
 }
 
+.studio-dialog-button.danger {
+    border-color: #d8262c;
+    background: #d8262c;
+    color: #fff;
+    font-weight: 700;
+}
+
+.studio-dialog-button.danger:hover {
+    border-color: #ff4b52;
+    color: #fff;
+}
+
 
 
 

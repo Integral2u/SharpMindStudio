@@ -1914,24 +1914,42 @@ else
         }
     }
 
-    private async Task ExecuteAsync()
+    private void ExecuteAsync()
     {
         if (_store is null || _run is null) return;
-        _busy = true;
+        _busy = false;
         _error = null;
-        try
+        CompanyStore store = _store;
+        string runId = _run.Id;
+
+        // A run can take many minutes. Keep the console interactive so the CEO
+        // can send guidance or pause; Runs.Changed repaints each saved step.
+        RunInBackground(() => Runs.ExecuteAsync(store, runId));
+    }
+
+    private void RunInBackground(Func<Task<CompanyRun>> work)
+    {
+        _ = Task.Run(async () =>
         {
-            _run = await Runs.ExecuteAsync(_store, _run.Id);
-            await ReloadRunsAsync();
-        }
-        catch (Exception ex)
-        {
-            _error = ex.Message;
-        }
-        finally
-        {
-            _busy = false;
-        }
+            try
+            {
+                await work();
+                await InvokeAsync(async () =>
+                {
+                    await ReloadRunsAsync();
+                    StateHasChanged();
+                });
+            }
+            catch (Exception ex)
+            {
+                await InvokeAsync(() =>
+                {
+                    _error = ex.Message;
+                    _busy = false;
+                    StateHasChanged();
+                });
+            }
+        });
     }
 
     private async Task SelectRun(ChangeEventArgs args)
@@ -1981,8 +1999,15 @@ else
         if (Runs.IsRunning(_draftCompany.Id)) return;
         bool confirmed = await JS.InvokeAsync<bool>(
             "confirm",
-            $"Delete the company \"{_draftCompany.Name}\" and all of its runs, artifacts "
-            + "and agents? This cannot be undone.");
+            $"Delete \"{_draftCompany.Name}\" and permanently remove every run, artifact "
+            + "and agent in it? This cannot be undone.",
+            new
+            {
+                title = "Delete company?",
+                confirmText = "Yes, delete",
+                cancelText = "No, keep it",
+                danger = true,
+            });
         if (!confirmed) return;
 
         CompanyWorkspaces.Delete(_draftCompany.Id);
@@ -2167,7 +2192,15 @@ else
         if (_store is null || _run is null || Runs.IsRunning(_run.CompanyId)) return;
         bool confirmed = await JS.InvokeAsync<bool>(
             "confirm",
-            $"Delete run {_run.Id} and its artifacts? The company and its agents are not touched.");
+            $"Delete run {_run.Id} and permanently remove its artifacts? "
+            + "The company and its agents are not touched.",
+            new
+            {
+                title = "Delete run?",
+                confirmText = "Yes, delete",
+                cancelText = "No, keep it",
+                danger = true,
+            });
         if (!confirmed) return;
 
         new CompanyRunStore(_store.Root).Delete(_run.Id);
@@ -2219,51 +2252,78 @@ else
     private async Task ApproveDecisionAsync()
     {
         if (_store is null || _run is null) return;
-        _busy = true;
+
+        // Publish is quick and must not be fired twice, so keep the button busy.
+        if (_run.PendingDecision is { Kind: CompanyDecisionKind.Publish })
+        {
+            _busy = true;
+            _error = null;
+            try
+            {
+                _run = await Runs.ApproveDecisionAsync(_store, _run.Id, _decisionFeedback);
+                _decisionFeedback = "";
+                await ReloadRunsAsync();
+            }
+            catch (Exception ex)
+            {
+                _error = ex.Message;
+            }
+            finally
+            {
+                _busy = false;
+            }
+            return;
+        }
+
+        _busy = false;
         _error = null;
-        try
-        {
-            _run = await Runs.ApproveDecisionAsync(_store, _run.Id, _decisionFeedback);
-            _decisionFeedback = "";
-            await ReloadRunsAsync();
-        }
-        catch (Exception ex)
-        {
-            _error = ex.Message;
-        }
-        finally
-        {
-            _busy = false;
-        }
+        CompanyStore store = _store;
+        string runId = _run.Id;
+        string feedback = _decisionFeedback;
+        _decisionFeedback = "";
+        RunInBackground(() => Runs.ApproveDecisionAsync(store, runId, feedback));
     }
 
     private async Task RejectDecisionAsync()
     {
         if (_store is null || _run is null) return;
-        _busy = true;
+
+        // Holding a publish is quick; rejecting a unit gate restarts the run.
+        if (_run.PendingDecision is { Kind: CompanyDecisionKind.Publish })
+        {
+            _busy = true;
+            _error = null;
+            try
+            {
+                _run = await Runs.RejectDecisionAsync(_store, _run.Id, _decisionFeedback);
+                _decisionFeedback = "";
+                await ReloadRunsAsync();
+            }
+            catch (Exception ex)
+            {
+                _error = ex.Message;
+            }
+            finally
+            {
+                _busy = false;
+            }
+            return;
+        }
+
+        _busy = false;
         _error = null;
-        try
-        {
-            _run = await Runs.RejectDecisionAsync(_store, _run.Id, _decisionFeedback);
-            _decisionFeedback = "";
-            await ReloadRunsAsync();
-        }
-        catch (Exception ex)
-        {
-            _error = ex.Message;
-        }
-        finally
-        {
-            _busy = false;
-        }
+        CompanyStore store = _store;
+        string runId = _run.Id;
+        string feedback = _decisionFeedback;
+        _decisionFeedback = "";
+        RunInBackground(() => Runs.RejectDecisionAsync(store, runId, feedback));
     }
 
-    private async Task RetryWithoutToolsAsync()
+    private void RetryWithoutToolsAsync()
     {
         if (_store is null || _run?.PendingDecision is not { Kind: CompanyDecisionKind.Failure } decision)
             return;
 
-        _busy = true;
         _error = null;
         try
         {
@@ -2292,41 +2352,31 @@ else
             _store.Save(company);
             if (_draftCompany is not null)
                 _draftCompany = _draftCompany with { Roles = company.Roles };
-
-            string note = "Retry with tools off for this unit.";
-            _run = await Runs.ApproveDecisionAsync(_store, _run.Id, note);
-            _decisionFeedback = "";
-            await ReloadRunsAsync();
         }
         catch (Exception ex)
         {
             _error = ex.Message;
+            return;
         }
-        finally
-        {
-            _busy = false;
-        }
+
+        string note = "Retry with tools off for this unit.";
+        _decisionFeedback = "";
+        _busy = false;
+        CompanyStore store = _store;
+        string runId = _run.Id;
+        RunInBackground(() => Runs.ApproveDecisionAsync(store, runId, note));
     }
 
-    private async Task SkipUnitAsync()
+    private void SkipUnitAsync()
     {
         if (_store is null || _run is null) return;
-        _busy = true;
+        _busy = false;
         _error = null;
-        try
-        {
-            _run = await Runs.SkipUnitAsync(_store, _run.Id, _decisionFeedback);
-            _decisionFeedback = "";
-            await ReloadRunsAsync();
-        }
-        catch (Exception ex)
-        {
-            _error = ex.Message;
-        }
-        finally
-        {
-            _busy = false;
-        }
+        CompanyStore store = _store;
+        string runId = _run.Id;
+        string feedback = _decisionFeedback;
+        _decisionFeedback = "";
+        RunInBackground(() => Runs.SkipUnitAsync(store, runId, feedback));
     }
 
     private async Task StopRunAsync()
@@ -2392,26 +2442,16 @@ else
         }
     }
 
-    private async Task ResumeAsync()
+    private void ResumeAsync()
     {
         if (_store is null || _run is null) return;
-        _busy = true;
+        _busy = false;
         _error = null;
-        try
-        {
-            string guidance = _guidanceDraft;
-            _guidanceDraft = "";
-            _run = await Runs.ResumeAsync(_store, _run.Id, guidance);
-            await ReloadRunsAsync();
-        }
-        catch (Exception ex)
-        {
-            _error = ex.Message;
-        }
-        finally
-        {
-            _busy = false;
-        }
+        CompanyStore store = _store;
+        string runId = _run.Id;
+        string guidance = _guidanceDraft;
+        _guidanceDraft = "";
+        RunInBackground(() => Runs.ResumeAsync(store, runId, guidance));
     }
 
     private void UseExampleDirective() => _directive = DirectiveExample;
