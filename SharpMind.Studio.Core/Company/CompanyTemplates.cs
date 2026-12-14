@@ -229,16 +229,6 @@ public static class CompanyTemplates
             + "check the build in the games folder. Produce a short playtest script for the CEO.",
             "The playtest plan and review notes.");
 
-        StudioAgentDefinition release = Agent(
-            "Release Manager",
-            "Release Manager",
-            "You prepare the repository release. Verify the game file is in the games "
-            + "folder, update the repository README with the game name, one-line hook, "
-            + "controls, how to play and the high-score idea, and add a short release note. "
-            + "Do not change the game code. If no repository is connected, write the release "
-            + "notes as an artifact instead.",
-            "Repository README and release notes.");
-
         CompanyRole eaRole = Role(ea, "role-ea", "unit-executive", null,
             "Company plan, executive report and CEO escalations",
             CompanyAuthority.AskWhenUnsure);
@@ -264,8 +254,6 @@ public static class CompanyTemplates
             "Prototype implementation");
         Role(qa, "role-playtest", "unit-qa", eaRole.Id,
             "Playtest plan and review");
-        Role(release, "role-release", "unit-release", eaRole.Id,
-            "Repository README and release notes");
 
         Unit("unit-executive", "Executive", "Mission, decisions and escalation.", null,
             eaRole.Id);
@@ -279,8 +267,6 @@ public static class CompanyTemplates
             "unit-executive", "role-prototype-lead", "role-gameplay");
         Unit("unit-qa", "QA", "Review the build and prepare the CEO playtest.",
             "unit-executive", "role-playtest");
-        Unit("unit-release", "Release", "Publish the game and update the repository README.",
-            "unit-executive", "role-release");
 
         units = [.. units.Select(unit => unit.Id switch
         {
@@ -324,7 +310,7 @@ public static class CompanyTemplates
             {
                 AcceptanceCriteria =
                     "The game implements the GDD core loop, controls, score, lives, win/lose "
-                    + "and restart, and is written into the repository games folder.",
+                    + "and restart, and is written into the repository games folder when connected.",
                 AcceptanceChecklist =
                 [
                     "One self-contained HTML file.",
@@ -335,23 +321,12 @@ public static class CompanyTemplates
             "unit-qa" => unit with
             {
                 AcceptanceCriteria =
-                    "The playtest checks the build against the GDD and the repository file.",
+                    "The playtest checks the build against the GDD and, when connected, "
+                    + "the repository file.",
                 AcceptanceChecklist =
                 [
                     "The build loads and is playable.",
                     "The review names what is missing or unverified.",
-                ],
-            },
-            "unit-release" => unit with
-            {
-                AcceptanceCriteria =
-                    "The repository README names the game, hook and controls, and the game "
-                    + "is in the games folder.",
-                AcceptanceChecklist =
-                [
-                    "The game file is present in the games folder.",
-                    "The README lists the game, hook, controls and how to play.",
-                    "The release note is short and accurate.",
                 ],
             },
             _ => unit,
@@ -379,7 +354,7 @@ public static class CompanyTemplates
                 SpendLimit = 0,
                 MaxAgentsPerTurn = 12,
                 MaxDepth = 6,
-                MaxToolCallsPerRole = 20,
+                MaxToolCallsPerRole = 40,
                 MaxRevisions = 2,
                 MaxRunMinutes = 60,
             },
@@ -398,229 +373,12 @@ public static class CompanyTemplates
             "entertainment-game",
             "Entertainment — Retro Arcade",
             "A retro 1980s arcade company: ideation, design, art, prototype, playtest and "
-            + "a repository release. Connect a git repository to publish free games.",
-            document,
-            agents);
-    }
-
-    public static Template SoftwareTeam(string companyName = "SharpMind Software")
-    {
-        var agents = new StudioAgentsDocument();
-        var roles = new List<CompanyRole>();
-        var units = new List<CompanyUnit>();
-
-        StudioAgentDefinition Agent(string name, string title, string rules)
-        {
-            var agent = new StudioAgentDefinition
-            {
-                Id = Guid.NewGuid().ToString("n"),
-                Name = name,
-                Description = title,
-                Specialty = title,
-                Rules = rules,
-                ModelChain = [new AgentModelChoice { Kind = AgentModelKind.Inherit }],
-                Permissions = new WorkPermissions
-                {
-                    Read = WorkPermission.Always,
-                    Write = WorkPermission.Always,
-                    Delete = WorkPermission.Ask,
-                    Web = WorkPermission.Ask,
-                },
-                MaxToolCalls = 40,
-                TtlMinutes = 60,
-            };
-            agents.Agents.Add(agent);
-            return agent;
-        }
-
-        CompanyRole Role(
-            StudioAgentDefinition agent,
-            string id,
-            string unitId,
-            string? reportsTo,
-            string scope,
-            CompanyAuthority authority = CompanyAuthority.AskWhenUnsure)
-        {
-            var role = new CompanyRole
-            {
-                Id = id,
-                AgentId = agent.Id,
-                Title = agent.Description,
-                UnitId = unitId,
-                ReportsToRoleId = reportsTo,
-                Authority = authority,
-                DeliverableScope = scope,
-            };
-            roles.Add(role);
-            return role;
-        }
-
-        CompanyUnit Unit(
-            string id,
-            string name,
-            string mission,
-            string? parent,
-            string? manager,
-            params string[] members)
-        {
-            var unit = new CompanyUnit
-            {
-                Id = id,
-                Name = name,
-                Mission = mission,
-                ParentUnitId = parent,
-                ManagerRoleId = manager,
-                MemberRoleIds = [.. members],
-            };
-            units.Add(unit);
-            return unit;
-        }
-
-        StudioAgentDefinition ea = Agent(
-            "Delivery Director",
-            "Executive Assistant",
-            "You are the Executive Assistant to the CEO. Turn a request into a small, "
-            + "sequenced plan, assign it to the right teams, consolidate their reports and "
-            + "escalate decisions you cannot make safely to the CEO.");
-        StudioAgentDefinition product = Agent(
-            "Product Manager",
-            "Product Manager",
-            "You define the problem, the smallest useful outcome and the acceptance criteria. "
-            + "Keep scope clear and push back on unnecessary features.");
-        StudioAgentDefinition analyst = Agent(
-            "Product Analyst",
-            "Product Analyst",
-            "You research the context, compare options, and write concise requirements and "
-            + "risks. Do not invent facts; mark open questions.");
-        StudioAgentDefinition design = Agent(
-            "Design Manager",
-            "Design Manager",
-            "You lead the design work. Produce a clear flow, states and interface notes that "
-            + "an engineer can implement without guessing.");
-        StudioAgentDefinition designer = Agent(
-            "Product Designer",
-            "Product Designer",
-            "You produce the interface and interaction detail: layout, states, empty and error "
-            + "cases, and the copy the user sees.");
-        StudioAgentDefinition engineering = Agent(
-            "Engineering Manager",
-            "Engineering Manager",
-            "You own the implementation plan. Break the work into small changes, name the files "
-            + "and risks, and keep the build working.");
-        StudioAgentDefinition engineer = Agent(
-            "Software Engineer",
-            "Software Engineer",
-            "You implement the change. Prefer the smallest correct edit, keep style consistent, "
-            + "and report the files changed and how it was checked.");
-        StudioAgentDefinition qa = Agent(
-            "QA Manager",
-            "QA Manager",
-            "You review the result against the acceptance criteria. Produce a short test plan "
-            + "and call out what is not covered.");
-
-        CompanyRole eaRole = Role(ea, "role-ea", "unit-executive", null,
-            "Plan, consolidation and CEO escalations", CompanyAuthority.AskWhenUnsure);
-        Role(product, "role-product-lead", "unit-product", eaRole.Id,
-            "Problem statement and acceptance criteria");
-        Role(analyst, "role-product-analyst", "unit-product", "role-product-lead",
-            "Research and requirements");
-        Role(design, "role-design-lead", "unit-design", eaRole.Id,
-            "Design direction and flow");
-        Role(designer, "role-designer", "unit-design", "role-design-lead",
-            "Interface and interaction detail");
-        Role(engineering, "role-engineering-lead", "unit-engineering", eaRole.Id,
-            "Implementation plan");
-        Role(engineer, "role-engineer", "unit-engineering", "role-engineering-lead",
-            "Working change");
-        Role(qa, "role-qa", "unit-qa", eaRole.Id, "Test plan and review");
-
-        Unit("unit-executive", "Executive", "Mission, decisions and escalation.", null,
-            eaRole.Id);
-        Unit("unit-product", "Product", "Smallest useful outcome and acceptance criteria.",
-            "unit-executive", "role-product-lead", "role-product-analyst");
-        Unit("unit-design", "Design", "Clear flow and interface detail.",
-            "unit-executive", "role-design-lead", "role-designer");
-        Unit("unit-engineering", "Engineering", "Working implementation in small changes.",
-            "unit-executive", "role-engineering-lead", "role-engineer");
-        Unit("unit-qa", "QA", "Review against the acceptance criteria.",
-            "unit-executive", "role-qa");
-
-        units = [.. units.Select(unit => unit.Id switch
-        {
-            "unit-product" => unit with
-            {
-                RequiresCeoApproval = true,
-                AcceptanceCriteria =
-                    "The problem, smallest useful outcome and acceptance criteria are explicit.",
-                AcceptanceChecklist =
-                [
-                    "The outcome fits a small increment.",
-                    "The acceptance criteria are testable.",
-                ],
-            },
-            "unit-design" => unit with
-            {
-                AcceptanceCriteria =
-                    "The flow and interface detail match the accepted product scope.",
-                AcceptanceChecklist =
-                [
-                    "Empty, error and success states are covered.",
-                ],
-            },
-            "unit-engineering" => unit with
-            {
-                AcceptanceCriteria =
-                    "The change implements the accepted scope and keeps the build working.",
-                AcceptanceChecklist =
-                [
-                    "Files changed and checks run are reported.",
-                ],
-            },
-            "unit-qa" => unit with
-            {
-                AcceptanceCriteria =
-                    "QA checks the implementation against the product acceptance criteria.",
-                AcceptanceChecklist =
-                [
-                    "Each criterion is marked pass, fail or not checked.",
-                ],
-            },
-            _ => unit,
-        })];
-
-        var document = new CompanyDocument
-        {
-            Id = "",
-            Name = companyName,
-            Mission = "Ship small, useful software increments.",
-            Principles =
-                "Keep scope small. Every task produces an artifact. Prefer a working change "
-                + "over a large plan. External spend is always the CEO's call.",
-            ExampleDirective = SoftwareExample,
-            ExecutiveRoleId = eaRole.Id,
-            External = new CompanyExternalPolicy(),
-            Budget = new CompanyBudget
-            {
-                SpendLimit = 0,
-                MaxAgentsPerTurn = 12,
-                MaxDepth = 6,
-                MaxToolCallsPerRole = 20,
-                MaxRevisions = 2,
-                MaxRunMinutes = 60,
-            },
-            RequireCeoPlanApproval = true,
-            Units = units,
-            Roles = roles,
-        };
-
-        return new Template(
-            "software-team",
-            "Software team",
-            "A small product, design, engineering and QA company for shipping software increments.",
+            + "the CEO publish decision. Connect a repository to publish. The sample omits "
+            + "a repository-specific showcase agent; add one after connecting.",
             document,
             agents);
     }
 
     public static IReadOnlyList<Template> All =>
-        [EntertainmentGame(), SoftwareTeam()];
+        [EntertainmentGame()];
 }
