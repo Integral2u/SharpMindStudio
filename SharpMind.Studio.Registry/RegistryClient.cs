@@ -7,6 +7,7 @@ using SharpMind.Studio.Contracts.Billing;
 using SharpMind.Studio.Contracts.Contexts;
 using SharpMind.Studio.Contracts.Errors;
 using SharpMind.Studio.Contracts.Guests;
+using SharpMind.Studio.Contracts.Inference;
 using SharpMind.Studio.Contracts.Instances;
 using SharpMind.Studio.Contracts.Invitations;
 
@@ -244,16 +245,38 @@ public sealed class RegistryClient
     }
 
     /// <summary>Hosted inference balance, or null when unavailable.</summary>
-    public async Task<decimal?> GetInferenceBalanceAsync(CancellationToken cancellationToken = default)
+    public async Task<decimal?> GetInferenceBalanceAsync(CancellationToken cancellationToken = default) =>
+        (await GetInferenceBalanceInfoAsync(cancellationToken).ConfigureAwait(false))?.Balance;
+
+    /// <summary>Hosted inference credit and tier, or null when unavailable.</summary>
+    public async Task<HostedBalance?> GetInferenceBalanceInfoAsync(
+        CancellationToken cancellationToken = default)
     {
         using HttpResponseMessage response = await SendAsync(
             HttpMethod.Get, "inference/v1/me/balance", null, cancellationToken).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
             return null;
 
-        BalanceResponse? balance = await response.Content
-            .ReadFromJsonAsync<BalanceResponse>(Json, cancellationToken).ConfigureAwait(false);
-        return balance?.Balance;
+        return await response.Content
+            .ReadFromJsonAsync<HostedBalance>(Json, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Recent hosted inference usage, or null when unavailable.</summary>
+    public async Task<HostedUsageResponse?> GetInferenceUsageAsync(
+        int limit = 50,
+        CancellationToken cancellationToken = default)
+    {
+        int safeLimit = Math.Clamp(limit, 1, 500);
+        using HttpResponseMessage response = await SendAsync(
+            HttpMethod.Get,
+            $"inference/v1/me/usage?limit={safeLimit}",
+            null,
+            cancellationToken).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode)
+            return null;
+
+        return await response.Content
+            .ReadFromJsonAsync<HostedUsageResponse>(Json, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Start a Stripe checkout for inference credit and return its URL.</summary>
@@ -270,8 +293,6 @@ public sealed class RegistryClient
             .ReadFromJsonAsync<TopUpResponse>(Json, cancellationToken).ConfigureAwait(false);
         return topUp?.Url;
     }
-
-    private sealed record BalanceResponse(decimal Balance);
 
     private sealed record TopUpResponse(string Url);
 

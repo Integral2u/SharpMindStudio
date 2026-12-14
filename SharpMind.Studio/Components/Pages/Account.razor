@@ -1,0 +1,289 @@
+@page "/account"
+@implements IDisposable
+@using SharpMind.Studio.Contracts.Inference
+@using SharpMind.Studio.Registry
+@using SharpMind.Studio.Services.HostedInference
+@inject RegistrySession Session
+@inject HostedInferenceService Hosted
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+
+<PageTitle>Usage & credit - SharpMind Studio</PageTitle>
+
+<section class="panel" style="max-width: 1000px; margin: 1rem auto;">
+    <div class="panel-head">
+        <div>
+            <div class="eyebrow">Account</div>
+            <h2>Usage &amp; credit</h2>
+        </div>
+        <button type="button" class="button" @onclick="RefreshAsync" disabled="@_loading">
+            @(_loading ? "Refreshing..." : "Refresh")
+        </button>
+    </div>
+    <div class="panel-body stack">
+        @if (!Session.IsSignedIn)
+        {
+            <div class="tool-warning">
+                <div>
+                    <strong>Sign in to see hosted inference usage.</strong>
+                    <span class="small faint">Local models, chats and training work without an account.</span>
+                </div>
+                <div class="row">
+                    <a class="button" href="/settings?tab=account">Sign in</a>
+                </div>
+            </div>
+        }
+        else
+        {
+            <div class="spread">
+                <div>
+                    <div class="eyebrow">Signed in</div>
+                    <h3>@Session.Account!.Handle</h3>
+                    <span class="small faint mono">@Session.Account.Email</span>
+                </div>
+                <span class="small faint">Plan: @(Session.Plan?.Tier ?? "free")</span>
+            </div>
+
+            <div class="training-subsection">
+                <div class="training-subsection-head">
+                    <label class="field-label">SharpMind hosted inference</label>
+                    <span class="small faint">@Hosted.State</span>
+                </div>
+
+                @if (Hosted.IsEnabled)
+                {
+                    <div class="spread">
+                        <div>
+                            <div class="eyebrow">Credit balance</div>
+                            <div class="mono" style="font-size:1.6rem;">
+                                @(_balance is { } info ? $"${info.Balance:F4}" : "unavailable")
+                            </div>
+                            <span class="small faint">
+                                Tier: @(_balance?.Tier ?? "unknown") · @(_balance?.Currency ?? "USD")
+                            </span>
+                        </div>
+                        <div class="row">
+                            <button type="button" class="button" @onclick="() => SetTopUp(10m)">$10</button>
+                            <button type="button" class="button" @onclick="() => SetTopUp(25m)">$25</button>
+                            <button type="button" class="button" @onclick="() => SetTopUp(50m)">$50</button>
+                        </div>
+                    </div>
+
+                    <div class="row" style="align-items:end; gap:.6rem;">
+                        <div class="field" style="max-width:9rem;">
+                            <label class="field-label" for="topup-amount">Add credit</label>
+                            <input id="topup-amount" class="input" type="number" min="10" step="5"
+                                   @bind="_topUpAmount" />
+                        </div>
+                        <button type="button" class="button primary" @onclick="TopUpAsync" disabled="@_busy">
+                            @(_busy ? "Opening checkout..." : "Buy credit")
+                        </button>
+                        <span class="small faint">Minimum $10. The card is handled by Stripe; credit appears after confirmation.</span>
+                    </div>
+                }
+                else
+                {
+                    <div class="small faint">
+                        Hosted inference is @Hosted.State@(Hosted.Reason is { Length: > 0 } reason ? $" ({reason})" : "").
+                        Your hosted tier is set by your account plan.
+                    </div>
+                }
+
+                @if (_status is { Length: > 0 })
+                {
+                    <div class="status-line">@_status</div>
+                }
+                @if (_error is { Length: > 0 })
+                {
+                    <div class="error-line">@_error</div>
+                }
+            </div>
+
+            <div class="training-subsection">
+                <div class="training-subsection-head">
+                    <label class="field-label">Recent usage</label>
+                    <span class="small faint">
+                        @Rows.Count row(s) · @($"${Rows.Sum(row => row.RetailCost):F4}") shown
+                    </span>
+                </div>
+                @if (Rows.Count == 0)
+                {
+                    <div class="small faint">
+                        No hosted usage yet. Choose a SharpMind model in Chat or Work, or top up credit.
+                    </div>
+                }
+                else
+                {
+                    <table class="table">
+                        <thead>
+                            <tr>
+                                <th>When</th>
+                                <th>Model</th>
+                                <th>Tier</th>
+                                <th>Input</th>
+                                <th>Output</th>
+                                <th>Cost</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (HostedUsageRecord row in Rows)
+                            {
+                                <tr>
+                                    <td class="mono small">@row.CreatedAt.ToLocalTime().ToString("g")</td>
+                                    <td class="mono small">@row.Model</td>
+                                    <td class="small">@row.Tier</td>
+                                    <td class="mono small">@row.PromptTokens.ToString("N0")</td>
+                                    <td class="mono small">@row.CompletionTokens.ToString("N0")</td>
+                                    <td class="mono small">$@row.RetailCost.ToString("F4")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                }
+            </div>
+
+            <div class="row">
+                <button type="button" class="button" @onclick="ManagePlanAsync" disabled="@_busy">
+                    Manage plan
+                </button>
+                <a class="button" href="/settings?tab=account">Account settings</a>
+            </div>
+        }
+    </div>
+</section>
+
+@code {
+    private HostedBalance? _balance;
+    private HostedUsageResponse? _usage;
+    private decimal _topUpAmount = 10m;
+    private bool _loading;
+    private bool _busy;
+    private string? _status;
+    private string? _error;
+
+    private IReadOnlyList<HostedUsageRecord> Rows => _usage?.Usage ?? [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        Session.Changed += OnSessionChanged;
+        Hosted.Changed += OnHostedChanged;
+        await LoadAsync();
+    }
+
+    public void Dispose()
+    {
+        Session.Changed -= OnSessionChanged;
+        Hosted.Changed -= OnHostedChanged;
+    }
+
+    private void OnSessionChanged(object? sender, EventArgs args) => _ = InvokeAsync(async () =>
+    {
+        await LoadAsync();
+        StateHasChanged();
+    });
+
+    private void OnHostedChanged() => _ = InvokeAsync(async () =>
+    {
+        await LoadAsync();
+        StateHasChanged();
+    });
+
+    private async Task RefreshAsync()
+    {
+        _status = null;
+        await LoadAsync();
+        StateHasChanged();
+    }
+
+    private async Task LoadAsync()
+    {
+        if (_loading)
+            return;
+
+        _loading = true;
+        _error = null;
+        try
+        {
+            if (!Session.IsSignedIn)
+            {
+                _balance = null;
+                _usage = null;
+                return;
+            }
+
+            _balance = await Session.GetInferenceBalanceInfoAsync();
+            _usage = await Session.GetInferenceUsageAsync(50);
+        }
+        catch
+        {
+            _error = "Could not load hosted usage right now.";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private void SetTopUp(decimal amount) => _topUpAmount = amount;
+
+    private async Task TopUpAsync()
+    {
+        if (_topUpAmount < 10m)
+        {
+            _error = "The minimum top-up is $10.";
+            return;
+        }
+
+        _busy = true;
+        _status = null;
+        _error = null;
+        try
+        {
+            string? url = await Session.CreateInferenceTopUpAsync(_topUpAmount);
+            if (string.IsNullOrWhiteSpace(url))
+            {
+                _error = "Checkout could not be started. Try again.";
+                return;
+            }
+
+            Nav.NavigateTo(url, forceLoad: true);
+        }
+        catch
+        {
+            _error = "Checkout could not be started. Try again.";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task ManagePlanAsync()
+    {
+        _busy = true;
+        _status = null;
+        _error = null;
+        try
+        {
+            string? url = Session.Plan?.Tier is "paid" or "internal"
+                ? await Session.CreatePortalUrlAsync()
+                : await Session.CreateCheckoutUrlAsync();
+
+            if (string.IsNullOrWhiteSpace(url))
+            {
+                _error = "Billing is not available right now.";
+                return;
+            }
+
+            await JS.InvokeVoidAsync("open", url, "_blank");
+        }
+        catch
+        {
+            _error = "Billing is not available right now.";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

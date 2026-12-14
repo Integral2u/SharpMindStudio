@@ -26,6 +26,7 @@
                 </span>
 
                 <button type="button" class="presence-menu-item" @onmousedown="OpenAccount">Account settings</button>
+                <button type="button" class="presence-menu-item" @onmousedown="OpenUsage">Usage &amp; credit</button>
                 @if (Session.Plan?.Tier is "paid")
                 {
                     <button type="button" class="presence-menu-item" @onmousedown="ManageBillingAsync">Manage or cancel plan</button>
@@ -125,6 +126,12 @@
     {
         _menuOpen = false;
         Navigation.NavigateTo("/settings?tab=account");
+    }
+
+    private void OpenUsage()
+    {
+        _menuOpen = false;
+        Navigation.NavigateTo("/account");
     }
 
     private async Task ManageBillingAsync()
