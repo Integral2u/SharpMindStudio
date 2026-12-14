@@ -8,7 +8,7 @@ namespace SharpMind.Studio.Services.Company;
 /// What the current account may do with companies.
 ///
 /// Offline is one company and no templates. A signed-in free account gets three
-/// companies and may use the samples. Starter and above add personal templates.
+/// companies and may use the samples. Studio Remote and above add personal templates.
 /// Internal accounts are unlimited. The server may send MaxCompanies so higher
 /// tiers do not need a client release.
 /// </summary>
@@ -23,7 +23,7 @@ public sealed record CompanyEntitlement(
     public bool CanCreate => Unlimited || Used < MaxCompanies;
     public bool CanUseSamples => SignedIn && (Unlimited || MaxCompanies != 0);
 
-    /// <summary>Personal templates start with the $5 Starter tier.</summary>
+    /// <summary>Personal templates start with a paid Studio plan.</summary>
     public bool CanUsePersonalTemplates =>
         SignedIn
         && (Unlimited || MaxCompanies != 0)
@@ -31,7 +31,7 @@ public sealed record CompanyEntitlement(
 
     public string TierLabel => Tier switch
     {
-        "paid" => "Starter",
+        "paid" => "Studio Remote",
         "internal" => "Internal",
         "guest" => "Guest",
         "free" => "Free",

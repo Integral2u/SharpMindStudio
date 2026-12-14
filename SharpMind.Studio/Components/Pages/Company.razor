@@ -43,9 +43,9 @@
                     : _companyAccess.CanUse ? "Company limit reached." : "Company is a paid feature.")</strong>
                 <span class="small faint">
                     @(!_companyAccess.SignedIn
-                        ? "Sign in for 3 companies, samples, and Starter personal templates. "
+                        ? "Sign in for 3 companies, samples, and Studio Remote personal templates. "
                           + "Internal accounts are unlimited."
-                        : $"Samples are included with a free account. Starter adds personal "
+                        : $"Samples are included with a free account. Studio Remote adds personal "
                           + $"templates. {_companyAccess.Label}.")
                 </span>
             </div>
@@ -66,7 +66,7 @@
         @if (!_companyAccess.SignedIn)
         {
             <div class="small faint" style="margin-bottom:1rem;">
-                Offline allows one company. Sign in for 3 companies, samples, and Starter
+                Offline allows one company. Sign in for 3 companies, samples, and Studio Remote
                 personal templates.
             </div>
         }
@@ -151,9 +151,9 @@
     {
         <div class="tool-warning" style="margin-bottom:1rem;">
             <div>
-                <strong>Personal templates are part of the Starter plan.</strong>
+                <strong>Personal templates are part of the Studio Remote plan.</strong>
                 <span class="small faint">
-                    Free accounts can use the samples above. Starter adds personal templates
+                    Free accounts can use the samples above. Studio Remote adds personal templates
                     and 10 companies.
                 </span>
             </div>

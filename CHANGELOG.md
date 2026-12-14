@@ -18,8 +18,8 @@ _Planned for 1.1.4._
   reports and escalations are the default timeline, with a per-company **Show all
   activity** toggle. External access is off by default and HTML artifacts open in
   a sandboxed preview. Offline gets one company;
-  a signed-in free account gets three and can use samples; Starter gets ten and
-  personal templates; internal accounts are unlimited.
+  a signed-in free account gets three and can use samples; Studio Remote gets ten
+  and personal templates; internal accounts are unlimited.
 
 - **Company templates.** A company can be saved as a local JSON template and used
   again later. Personal templates keep the owner's model choices, include the

@@ -151,7 +151,7 @@ public sealed class CompanyTemplateTests : IDisposable
         Assert.True(starter.CanUseSamples);
         Assert.True(starter.CanUsePersonalTemplates);
         Assert.True(starter.CanCreate);
-        Assert.Equal("Starter", starter.TierLabel);
+        Assert.Equal("Studio Remote", starter.TierLabel);
 
         var internalAccount = new CompanyEntitlement(-1, 9, "internal", true);
         Assert.True(internalAccount.Unlimited);
