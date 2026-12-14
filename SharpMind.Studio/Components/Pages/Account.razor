@@ -1,5 +1,6 @@
 @page "/account"
 @implements IDisposable
+@using System.Globalization
 @using SharpMind.Studio.Contracts.Inference
 @using SharpMind.Studio.Registry
 @using SharpMind.Studio.Services.HostedInference
@@ -101,6 +102,46 @@
 
             <div class="training-subsection">
                 <div class="training-subsection-head">
+                    <label class="field-label">Monthly usage</label>
+                    <span class="small faint">Last 6 months</span>
+                </div>
+                @if (Months.Count == 0)
+                {
+                    <div class="small faint">No usage history yet.</div>
+                }
+                else
+                {
+                    <div class="usage-chart">
+                        @foreach (HostedUsageMonth month in Months)
+                        {
+                            <div class="usage-bar" title="@MonthTitle(month) · @month.Requests request(s)">
+                                <span class="usage-bar-value mono">@($"${month.RetailCost:F2}")</span>
+                                <div class="usage-bar-track">
+                                    <div class="usage-bar-fill" style="height:@BarHeight(month)%"></div>
+                                </div>
+                                <span class="usage-bar-label">@ShortMonth(month.Month)</span>
+                            </div>
+                        }
+                    </div>
+                    <div class="row" style="gap:1.6rem; flex-wrap:wrap; margin-top:.75rem;">
+                        <div>
+                            <div class="eyebrow">This month</div>
+                            <div class="mono">@($"${CurrentCost:F4}")</div>
+                        </div>
+                        <div>
+                            <div class="eyebrow">Forecast</div>
+                            <div class="mono">@($"${ForecastCost:F4}")</div>
+                        </div>
+                        <div>
+                            <div class="eyebrow">Requests</div>
+                            <div class="mono">@CurrentRequests.ToString("N0")</div>
+                        </div>
+                    </div>
+                }
+            </div>
+
+            <div class="training-subsection">
+                <div class="training-subsection-head">
                     <label class="field-label">Recent usage</label>
                     <span class="small faint">
                         @Rows.Count row(s) · @($"${Rows.Sum(row => row.RetailCost):F4}") shown
@@ -155,6 +196,7 @@
 @code {
     private HostedBalance? _balance;
     private HostedUsageResponse? _usage;
+    private HostedMonthlyUsageResponse? _monthly;
     private decimal _topUpAmount = 10m;
     private bool _loading;
     private bool _busy;
@@ -162,6 +204,56 @@
     private string? _error;
 
     private IReadOnlyList<HostedUsageRecord> Rows => _usage?.Usage ?? [];
+    private IReadOnlyList<HostedUsageMonth> Months => _monthly?.Months ?? [];
+    private HostedUsageMonth? CurrentUsage =>
+        Months.LastOrDefault(month => month.Month == DateTime.UtcNow.ToString("yyyy-MM"));
+    private decimal CurrentCost => CurrentUsage?.RetailCost ?? 0m;
+    private int CurrentRequests => CurrentUsage?.Requests ?? 0;
+    private decimal ForecastCost
+    {
+        get
+        {
+            DateTime now = DateTime.UtcNow;
+            if (CurrentCost <= 0m || now.Day <= 0)
+                return CurrentCost;
+
+            int days = DateTime.DaysInMonth(now.Year, now.Month);
+            return CurrentCost / now.Day * days;
+        }
+    }
+
+    private decimal ChartMax => Months.Count == 0
+        ? 0.01m
+        : Math.Max(0.01m, Months.Max(month => month.RetailCost));
+
+    private int BarHeight(HostedUsageMonth month)
+    {
+        if (month.RetailCost <= 0m)
+            return 0;
+
+        decimal percentage = month.RetailCost / ChartMax * 100m;
+        return (int)Math.Clamp(Math.Round(percentage), 3m, 100m);
+    }
+
+    private static string ShortMonth(string month) =>
+        DateTime.TryParseExact(
+            month + "-01",
+            "yyyy-MM-dd",
+            CultureInfo.InvariantCulture,
+            DateTimeStyles.None,
+            out DateTime date)
+            ? date.ToString("MMM", CultureInfo.InvariantCulture)
+            : month;
+
+    private static string MonthTitle(HostedUsageMonth month) =>
+        DateTime.TryParseExact(
+            month.Month + "-01",
+            "yyyy-MM-dd",
+            CultureInfo.InvariantCulture,
+            DateTimeStyles.None,
+            out DateTime date)
+            ? date.ToString("MMM yyyy", CultureInfo.InvariantCulture)
+            : month.Month;
 
     protected override async Task OnInitializedAsync()
     {
@@ -208,11 +300,13 @@
             {
                 _balance = null;
                 _usage = null;
+                _monthly = null;
                 return;
             }
 
             _balance = await Session.GetInferenceBalanceInfoAsync();
             _usage = await Session.GetInferenceUsageAsync(50);
+            _monthly = await Session.GetInferenceMonthlyUsageAsync(6);
         }
         catch
         {
@@ -239,14 +333,28 @@
         _error = null;
         try
         {
-            string? url = await Session.CreateInferenceTopUpAsync(_topUpAmount);
-            if (string.IsNullOrWhiteSpace(url))
+            HostedTopUpResult? result = await Session.CreateInferenceTopUpResultAsync(_topUpAmount);
+            if (result is null)
             {
                 _error = "Checkout could not be started. Try again.";
                 return;
             }
 
-            Nav.NavigateTo(url, forceLoad: true);
+            if (result.Simulated)
+            {
+                decimal balance = result.Balance ?? 0m;
+                _status = $"Test credit added. Balance ${balance:F4}.";
+                await LoadAsync();
+                return;
+            }
+
+            if (string.IsNullOrWhiteSpace(result.Url))
+            {
+                _error = "Checkout could not be started. Try again.";
+                return;
+            }
+
+            Nav.NavigateTo(result.Url, forceLoad: true);
         }
         catch
         {

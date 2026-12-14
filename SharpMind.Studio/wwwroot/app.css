@@ -1817,3 +1817,56 @@ pre.company-transcript-text {
 .pill-button:hover {
     background: rgba(var(--accent-rgb), .08);
 }
+
+.usage-chart {
+    display: flex;
+    align-items: flex-end;
+    gap: .65rem;
+    min-height: 10rem;
+    padding: .5rem .25rem 0;
+    border-bottom: 1px solid var(--line);
+}
+
+.usage-bar {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-end;
+    gap: .25rem;
+    min-width: 2.5rem;
+}
+
+.usage-bar-value {
+    color: var(--faint);
+    font-size: .6rem;
+    white-space: nowrap;
+}
+
+.usage-bar-track {
+    width: 100%;
+    height: 6.5rem;
+    display: flex;
+    align-items: flex-end;
+    background: var(--accent-dim);
+    border-radius: .35rem .35rem 0 0;
+}
+
+.usage-bar-fill {
+    width: 100%;
+    min-height: 2px;
+    border-radius: .35rem .35rem 0 0;
+    background: linear-gradient(180deg, var(--accent), rgba(var(--accent-rgb), .35));
+    transition: height .2s ease;
+}
+
+.usage-bar:hover .usage-bar-fill {
+    filter: brightness(1.15);
+}
+
+.usage-bar-label {
+    color: var(--faint);
+    font-size: .6rem;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+}

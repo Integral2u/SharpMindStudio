@@ -279,8 +279,32 @@ public sealed class RegistryClient
             .ReadFromJsonAsync<HostedUsageResponse>(Json, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>Start a Stripe checkout for inference credit and return its URL.</summary>
+    /// <summary>Monthly hosted inference usage, or null when unavailable.</summary>
+    public async Task<HostedMonthlyUsageResponse?> GetInferenceMonthlyUsageAsync(
+        int months = 6,
+        CancellationToken cancellationToken = default)
+    {
+        int safeMonths = Math.Clamp(months, 1, 24);
+        using HttpResponseMessage response = await SendAsync(
+            HttpMethod.Get,
+            $"inference/v1/me/usage/monthly?months={safeMonths}",
+            null,
+            cancellationToken).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode)
+            return null;
+
+        return await response.Content
+            .ReadFromJsonAsync<HostedMonthlyUsageResponse>(Json, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Start a Stripe checkout for inference credit and return the URL.</summary>
     public async Task<string?> CreateInferenceTopUpAsync(
+        decimal amount,
+        CancellationToken cancellationToken = default) =>
+        (await CreateInferenceTopUpResultAsync(amount, cancellationToken).ConfigureAwait(false))?.Url;
+
+    /// <summary>Start a top-up and report whether it was a simulated test credit.</summary>
+    public async Task<HostedTopUpResult?> CreateInferenceTopUpResultAsync(
         decimal amount,
         CancellationToken cancellationToken = default)
     {
@@ -289,9 +313,8 @@ public sealed class RegistryClient
         if (!response.IsSuccessStatusCode)
             return null;
 
-        TopUpResponse? topUp = await response.Content
-            .ReadFromJsonAsync<TopUpResponse>(Json, cancellationToken).ConfigureAwait(false);
-        return topUp?.Url;
+        return await response.Content
+            .ReadFromJsonAsync<HostedTopUpResult>(Json, cancellationToken).ConfigureAwait(false);
     }
 
     private sealed record TopUpResponse(string Url);

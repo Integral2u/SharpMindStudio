@@ -1,5 +1,6 @@
 @using SharpMind.Studio.Core.OpenRouter
 @using SharpMind.Studio.Core.Storage
+@using SharpMind.Studio.Contracts.Inference
 @using SharpMind.Studio.Registry
 @using SharpMind.Studio.Services
 @using SharpMind.Studio.Services.HostedInference
@@ -330,14 +331,28 @@
         _buying = true;
         try
         {
-            string? url = await Session.CreateInferenceTopUpAsync(_topUpAmount);
-            if (string.IsNullOrWhiteSpace(url))
+            HostedTopUpResult? result = await Session.CreateInferenceTopUpResultAsync(_topUpAmount);
+            if (result is null)
             {
                 _creditStatus = "Checkout could not be started. Try again.";
                 return;
             }
 
-            Nav.NavigateTo(url, forceLoad: true);
+            if (result.Simulated)
+            {
+                decimal balance = result.Balance ?? 0m;
+                _creditStatus = $"Test credit added. Balance ${balance:F4}.";
+                await RefreshCreditAsync();
+                return;
+            }
+
+            if (string.IsNullOrWhiteSpace(result.Url))
+            {
+                _creditStatus = "Checkout could not be started. Try again.";
+                return;
+            }
+
+            Nav.NavigateTo(result.Url, forceLoad: true);
         }
         catch
         {

@@ -117,11 +117,23 @@ public sealed class RegistrySession
         CancellationToken cancellationToken = default) =>
         _client.GetInferenceUsageAsync(limit, cancellationToken);
 
+    /// <summary>Monthly hosted inference usage, or null when it is unavailable.</summary>
+    public Task<HostedMonthlyUsageResponse?> GetInferenceMonthlyUsageAsync(
+        int months = 6,
+        CancellationToken cancellationToken = default) =>
+        _client.GetInferenceMonthlyUsageAsync(months, cancellationToken);
+
     /// <summary>Start a Stripe top-up for inference credit and return the URL to open.</summary>
     public Task<string?> CreateInferenceTopUpAsync(
         decimal amount,
         CancellationToken cancellationToken = default) =>
         _client.CreateInferenceTopUpAsync(amount, cancellationToken);
+
+    /// <summary>Start a top-up and report whether it was a simulated test credit.</summary>
+    public Task<HostedTopUpResult?> CreateInferenceTopUpResultAsync(
+        decimal amount,
+        CancellationToken cancellationToken = default) =>
+        _client.CreateInferenceTopUpResultAsync(amount, cancellationToken);
 
     /// <summary>Open the billing portal and return the URL to open.</summary>
     public Task<string?> CreatePortalUrlAsync(CancellationToken cancellationToken = default) =>
