@@ -606,7 +606,7 @@ else if (_tab == "playbooks")
                 <div class="eyebrow">Reusable recipes</div>
                 <h2>Playbooks</h2>
             </div>
-            <span class="faint small mono">@AllPlaybooks.Count starting points</span>
+            <span class="faint small mono">@VisiblePlaybooks.Count starting points</span>
         </div>
         <div class="panel-body stack">
             <p class="small faint">
@@ -627,7 +627,7 @@ else if (_tab == "playbooks")
             </div>
 
             <div class="training-grid">
-                @foreach (TrainingPlaybook playbook in AllPlaybooks)
+                @foreach (TrainingPlaybook playbook in VisiblePlaybooks)
                 {
                     <div class="training-card">
                         <div class="eyebrow">@playbook.Eyebrow</div>

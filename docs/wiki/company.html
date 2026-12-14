@@ -1,0 +1,438 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Company - SharpMind Studio Wiki</title>
+    <meta name="description" content="Run a Company in SharpMind Studio: mission, teams, reporting lines, Executive Assistant authority, CEO approval, personal templates and samples." />
+    <link rel="stylesheet" href="../styles.css" />
+    <style>
+        .company-example {
+            width: 100%;
+            aspect-ratio: 16 / 9;
+            border: 1px solid var(--line);
+            border-radius: 10px;
+            background: #05060a;
+        }
+        .company-example iframe {
+            width: 100%;
+            height: 100%;
+            border: 0;
+            border-radius: 10px;
+            display: block;
+        }
+    </style>
+</head>
+<body>
+<div class="top-links">
+    <a class="account" href="https://app.integral2u.com/account">Sign in</a>
+    <a class="account" href="https://app.integral2u.com/register">Sign up</a>
+    <a href="https://github.com/Integral2u/SharpMind" target="_blank" rel="noopener">Powered by SharpMind</a>
+    <a class="sponsor" href="https://github.com/sponsors/Integral2u" target="_blank" rel="noopener">&#9829; Sponsor</a>
+</div>
+<aside class="sidebar">
+    <a class="brand" href="../index.html">
+        <span class="brand-mark">S</span>
+        <span>SharpMind <em>Studio</em></span>
+    </a>
+    <nav class="nav">
+        <a href="../index.html"><span class="nav-index">01</span> Home</a>
+        <a href="index.html"><span class="nav-index">02</span> Wiki</a>
+        <a href="pricing.html">Pricing</a>
+        <span class="nav-group">Set up</span>
+        <a href="providers.html">Providers</a>
+        <a href="local-docker.html">Local Docker</a>
+        <a href="runpod.html">Runpod</a>
+        <a href="vultr.html">Vultr + SSH</a>
+        <a href="akamai.html">Akamai Cloud</a>
+        <span class="nav-group">Use</span>
+        <a href="training.html">Training</a>
+        <a href="inference.html">Models &amp; chat</a>
+        <a href="huggingface.html">HuggingFace</a>
+        <a href="openrouter.html">OpenRouter</a>
+        <a href="work.html">Work</a>
+        <a class="active" href="company.html">Company</a>
+        <a href="labs.html">Labs</a>
+        <a href="settings.html">Settings</a>
+        <a href="pairing.html">Phone pairing</a>
+        <a href="troubleshooting.html">Troubleshooting</a>
+        <a href="privacy.html">Privacy</a>
+    </nav>
+    <div class="sidebar-foot">
+        <span class="pill"><span class="dot"></span> 1.1.4</span>
+        <span>Local-first.<br />GPU when you need it.</span>
+        <a class="github-link" href="https://github.com/Integral2u/SharpMindStudio">github.com/Integral2u/SharpMindStudio</a>
+    </div>
+</aside>
+
+<main class="main">
+    <div class="wrap wiki-layout">
+        <aside class="toc">
+            <strong>On this page</strong>
+            <a href="#what">What Company is</a>
+            <a href="#plans">Plans and limits</a>
+            <a href="#create">Create a company</a>
+            <a href="#samples">Samples and templates</a>
+            <a href="#repository">Git repository</a>
+            <a href="#org">Org chart and authority</a>
+            <a href="#run">Run a directive</a>
+            <a href="#approve">Approve or reject</a>
+            <a href="#interrupt">Interrupt and guide</a>
+            <a href="#review">Review the result</a>
+            <a href="#example">Example result</a>
+            <a href="#next">Next cycle</a>
+        </aside>
+
+        <article class="content">
+            <div class="page-head">
+                <div class="eyebrow">Company mode</div>
+                <h1>Give the work a structure.</h1>
+                <p class="lead">
+                    Company is a third workspace beside Chat and Work. It has a mission,
+                    teams, reporting lines and a CEO approval gate. The Executive Assistant
+                    is the bridge between you and the teams.
+                </p>
+            </div>
+
+            <h2 id="what">What Company is</h2>
+            <p>
+                A company is separate from a Work project. It gets its own workspace,
+                agent roster, handbook, decisions, artifacts and run history under
+                <span class="mono">%USERPROFILE%\SharpMind\Companies</span>. Work projects
+                are not touched.
+            </p>
+            <ul>
+                <li><strong>You are the CEO.</strong> You set the mission and approve or reject plans.</li>
+                <li><strong>The Executive Assistant</strong> consolidates manager plans, reports to you and escalates decisions.</li>
+                <li><strong>Managers</strong> plan their unit and report to the Executive Assistant.</li>
+                <li><strong>Members</strong> do the unit work and report to their manager.</li>
+            </ul>
+            <p>
+                The runtime, not the model, owns the org chart. Tasks are routed along
+                reporting lines, and the company timeline records tasks, reports,
+                questions, decisions and escalations.
+            </p>
+
+            <h2 id="plans">Plans and limits</h2>
+            <table>
+                <thead><tr><th>State</th><th>Companies</th><th>Samples</th><th>Personal templates</th></tr></thead>
+                <tbody>
+                    <tr><td>Offline</td><td>1</td><td>No</td><td>No</td></tr>
+                    <tr><td>Free account</td><td>3</td><td>Use and edit</td><td>No</td></tr>
+                    <tr><td>Starter ($5)</td><td>10</td><td>Yes</td><td>Yes</td></tr>
+                    <tr><td>Team and higher</td><td>Server-set</td><td>Yes</td><td>Yes</td></tr>
+                    <tr><td>Internal</td><td>Unlimited</td><td>Yes</td><td>Yes</td></tr>
+                </tbody>
+            </table>
+            <p>
+                The server owns <span class="mono">MaxCompanies</span>. The client falls
+                back to one offline, three free, ten Starter and unlimited internal.
+                Existing companies stay viewable when a plan changes; only new creation
+                is blocked.
+            </p>
+
+            <h2 id="create">Create a company</h2>
+            <ol>
+                <li>Open <strong>Company</strong> from the sidebar or Home.</li>
+                <li>Name a new company, or choose a sample.</li>
+                <li>Open <strong>Edit</strong> to change the mission, units, roles, authority and agents.</li>
+                <li>Write a directive and press <strong>Plan</strong>. The <strong>Use example</strong> link under the box drops in the retro arcade directive.</li>
+            </ol>
+            <p>
+                Offline allows one company and no template gallery. Sign in for three
+                companies, samples, and the Starter personal-template library.
+            </p>
+
+            <h2 id="samples">Samples and templates</h2>
+            <p>
+                <strong>Samples</strong> are read-only starts. Their agents default to
+                <strong>Inherit</strong> so they use whichever model you have loaded.
+                Two ship today:
+            </p>
+            <ul>
+                <li><strong>Entertainment — Retro Arcade</strong>: starts as <strong>SharpMind Entertainment</strong>. Ideation, design, art, prototype, playtest and a repository release for a 1980s-style arcade game.</li>
+                <li><strong>Software team</strong>: starts as <strong>SharpMind Software</strong>. Product, design, engineering and QA.</li>
+            </ul>
+            <p>
+                Each company has its own example directive behind the <strong>Use example</strong>
+                link. Open <strong>Edit</strong> to change the company name, mission or example
+                directive.
+            </p>
+            <p>
+                Free accounts can use a sample and edit the resulting company. Starter
+                accounts can also save a company as a <strong>personal template</strong>.
+                A personal template is local JSON: mission, principles, handbook, units,
+                roles and agents. It keeps your model choices, contains no runs, decisions,
+                artifacts or models, and gets fresh ids on import.
+            </p>
+            <p>
+                To save one, open a company and press <strong>Save as template</strong>.
+                The template appears under <strong>My templates</strong> and can be used
+                or deleted there.
+            </p>
+
+            <h2 id="repository">Git repository</h2>
+            <p>
+                A company can publish its deliverables to a git repository. The working
+                copy lives inside the company workspace at
+                <span class="mono">Repository</span>, so agents can write into it with
+                relative paths. The repository structure is up to the company: it follows
+                the mission, or each unit and release step chooses a clear folder and
+                updates the README. The Entertainment sample is set up for free retro
+                arcade games; its release unit writes the game and updates the root
+                <span class="mono">README.md</span>.
+            </p>
+            <ol>
+                <li>Open the <strong>Repository</strong> panel and enable it.</li>
+                <li>Paste an HTTPS, SSH or local URL. The branch is optional; blank uses the repository default.</li>
+                <li>Press <strong>Connect repository</strong>. The first connect clones; later connects pull.</li>
+                <li>Run a directive. The company writes the deliverable into the repository.</li>
+                <li>Finish the run. The CEO gets a <strong>publish decision</strong>: approve it to publish and finish, or hold it. With autonomy enabled, the Executive Assistant can decide.</li>
+            </ol>
+            <p>
+                Each cycle publishes into its own folder and appends a line to the
+                repository README, so the repository grows into a catalogue instead of
+                replacing the previous game. If the units did not write into the
+                repository, the app stages the playable prototype and executive report
+                under <span class="mono">deliverables/&lt;name&gt;/</span>. Authentication
+                uses the machine's git credentials or SSH agent; no token is stored in the
+                company document.
+            </p>
+            <p>
+                SharpMind's own Entertainment company publishes to
+                <a href="https://github.com/Integral2u/SharpMindEntertainment" target="_blank" rel="noopener">github.com/Integral2u/SharpMindEntertainment</a>.
+                Games are linked there from the 1.1.4 line as they are generated.
+            </p>
+            <p class="small faint">
+                A company created before this feature does not change automatically.
+                Create a new company from the updated Retro Arcade sample to get the
+                release unit and repository settings.
+            </p>
+
+            <h2 id="org">Org chart and authority</h2>
+            <p>
+                Units nest to arbitrary depth. Each unit may have a manager and members;
+                a solo unit runs directly. Every role points at an agent and reports to
+                another role.
+            </p>
+            <p>Authority is per role:</p>
+            <ul>
+                <li><strong>Decide internal work</strong> — ordinary internal decisions.</li>
+                <li><strong>Ask when unsure</strong> — the safe default; ambiguous decisions go to the CEO.</li>
+                <li><strong>Ask for external</strong> — anything leaving the company goes to the CEO.</li>
+            </ul>
+            <p>
+                External access and spend are separate company policies. The default is
+                all external categories off and a $0 spend limit. Managers escalate to the
+                Executive Assistant; the Executive Assistant escalates to you.
+            </p>
+
+            <h3>Autonomy</h3>
+            <p>
+                Every run starts at a CEO gate by default. The company has two policy
+                switches, both defaulting to <strong>Ask the CEO</strong>:
+            </p>
+            <ul>
+                <li><strong>Run start</strong> — <em>Ask the CEO</em> waits for you. <em>Executive Assistant decides</em> lets it approve the start itself, but only when its role authority is <strong>Decide</strong> and the work is internal.</li>
+                <li><strong>Failed unit</strong> — <em>Ask the CEO</em> escalates the first failure. <em>Executive Assistant decides</em> lets it continue, retry once, stop, or ask you.</li>
+            </ul>
+            <p>
+                Autonomy never grants external access or spend. Those still go to you,
+                and every decision the Executive Assistant makes is written to the
+                timeline.</p>
+
+            <h2 id="run">Run a directive</h2>
+            <p>
+                The plan phase is deterministic at the unit level: one task per unit in
+                order. Managers write plan drafts, the Executive Assistant consolidates
+                them into a plan summary, and you approve the plan before anything runs.
+            </p>
+            <p>
+                Execution is sequential. Each unit writes its deliverable into the company
+                artifacts folder; the manager summarizes the unit, and the Executive
+                Assistant writes the executive report at the end. Runs are scoped by run id,
+                so a second run cannot overwrite the first prototype.
+            </p>
+            <p>
+                Later units receive the earlier deliverables. The prompt includes the
+                completed unit summaries, their artifact paths and short excerpts, the
+                locked concept and any CEO guidance. A unit is told not to invent a
+                different concept, and to report a conflict instead of silently diverging.
+            </p>
+            <p>
+                Each unit can carry <strong>acceptance criteria</strong> as free text plus an
+                optional checklist. They travel with the task into the prompt, and the unit
+                card shows whether the work was delivered, delivered after a retry, skipped
+                or failed. An empty answer is a failure, not a success.
+            </p>
+
+            <h2 id="approve">Approve or reject</h2>
+            <p>
+                The plan card shows the Executive Assistant summary and collapsed unit
+                details. You can:
+            </p>
+            <ul>
+                <li><strong>Approve all and run</strong> — the whole plan starts.</li>
+                <li><strong>Reject plan</strong> — send feedback and re-plan the whole company.</li>
+                <li><strong>Reject this unit</strong> — expand a unit, send feedback to that unit, and let the Executive Assistant re-plan.</li>
+            </ul>
+            <p>
+                The task list remains the deterministic unit plan; the Executive Assistant
+                can revise the summary and guidance, not silently add or remove units.
+            </p>
+            <p>
+                Any unit can also be marked <strong>Pause for the CEO</strong>. When it
+                finishes, the run stops at a <strong>decision card</strong> with the actual
+                deliverable, its acceptance criteria and its artifacts. Approve and continue,
+                or send it back with feedback; a sent-back unit re-runs and the gate appears
+                again. The Entertainment sample gates Ideation, so the concept is locked
+                before Design, Art, Engineering and QA run.
+            </p>
+            <p>
+                When a unit fails, the run stops at a decision card. With the default policy
+                it comes straight to you: <strong>Retry the unit</strong>,
+                <strong>Skip the unit</strong> or <strong>Stop the run</strong>. With
+                <em>Executive Assistant decides</em> and <strong>Decide</strong> authority,
+                the Executive Assistant chooses first, with one retry at most; a second
+                failure comes back to you. An empty answer or an empty artifact is a
+                failure even when the model says it succeeded.
+            </p>
+            <p>
+                The run status card at the top always shows the current phase, progress
+                and next action. A pending CEO decision appears directly under it, so it
+                is not buried in the timeline.
+            </p>
+
+            <h2 id="interrupt">Interrupt and guide</h2>
+            <p>
+                While a run is executing you can press <strong>Pause after this unit</strong>.
+                The run finishes the unit in flight and then pauses; it never cuts a model call
+                mid-stream. Add a guidance note and it is recorded in the timeline and added to
+                every later unit prompt.
+            </p>
+            <p>
+                While paused you can also edit the mission, principles, handbook, org chart,
+                roles or acceptance criteria. The company document is reloaded before each
+                unit, so those edits apply to the remaining work. Press <strong>Resume</strong>
+                to continue from the next pending unit.
+            </p>
+            <p>
+                The company page has a team strip: the CEO and Executive office are pinned,
+                and the remaining teams scroll horizontally. Click a team to open its task,
+                artifacts and a guidance box for that team. The Executive office box sends
+                guidance to the remaining units or opens the company editor. Timeline and
+                artifacts are collapsible.
+            </p>
+            <p>
+                The Executive office also has a <strong>standing instruction</strong> box. It
+                appends a permanent rule to the company handbook, and the Executive Assistant
+                and every unit apply it on every task. Use it for rules such as “append each
+                new game to the README and never remove earlier entries” instead of repeating
+                them in every directive. The next cycle automatically receives the previous
+                QA report as well as the executive report. Each team detail has a collapsible
+                activity feed, a live line showing which role is currently working, and an
+                <strong>Agent chat</strong> log with the role's messages, reasoning, tool calls
+                and tool results. While a role streams, a <strong>Live</strong> card shows the
+                text it is currently writing; the log keeps the finished turns. A role gets up
+                to 25 minutes, so a large single-file build is not cut off at ten minutes, and
+                it may make up to 40 tool calls, so a review role can read the build and still
+                write its report. When the CEO approves a unit checkpoint, the chosen concept is
+                locked from the report's recommendation or selected-concept section.
+            </p>
+            <p>
+                On completion, failure or a stop, the run shows an outcome panel with the
+                executive report and artifacts. From there you can plan the next cycle with
+                the report as context, send guidance and resume, edit the company, or write a
+                new directive.
+            </p>
+
+            <h2 id="review">Review the result</h2>
+            <p>
+                When the run completes, the <strong>Final product</strong> panel appears with
+                the executive report, the prototype and every artifact. <strong>Preview</strong>
+                opens HTML, images and audio in a sandboxed panel; <strong>Open</strong> opens
+                the file directly.
+            </p>
+            <p>
+                The timeline defaults to reports, escalations, decisions and approvals.
+                <strong>Filter by unit</strong> shows one unit's full activity, including
+                the Executive Assistant. Previous runs can be selected and deleted; deleting
+                a run also removes its run-scoped artifacts.
+            </p>
+
+            <h2 id="example">Example result</h2>
+            <p>
+                The first Entertainment company run produced a single-file, playable canvas
+                game. This is the actual generated prototype, with no external assets and no
+                network access. Click into it and use the keyboard controls shown on screen.
+            </p>
+            <div class="company-example">
+                <iframe src="examples/company-game/index.html" title="Generated Company game prototype"
+                        loading="lazy" sandbox="allow-scripts"></iframe>
+            </div>
+            <p class="small faint">
+                <a href="examples/company-game/index.html" target="_blank" rel="noopener">Open the prototype full screen</a>.
+                The run also produced a concept shortlist, game design document, art direction,
+                playtest plan and executive report.
+            </p>
+            <div class="callout">
+                <strong>What the executive report said.</strong>
+                The first run was a useful stress test: the units diverged on the concept,
+                and the Executive Assistant's report said so plainly. That is the point of the
+                CEO gate. The playable build was kept as the canonical result; the report
+                recommended one alignment pass and the missing playtest before new design work.
+            </div>
+            <p>
+                The template itself contains only text/JSON. The playable prototype is an
+                example artifact from that run, not a binary stored in the Entertainment
+                sample.
+            </p>
+
+            <h2 id="showcase">Live arcade showcase</h2>
+            <p>
+                The published games are collected at the
+                <a href="https://integral2u.github.io/SharpMindEntertainment/" target="_blank" rel="noopener">SharpMind Entertainment Retro Arcade</a>.
+                It is an 80s-style page maintained by the company's
+                <strong>Showcase Curator</strong> agent: one cabinet per published game, a
+                play link and a report link, plus a link back to this wiki. The page lives at
+                <span class="mono">index.html</span> in the company repository, and the CEO's
+                publish decision commits it with the game.
+            </p>
+
+            <h2 id="post-update">Post updates</h2>
+            <p>
+                To change a game that is already published, use <strong>Post update to
+                this cycle</strong> in the Final product panel. It creates a focused run
+                with Engineering, QA and the Showcase Curator, reuses the existing
+                <span class="mono">deliverables/&lt;game&gt;</span> folder, replaces the game
+                and report, keeps one README entry and updates the existing showcase card
+                in place. It does not create a new game folder.
+            </p>
+
+            <h2 id="next">Next cycle</h2>
+            <p>
+                The <strong>Final product</strong> panel has <strong>Plan next cycle with this
+                report</strong>. The new plan receives the previous executive report, directive
+                and artifact paths as context, and runs as cycle 2. You can express branching
+                in the directive, for example: if no open bugs remain, optimize or plan the next
+                feature; otherwise fix the bugs first.
+            </p>
+            <p>
+                Automatic continuation, seats, collaboration, scheduled cycles and run sync
+                are later tiers. The current release keeps the CEO in the loop on each plan.
+            </p>
+
+            <p class="small faint" style="margin-top:2rem;">
+                SharpMind Studio 1.1.4 · Company mode. See <a href="work.html">Work</a> for the
+                project-scoped code harness.
+            </p>
+        </article>
+    </div>
+
+    <footer class="footer">
+        <span>SharpMind Studio &copy; 1.1.4</span>
+        <a href="index.html">All guides</a>
+    </footer>
+</main>
+</body>
+</html>

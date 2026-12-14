@@ -46,6 +46,9 @@ public sealed record StudioAgentDefinition
     public string Description { get; init; } = "";
     public string Rules { get; init; } = "";
 
+    /// <summary>Free-text capability note, for example Code, Creative, Audio or Image.</summary>
+    public string Specialty { get; init; } = "";
+
     /// <summary>Legacy single local model path. Kept for spawn_agent and older files.</summary>
     public string? ModelPath { get; init; }
 
@@ -160,6 +163,7 @@ public sealed class StudioAgentStore
                         AllowedTools = [.. (agent.AllowedTools ?? [])],
                         Permissions = agent.Permissions ?? StudioAgentDefinition.AskPermissions,
                         ToolPermissions = agent.ToolPermissions ?? new(),
+                        Specialty = agent.Specialty?.Trim() ?? "",
                         ModelChain = NormalizeChain(agent),
                         ModelPath = FirstLocal(agent) ?? agent.ModelPath,
                     })],
@@ -188,6 +192,7 @@ public sealed class StudioAgentStore
                 Name = name,
                 Description = agent.Description.Trim(),
                 Rules = agent.Rules.Trim(),
+                Specialty = agent.Specialty?.Trim() ?? "",
                 ModelPath = FirstLocal(agent with { ModelChain = chain }),
                 ModelChain = chain,
                 AllowedTools = [.. (agent.AllowedTools ?? []).Where(tool => !string.IsNullOrWhiteSpace(tool))],

@@ -34,6 +34,9 @@ public sealed class TrainingPlaybook
 
     public Func<TrainingJobSettings>? CreateJob { get; init; }
     public TrainingFineTuneRecipe? FineTune { get; init; }
+
+    /// <summary>Hidden from the playbook gallery, but still available by id.</summary>
+    public bool Hidden { get; init; }
 }
 
 /// <summary>

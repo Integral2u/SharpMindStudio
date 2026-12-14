@@ -10,11 +10,125 @@ _Planned for 1.1.4._
 
 ### Added
 
+- **Company mode.** A third workspace beside Chat and Work, with its own mission,
+  org chart and agent roster. Units nest to arbitrary depth, roles reference
+  existing agents, and each company has its own handbook, decisions, artifacts
+  and runs. Managers prepare plan drafts, the Executive Assistant consolidates,
+  and the CEO approves the first plan before execution. Work runs sequentially;
+  reports and escalations are the default timeline, with a per-company **Show all
+  activity** toggle. External access is off by default, the spend limit starts at
+  $0, and HTML artifacts open in a sandboxed preview. Offline gets one company;
+  a signed-in free account gets three and can use samples; Starter gets ten and
+  personal templates; internal accounts are unlimited.
+
+- **Company templates.** A company can be saved as a local JSON template and used
+  again later. Personal templates keep the owner's model choices, include the
+  editable handbook, and remap every unit, role and agent id on import. Built-in
+  samples (Entertainment and Software team) default every agent to Inherit and are
+  available to signed-in free accounts. No runs, decisions, artifacts or model
+  binaries are stored in a template. The wiki has a new Company guide and a
+  playable game example from the first Entertainment run.
+
+- **Company git repositories.** A company can be connected to a git repository
+  and publish its deliverables. The working copy lives in the company workspace
+  at `Repository`, so agents can write into it with relative paths. Connect
+  clones or pulls. When a run finishes, the CEO gets a **publish decision**;
+  approving it commits and pushes, and the Executive Assistant can decide when
+  autonomy allows. Each cycle gets its own folder and appends a line to the
+  repository README, so the repository becomes a catalogue. The branch is
+  optional and blank uses the repository default. The repository structure is
+  left to the company and its mission; if the units write nothing, the app stages
+  the prototype and executive report under `deliverables/<name>/`. Authentication
+  uses the machine's git credentials or SSH agent; no token is stored. The
+  Entertainment sample is now **Entertainment — Retro Arcade**, starting as
+  **SharpMind Entertainment**, with a Release unit that publishes free games.
+  Every company has its own **Use example** directive, and companies can be
+  renamed in the editor. SharpMind's own games publish to
+  [SharpMindEntertainment](https://github.com/Integral2u/SharpMindEntertainment).
+
+- **Company showcase page.** SharpMind Entertainment's GitHub Pages home is an
+  80s-style arcade with one cabinet per published game, a play link and a report
+  link, plus a link back to the SharpMind Studio wiki. A new **Showcase Curator**
+  role in the company owns the page; the CEO's publish decision commits it with
+  the game, so the showcase grows without replacing earlier entries. The Company
+  wiki now links to the live arcade.
+
+- **Post updates for a completed cycle.** The Final product panel now has a
+  **Post update to this cycle** box. It creates a focused update run with
+  Engineering, QA and the Showcase Curator, reuses the existing
+  `deliverables/<game>` folder, replaces the game and report, keeps a single
+  README entry and updates the existing showcase card in place. It does not
+  create a new game folder.
+
+- **Company console layout.** The company page now has a pinned CEO and Executive
+  office strip with a horizontal team carousel. Clicking a team opens its task,
+  artifacts and a team-specific guidance box; the Executive office box sends
+  guidance to the remaining units or opens the company editor. Pending decisions
+  sit directly under the run status. Timeline and artifacts are collapsible. The
+  Welcome page mode cards fit on one row and are taller. A role call that times
+  out becomes a CEO retry/skip/stop decision instead of failing the whole run.
+  The Executive office also has a **standing instruction** box that appends a
+  permanent rule to the handbook; the Executive Assistant and every unit apply it
+  on every task. Next-cycle planning automatically includes the previous QA
+  report. Each team detail has a collapsible activity feed and a live line for the
+  role currently working.
+
+- **Company autonomy and alignment.** Every run now starts at a CEO gate by
+  default, and a company can opt into Executive Assistant autonomy for run starts
+  and failed units. Autonomy only applies when the Executive Assistant's authority
+  is **Decide**; external access and spend still go to the CEO. Any unit can pause
+  for a CEO checkpoint; approving it locks the concept for later units. Later
+  units receive earlier summaries, artifact paths, short excerpts, the locked
+  concept and CEO guidance, and are told not to invent a divergent concept. Empty
+  answers are failures. A failed unit produces a decision: retry once, skip, stop,
+  or ask the CEO. The CEO can interrupt after the current unit, send guidance,
+  edit the company while paused, and resume. Units carry free-text acceptance
+  criteria plus an optional checklist, and the timeline and unit cards show
+  delivered, retried, skipped and failed quality states.
+
 - **The assistant knows the date and time.** Every Chat and Work turn now carries
   the current local date, time and time zone, plus UTC, in the system prompt.
   `GetCurrentDateTime` is available in Chat as well as Work for an exact time
   later in a long conversation, and is allowed by default because it is
   read-only.
+
+- **Company agent chat.** Each team detail now has an **Agent chat** log beside the
+  activity feed. It shows the task, each finished assistant turn, the provider's
+  reasoning when it streams separately, every tool call with its arguments, and
+  every tool result. While a role is still streaming, a **Live** card shows the
+  text and reasoning being written. The log is stored per run and unit under
+  `Artifacts`, so it survives a reload; the raw system prompt is never stored.
+  The Executive office shows the same log for the Executive Assistant.
+
+### Fixed
+
+- **Company role runs no longer fail while another part of the run is saving.**
+  Status snapshots and the run loop could write the same JSON file at once, and
+  both used one `run.json.tmp` path, so the slower move raised `Access to the
+  path is denied`. Writes now use a unique temp file, hold a process lock, retry
+  a transient lock, and a failed activity snapshot no longer aborts the agent
+  turn. Each role also honours a tool-call budget, then finishes as text instead
+  of looping until the timeout.
+- **Large company builds are no longer cut off at ten minutes.** A single-file game
+  can stream for longer than the old cap, and the Engineering role was killed
+  while it was still writing. A role now gets 25 minutes, every timeout is written
+  to the company error log, and the live chat shows what the role was doing before
+  the timeout.
+- **Review roles no longer run out of tool calls before writing.** QA spent its
+  twenty calls reading the build and then could not save the report. The default
+  per-role cap and new seeded company agents now allow forty calls; an existing
+  agent's **Max tool calls** can be raised in the company editor.
+- **A locked unit concept starts at the recommendation.** An ideation report often
+  opens with a note about a missing artifact or a prior-work conflict, and the
+  old extraction locked that note as the concept. It now starts at the
+  recommendation or selected-concept section, so every later unit sees the
+  chosen game first.
+- **Delete needs a deliberate yes.** Deleting a company or a run now opens a red
+  confirmation with **Yes, delete** and **No, keep it**. Enter does not confirm a
+  destructive dialog, and **No, keep it** is focused first.
+- **The company console stays live during a run.** Approving a plan or a
+  checkpoint no longer blocks the page, so guidance, pause and stop remain usable
+  while the units work.
 
 ## [1.1.3.0] - 2026-12-05
 
