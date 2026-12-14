@@ -16,18 +16,18 @@ _Planned for 1.1.4._
   and runs. Managers prepare plan drafts, the Executive Assistant consolidates,
   and the CEO approves the first plan before execution. Work runs sequentially;
   reports and escalations are the default timeline, with a per-company **Show all
-  activity** toggle. External access is off by default, the spend limit starts at
-  $0, and HTML artifacts open in a sandboxed preview. Offline gets one company;
+  activity** toggle. External access is off by default and HTML artifacts open in
+  a sandboxed preview. Offline gets one company;
   a signed-in free account gets three and can use samples; Starter gets ten and
   personal templates; internal accounts are unlimited.
 
 - **Company templates.** A company can be saved as a local JSON template and used
   again later. Personal templates keep the owner's model choices, include the
-  editable handbook, and remap every unit, role and agent id on import. Built-in
-  samples (Entertainment and Software team) default every agent to Inherit and are
-  available to signed-in free accounts. No runs, decisions, artifacts or model
-  binaries are stored in a template. The wiki has a new Company guide and a
-  playable game example from the first Entertainment run.
+  editable handbook, and remap every unit, role and agent id on import. The
+  Entertainment sample defaults every agent to Inherit and is available to
+  signed-in free accounts. No runs, decisions, artifacts or model binaries are
+  stored in a template. The wiki has a new Company guide and a playable game
+  example from the first Entertainment run.
 
 - **Company git repositories.** A company can be connected to a git repository
   and publish its deliverables. The working copy lives in the company workspace
@@ -99,6 +99,18 @@ _Planned for 1.1.4._
   text and reasoning being written. The log is stored per run and unit under
   `Artifacts`, so it survives a reload; the raw system prompt is never stored.
   The Executive office shows the same log for the Executive Assistant.
+
+### Changed
+
+- **The unenforced spend limit is hidden.** The company header no longer shows a
+  spend limit. The budget fields stay in the company data for a later release,
+  when enforcement lands.
+- **The untested Software team sample was removed.** The Entertainment sample now
+  ends at QA and the CEO publish decision, and it no longer carries a
+  repository-specific Release Manager. A sample has no repository, and a
+  showcase/release agent cannot work without one; connect a repository and add a
+  showcase agent if you want automated updates. The sample now uses the same
+  40-call review budget as the default.
 
 ### Fixed
 

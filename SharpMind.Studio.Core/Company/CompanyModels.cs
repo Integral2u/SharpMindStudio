@@ -106,9 +106,14 @@ public sealed record CompanyExternalPolicy
         || Purchases == ExternalAccess.Allow;
 }
 
-/// <summary>Hard limits for one company. Spend is separate from model inference.</summary>
+/// <summary>
+/// Limits for one company. MaxDepth and MaxToolCallsPerRole are enforced;
+/// SpendLimit, MaxAgentsPerTurn, MaxRevisions and MaxRunMinutes are reserved
+/// for a later release and are not shown in the company UI.
+/// </summary>
 public sealed record CompanyBudget
 {
+    /// <summary>Reserved for a later release; not enforced or shown yet.</summary>
     public decimal SpendLimit { get; init; }
     public int MaxAgentsPerTurn { get; init; } = 12;
     public int MaxDepth { get; init; } = 6;

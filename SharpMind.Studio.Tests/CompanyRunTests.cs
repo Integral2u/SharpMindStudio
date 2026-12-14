@@ -32,7 +32,7 @@ public sealed class CompanyRunTests : IDisposable
 
         CompanyRun planned = await service.PlanAsync(store, "Design a tiny 2D game.");
         Assert.Equal(CompanyPhase.AwaitingApproval, planned.Phase);
-        Assert.Equal(6, planned.Tasks.Count);
+        Assert.Equal(5, planned.Tasks.Count);
         Assert.Contains(planned.Messages, message => message.Subject.Contains("Plan ready"));
 
         CompanyRun completed = await RunToCompletionAsync(service, store, planned);
@@ -469,7 +469,7 @@ public sealed class CompanyRunTests : IDisposable
     }
 
     [Fact]
-    public void EntertainmentSample_IsARetroArcadeCompanyWithAReleaseUnitAndRepository()
+    public void EntertainmentSample_IsARetroArcadeCompanyWithRepository()
     {
         CompanyStore store = CompanyWorkspaces.CreateFromTemplate(
             CompanyTemplates.EntertainmentGame());
@@ -478,8 +478,11 @@ public sealed class CompanyRunTests : IDisposable
         Assert.Contains("retro", document.Mission, StringComparison.OrdinalIgnoreCase);
         Assert.True(document.Repository.Enabled);
         Assert.Contains("arcade", document.ExampleDirective, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains(document.Units, unit => unit.Id == "unit-release");
-        Assert.Contains(document.Roles, role => role.Id == "role-release");
+        Assert.Equal(6, document.Units.Count);
+        Assert.Equal(12, document.Roles.Count);
+        Assert.Equal(40, document.Budget.MaxToolCallsPerRole);
+        Assert.DoesNotContain(document.Units, unit => unit.Id == "unit-release");
+        Assert.DoesNotContain(document.Roles, role => role.Id == "role-release");
         Assert.All(
             document.Units.Where(unit => unit.Id != "unit-executive"),
             unit => Assert.False(string.IsNullOrWhiteSpace(unit.AcceptanceCriteria)));
