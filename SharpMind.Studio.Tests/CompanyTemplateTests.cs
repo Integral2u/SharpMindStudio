@@ -133,6 +133,19 @@ public sealed class CompanyTemplateTests : IDisposable
         Assert.False(store.Delete(saved.Id));
     }
 
+    [Theory]
+    [InlineData("remote", "Studio Remote")]
+    [InlineData("starter", "Studio Starter")]
+    [InlineData("standard", "Studio Standard")]
+    [InlineData("pro", "Studio Pro")]
+    public void Plan_codes_have_customer_labels_and_allow_templates(string tier, string label)
+    {
+        var entitlement = new CompanyEntitlement(10, 0, tier, true);
+
+        Assert.Equal(label, entitlement.TierLabel);
+        Assert.True(entitlement.CanUsePersonalTemplates);
+    }
+
     [Fact]
     public void Entitlement_MatchesTheOfflineFreeStarterAndInternalMatrix()
     {

@@ -31,7 +31,10 @@ public sealed record CompanyEntitlement(
 
     public string TierLabel => Tier switch
     {
-        "paid" => "Studio Remote",
+        "paid" or "remote" => "Studio Remote",
+        "starter" => "Studio Starter",
+        "standard" => "Studio Standard",
+        "pro" => "Studio Pro",
         "internal" => "Internal",
         "guest" => "Guest",
         "free" => "Free",
@@ -66,7 +69,10 @@ public sealed class CompanyEntitlementService(RegistrySession session)
             max = tier switch
             {
                 "internal" => -1,
-                "paid" => 10,
+                "paid" or "remote" => 10,
+                "starter" => 10,
+                "standard" => 25,
+                "pro" => -1,
                 "free" => 3,
                 _ => 0,
             };
