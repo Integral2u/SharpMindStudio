@@ -507,7 +507,7 @@
             List<GuestSummary>? loaded = await Session.GetGuestsAsync();
 
             if (loaded is not null)
-                _guests = loaded;
+                _guests = [.. loaded.Where(guest => !IsRemovedGuest(guest))];
         }
         catch (Exception)
         {
@@ -827,6 +827,11 @@
             _busy = false;
         }
     }
+
+    private static bool IsRemovedGuest(GuestSummary guest) =>
+        guest.State != "active"
+        && (guest.Handle.StartsWith("deleted-", StringComparison.OrdinalIgnoreCase)
+            || guest.Email.EndsWith("@invalid.local", StringComparison.OrdinalIgnoreCase));
 
     private string GuestSeats()
     {
