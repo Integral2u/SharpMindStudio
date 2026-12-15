@@ -102,6 +102,10 @@ public sealed class RegistrySession
     public Task<string?> CreateCheckoutUrlAsync(CancellationToken cancellationToken = default) =>
         _client.CreateCheckoutAsync(cancellationToken);
 
+    /// <summary>Start a checkout for a specific plan and return the URL to open.</summary>
+    public Task<string?> CreateCheckoutUrlAsync(string plan, CancellationToken cancellationToken = default) =>
+        _client.CreateCheckoutAsync(plan, cancellationToken);
+
     /// <summary>Hosted inference credit, or null when it is unavailable.</summary>
     public Task<decimal?> GetInferenceBalanceAsync(CancellationToken cancellationToken = default) =>
         _client.GetInferenceBalanceAsync(cancellationToken);

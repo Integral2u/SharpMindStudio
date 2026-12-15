@@ -321,7 +321,15 @@ public sealed class RegistryClient
 
     /// <summary>Start a Stripe checkout; returns the URL to open.</summary>
     public Task<string?> CreateCheckoutAsync(CancellationToken cancellationToken = default) =>
-        PostForUrlAsync("v1/billing/checkout", cancellationToken);
+        CreateCheckoutAsync(null, cancellationToken);
+
+    /// <summary>Start a Stripe checkout for a plan (remote, starter, standard or pro).</summary>
+    public Task<string?> CreateCheckoutAsync(string? plan, CancellationToken cancellationToken = default) =>
+        PostForUrlAsync(
+            string.IsNullOrWhiteSpace(plan)
+                ? "v1/billing/checkout"
+                : $"v1/billing/checkout?plan={Uri.EscapeDataString(plan.Trim().ToLowerInvariant())}",
+            cancellationToken);
 
     /// <summary>Open the billing portal; returns the URL to open.</summary>
     public Task<string?> CreatePortalAsync(CancellationToken cancellationToken = default) =>

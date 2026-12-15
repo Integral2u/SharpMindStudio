@@ -74,7 +74,7 @@
             <p class="lead">
                 SharpMind Studio is local-first. It runs on your machine and keeps your models and
                 work on your machine. A SharpMind account is optional: it is needed only for remote
-                access, guests and paid instances. There is no telemetry and no analytics.
+                access, guests and paid plans. There is no telemetry and no analytics.
                 Hosted inference is optional; when you use it, the service records the model,
                 token counts and cost for billing.
             </p>
@@ -112,6 +112,7 @@
                     <tr><td><span class="mono">Chat Sessions</span></td><td>Chat transcripts, including attachments you added.</td></tr>
                     <tr><td><span class="mono">Studio</span></td><td>Settings, inference profiles, provider configuration, project registry and gateway state.</td></tr>
                     <tr><td><span class="mono">Workspaces</span></td><td>Work sessions tied to a project folder.</td></tr>
+                    <tr><td><span class="mono">Company</span></td><td>Company workspaces, org charts, handbooks, decisions, artifacts, runs and local templates.</td></tr>
                     <tr><td><span class="mono">Compute</span></td><td>Saved compute hosts, SSH known-hosts pins and deployed-instance bookkeeping.</td></tr>
                 </tbody>
             </table>
@@ -136,7 +137,7 @@
                     <tr>
                         <td>SharpMind hosted inference<br /><span class="mono">app.integral2u.com/inference</span></td>
                         <td>You choose a hosted model and send a message</td>
-                        <td>The prompt, system and agent messages, and any attachments you added, plus your SharpMind inference key. SharpMind records the model, token counts and cost for billing; it does not store prompt or completion content. The request is forwarded to a third-party AI provider under their terms; the current provider is shown in the app and available on request.</td>
+                        <td>The prompt, system and agent messages, and any attachments you added, plus your SharpMind inference key. SharpMind records the model, token counts and cost for billing; it does not store prompt or completion content. The request is forwarded to third-party AI providers under their terms; the current provider is available on request.</td>
                     </tr>
                     <tr>
                         <td>HuggingFace</td>
@@ -201,10 +202,26 @@
             </p>
             <p>
                 SharpMind does not store prompt or completion content in its inference ledger. The
-                third-party provider processes the request under its own terms and retention policy.
-                The current provider for a model is shown in the app and is available on request. We
-                select providers with confidentiality and security terms where available, but we
-                cannot guarantee a third party's independent acts.
+                third-party providers process the request under their own terms and retention policies.
+                We do not publish a public subprocessor list; the current provider for a model is
+                available on request. We select providers with confidentiality and security terms
+                where available, but we cannot guarantee a third party's independent acts.
+            </p>
+            <h2 id="billing">Plans, credit and billing</h2>
+            <p>
+                Paid plans are processed by Stripe. SharpMind stores the plan, account status,
+                Stripe customer/subscription identifiers, billing period, cancellation flag and
+                billing webhook records; card details go directly to Stripe. Existing subscribers
+                can change plan or cancel through the Stripe Customer Portal. A cancellation takes
+                effect at the end of the current billing period unless Stripe says otherwise.
+            </p>
+            <p>
+                Hosted inference usage is recorded in a prepaid credit ledger. One-time credit
+                top-ups and, when open, the monthly allowance included with a paid plan are added to
+                that ledger. Until the monthly allowance activation is live, hosted usage is billed
+                from prepaid credit. SharpMind does not store prompt or completion content in the
+                ledger. See the <a href="legal.html#refunds">refund and cancellation policy</a> and
+                <a href="legal.html#terms">terms of service</a> for billing terms.
             </p>
             <p>
                 If you need everything to stay on your machine, use a local model or your own
@@ -325,7 +342,7 @@
     <footer>
         <div class="wrap">
             <span>SharpMind Studio · 1.1.4</span>
-            <span><a href="index.html">Wiki</a> · <a href="providers.html">Providers</a> · <a href="privacy.html">Privacy</a> · <a href="../index.html">Home</a></span>
+            <span><a href="index.html">Wiki</a> · <a href="providers.html">Providers</a> · <a href="privacy.html">Privacy</a> · <a href="legal.html">Legal</a> · <a href="../index.html">Home</a></span>
         </div>
     </footer>
 </main>
