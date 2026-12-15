@@ -106,6 +106,18 @@ public sealed class RegistrySession
     public Task<string?> CreateCheckoutUrlAsync(string plan, CancellationToken cancellationToken = default) =>
         _client.CreateCheckoutAsync(plan, cancellationToken);
 
+    /// <summary>Change the subscription plan without going through the portal.</summary>
+    public Task<BillingChangeResponse?> ChangePlanAsync(
+        string plan,
+        CancellationToken cancellationToken = default) =>
+        _client.ChangePlanAsync(plan, cancellationToken);
+
+    /// <summary>Schedule or resume cancellation at period end.</summary>
+    public Task<BillingChangeResponse?> CancelPlanAsync(
+        bool cancel = true,
+        CancellationToken cancellationToken = default) =>
+        _client.CancelPlanAsync(cancel, cancellationToken);
+
     /// <summary>Hosted inference credit, or null when it is unavailable.</summary>
     public Task<decimal?> GetInferenceBalanceAsync(CancellationToken cancellationToken = default) =>
         _client.GetInferenceBalanceAsync(cancellationToken);

@@ -368,12 +368,18 @@
 
     private async Task ManagePlanAsync()
     {
-        _busy = true;
         _status = null;
         _error = null;
+        if (Session.Plan?.Tier is "internal")
+        {
+            _status = "Internal plan, billed by Integral2u. Use the web account page to simulate plan changes.";
+            return;
+        }
+
+        _busy = true;
         try
         {
-            string? url = Session.Plan?.Tier is "paid" or "remote" or "starter" or "standard" or "pro" or "internal"
+            string? url = Session.Plan?.Tier is "paid" or "remote" or "starter" or "standard" or "pro"
                 ? await Session.CreatePortalUrlAsync()
                 : await Session.CreateCheckoutUrlAsync();
 

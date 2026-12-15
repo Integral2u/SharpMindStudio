@@ -331,6 +331,38 @@ public sealed class RegistryClient
                 : $"v1/billing/checkout?plan={Uri.EscapeDataString(plan.Trim().ToLowerInvariant())}",
             cancellationToken);
 
+    /// <summary>Change the subscription to another plan; null on failure.</summary>
+    public async Task<BillingChangeResponse?> ChangePlanAsync(
+        string plan,
+        CancellationToken cancellationToken = default)
+    {
+        using HttpResponseMessage response = await SendAsync(
+            HttpMethod.Post,
+            "v1/billing/change-plan",
+            new ChangePlanRequest(plan),
+            cancellationToken).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode)
+            return null;
+        return await response.Content.ReadFromJsonAsync<BillingChangeResponse>(Json, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>Schedule or resume cancellation at period end; null on failure.</summary>
+    public async Task<BillingChangeResponse?> CancelPlanAsync(
+        bool cancel = true,
+        CancellationToken cancellationToken = default)
+    {
+        using HttpResponseMessage response = await SendAsync(
+            HttpMethod.Post,
+            "v1/billing/cancel",
+            new CancelPlanRequest(cancel),
+            cancellationToken).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode)
+            return null;
+        return await response.Content.ReadFromJsonAsync<BillingChangeResponse>(Json, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
     /// <summary>Open the billing portal; returns the URL to open.</summary>
     public Task<string?> CreatePortalAsync(CancellationToken cancellationToken = default) =>
         PostForUrlAsync("v1/billing/portal", cancellationToken);

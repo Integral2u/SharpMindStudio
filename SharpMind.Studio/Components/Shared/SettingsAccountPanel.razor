@@ -4,12 +4,14 @@
 @using SharpMind.Studio.Core.Sharing
 @using SharpMind.Studio.Core.Work
 @using SharpMind.Studio.Services
+@using SharpMind.Studio.Services.HostedInference
 @implements IDisposable
 @inject RegistrySession Session
 @inject RegistryOptions Options
 @inject InstancePresenceService Presence
 @inject StudioWorkspaceService Workspace
 @inject InferenceSettingsService Inference
+@inject HostedInferenceService Hosted
 @inject ShareService Shares
 @inject IJSRuntime JS
 
@@ -371,6 +373,10 @@
             }
 
             <div class="row">
+                @if (Hosted.IsEnabled)
+                {
+                    <a class="button" href="/account">Usage &amp; credit</a>
+                }
                 @if (Session.Plan?.Tier is "paid" or "remote" or "starter" or "standard" or "pro")
                 {
                     <button type="button" class="button" disabled="@_busy" @onclick="ManageAsync">

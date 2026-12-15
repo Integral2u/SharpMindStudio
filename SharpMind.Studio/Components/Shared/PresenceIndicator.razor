@@ -1,8 +1,10 @@
 @using SharpMind.Studio.Registry
+@using SharpMind.Studio.Services.HostedInference
 @using Microsoft.AspNetCore.Components.Web
 @implements IDisposable
 @inject RegistrySession Session
 @inject InstancePresenceService Presence
+@inject HostedInferenceService Hosted
 @inject NavigationManager Navigation
 
 <span class="presence-chip"
@@ -26,7 +28,10 @@
                 </span>
 
                 <button type="button" class="presence-menu-item" @onmousedown="OpenAccount">Account settings</button>
-                <button type="button" class="presence-menu-item" @onmousedown="OpenUsage">Usage &amp; credit</button>
+                @if (Hosted.IsEnabled)
+                {
+                    <button type="button" class="presence-menu-item" @onmousedown="OpenUsage">Usage &amp; credit</button>
+                }
                 @if (Session.Plan?.Tier is "paid" or "remote" or "starter" or "standard" or "pro")
                 {
                     <button type="button" class="presence-menu-item" @onmousedown="ManageBillingAsync">Manage or change plan</button>
