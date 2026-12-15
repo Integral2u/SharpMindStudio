@@ -100,6 +100,13 @@ _Planned for 1.1.4._
   `Artifacts`, so it survives a reload; the raw system prompt is never stored.
   The Executive office shows the same log for the Executive Assistant.
 
+- **SharpMind Arcade desktop app.** A new WPF + WebView2 shell in the solution
+  opens the live Retro Arcade showcase and shows the cabinet selection, with a
+  permanent header (back to cabinets, controller mapping, Support, Open on web).
+  It maps an Xbox controller to the games' keys and remembers the mapping in
+  `%LOCALAPPDATA%\SharpMind\Arcade\controls.json`. Includes a Store MSIX build
+  script (`scripts\build-arcade-msix.ps1`).
+
 ### Changed
 
 - **The unenforced spend limit is hidden.** The company header no longer shows a

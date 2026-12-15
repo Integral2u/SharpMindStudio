@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Template for scripts\build-arcade-msix.ps1. The script replaces the {{TOKENS}}
+  and copies the result to the root of the staging folder as AppxManifest.xml.
+
+  Identity Name and Publisher must match the values Partner Center shows under
+  Product identity: a package whose Publisher differs from the reserved identity
+  is rejected at submission, and one whose Name differs installs as a separate
+  app.
+-->
+<Package
+    xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+    xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+    xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+    IgnorableNamespaces="uap rescap">
+
+  <Identity
+      Name="{{IDENTITY_NAME}}"
+      Publisher="{{PUBLISHER}}"
+      Version="{{VERSION}}"
+      ProcessorArchitecture="{{ARCHITECTURE}}" />
+
+  <Properties>
+    <DisplayName>SharpMind Arcade</DisplayName>
+    <PublisherDisplayName>SharpMind Studio</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+  </Properties>
+
+  <Dependencies>
+    <!-- Windows 10 2004. The arcade shell is a full-trust Win32 app with WebView2. -->
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19041.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+
+  <Resources>
+    <Resource Language="en-us" />
+  </Resources>
+
+  <Applications>
+    <Application Id="SharpMindArcade" Executable="SharpMind.Arcade.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements
+          DisplayName="SharpMind Arcade"
+          Description="The free retro arcade games from SharpMind Entertainment, with controller support."
+          BackgroundColor="#08080B"
+          Square150x150Logo="Assets\Square150x150Logo.png"
+          Square44x44Logo="Assets\Square44x44Logo.png">
+        <uap:DefaultTile
+            Wide310x150Logo="Assets\Wide310x150Logo.png"
+            Square310x310Logo="Assets\Square310x310Logo.png" />
+        <uap:SplashScreen Image="Assets\SplashScreen.png" BackgroundColor="#08080B" />
+      </uap:VisualElements>
+    </Application>
+  </Applications>
+
+  <Capabilities>
+    <!-- The app loads the live showcase and the games from GitHub Pages. -->
+    <uap:Capability Name="internetClient" />
+    <!-- The wrapper is a full-trust Win32 process and uses WebView2. -->
+    <rescap:Capability Name="runFullTrust" />
+  </Capabilities>
+</Package>
