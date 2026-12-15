@@ -27,9 +27,9 @@
 
                 <button type="button" class="presence-menu-item" @onmousedown="OpenAccount">Account settings</button>
                 <button type="button" class="presence-menu-item" @onmousedown="OpenUsage">Usage &amp; credit</button>
-                @if (Session.Plan?.Tier is "paid")
+                @if (Session.Plan?.Tier is "paid" or "remote" or "starter" or "standard" or "pro")
                 {
-                    <button type="button" class="presence-menu-item" @onmousedown="ManageBillingAsync">Manage or cancel plan</button>
+                    <button type="button" class="presence-menu-item" @onmousedown="ManageBillingAsync">Manage or change plan</button>
                 }
                 else if (Session.Plan?.Tier is "free")
                 {
@@ -140,7 +140,7 @@
 
         try
         {
-            string? url = Session.Plan?.Tier is "paid"
+            string? url = Session.Plan?.Tier is "paid" or "remote" or "starter" or "standard" or "pro"
                 ? await Session.CreatePortalUrlAsync()
                 : await Session.CreateCheckoutUrlAsync();
 

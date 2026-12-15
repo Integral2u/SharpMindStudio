@@ -373,7 +373,7 @@
         _error = null;
         try
         {
-            string? url = Session.Plan?.Tier is "paid" or "internal"
+            string? url = Session.Plan?.Tier is "paid" or "remote" or "starter" or "standard" or "pro" or "internal"
                 ? await Session.CreatePortalUrlAsync()
                 : await Session.CreateCheckoutUrlAsync();
 

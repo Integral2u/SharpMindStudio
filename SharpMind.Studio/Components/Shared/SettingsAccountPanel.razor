@@ -371,10 +371,10 @@
             }
 
             <div class="row">
-                @if (Session.Plan?.Tier is "paid")
+                @if (Session.Plan?.Tier is "paid" or "remote" or "starter" or "standard" or "pro")
                 {
                     <button type="button" class="button" disabled="@_busy" @onclick="ManageAsync">
-                        Manage or cancel plan
+                        Manage or change plan
                     </button>
                 }
                 else if (Session.Plan?.Tier is "internal")
@@ -806,7 +806,7 @@
 
         try
         {
-            string? url = Session.Plan?.Tier is "paid" or "internal"
+            string? url = Session.Plan?.Tier is "paid" or "remote" or "starter" or "standard" or "pro" or "internal"
                 ? await Session.CreatePortalUrlAsync()
                 : await Session.CreateCheckoutUrlAsync();
 
