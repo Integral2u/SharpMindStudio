@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -23,6 +24,7 @@ public partial class MainWindow : Window
             ".topbar,.hero,.how,.footer{display:none!important}",
             "body{background:#08080b!important}",
             ".games{padding-top:1.2rem!important}",
+            "#arcade-app-banner{margin:0 0 .8rem;padding:.35rem .65rem;border:1px solid #2a2f3d;border-bottom-color:#ffb020;background:#0b0c11;color:#ffb020;font-size:.62rem;font-weight:700;letter-spacing:.24em;line-height:1.25;text-transform:uppercase;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
             "#arcade-app-hint{margin:0 0 1rem;padding:.45rem .65rem;border:1px dashed #2a2f3d;background:#0f1118;color:#8a8194;font-size:.62rem;letter-spacing:.14em;text-transform:uppercase;text-align:center}",
             ".cabinet.is-selected{outline:2px solid #86e63c;outline-offset:2px;transform:translateY(-4px)}",
             ".cabinet.is-selected .btn.play{box-shadow:0 0 0 2px #86e63c,0 0 28px rgba(134,230,60,.4)}"
@@ -37,13 +39,22 @@ public partial class MainWindow : Window
 
           var games = document.getElementById("games");
           if (games) {
+            var banner = document.getElementById("arcade-app-banner");
+            if (!banner) {
+              banner = document.createElement("div");
+              banner.id = "arcade-app-banner";
+            }
+            if (games.firstChild !== banner) games.insertBefore(banner, games.firstChild);
+            banner.textContent = "THE ARCADE THAT BUILDS ITSELF.";
+
             var hint = document.getElementById("arcade-app-hint");
             if (!hint) {
               hint = document.createElement("div");
               hint.id = "arcade-app-hint";
               var head = games.querySelector(".section-head");
               if (head && head.nextSibling) games.insertBefore(hint, head.nextSibling);
-              else games.insertBefore(hint, games.firstChild);
+              else if (head) games.appendChild(hint);
+              else games.insertBefore(hint, banner.nextSibling);
             }
             hint.textContent = "D-PAD / STICK: CHOOSE  \u00b7  A: PLAY  \u00b7  VIEW: BACK  \u00b7  ARROWS + ENTER TOO";
           }
@@ -122,12 +133,22 @@ public partial class MainWindow : Window
         })();
         """;
 
+    private const string AppModePreloadCss =
+        ".topbar,.hero,.how,.footer{display:none!important}" +
+        "body{background:#08080b!important}" +
+        ".games{padding-top:1.2rem!important}" +
+        "#arcade-app-banner{margin:0 0 .8rem;padding:.35rem .65rem;border:1px solid #2a2f3d;border-bottom-color:#ffb020;background:#0b0c11;color:#ffb020;font-size:.62rem;font-weight:700;letter-spacing:.24em;line-height:1.25;text-transform:uppercase;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}" +
+        "#arcade-app-hint{margin:0 0 1rem;padding:.45rem .65rem;border:1px dashed #2a2f3d;background:#0f1118;color:#8a8194;font-size:.62rem;letter-spacing:.14em;text-transform:uppercase;text-align:center}" +
+        ".cabinet.is-selected{outline:2px solid #86e63c;outline-offset:2px;transform:translateY(-4px)}" +
+        ".cabinet.is-selected .btn.play{box-shadow:0 0 0 2px #86e63c,0 0 28px rgba(134,230,60,.4)}";
+
     private readonly string _homeUrl;
     private readonly Uri _homeUri;
     private readonly string _bindingsPath;
     private readonly string _webUserDataFolder;
     private ControlBindings _bindings;
     private string _currentUrl = "";
+    private ulong _navigationId;
     private bool _isHome = true;
     private bool _webReady;
     private DispatcherTimer? _padTimer;
@@ -190,6 +211,35 @@ public partial class MainWindow : Window
         return (candidate, uri);
     }
 
+    private string BuildAppModePreloadScript()
+    {
+        string home = _homeUri.GetLeftPart(UriPartial.Path).TrimEnd('/').ToLowerInvariant();
+        string css = JsonSerializer.Serialize(AppModePreloadCss);
+        string homeJson = JsonSerializer.Serialize(home);
+        return $$"""
+            (function () {
+              var here = location.href.split("#")[0].split("?")[0].replace(/\/+$/, "").toLowerCase();
+              if (here !== {{homeJson}}) return;
+              var css = {{css}};
+              var apply = function () {
+                var style = document.getElementById("sm-arcade-app");
+                if (!style) {
+                  var root = document.head || document.documentElement;
+                  if (!root) return;
+                  style = document.createElement("style");
+                  style.id = "sm-arcade-app";
+                  root.appendChild(style);
+                }
+                style.textContent = css;
+              };
+              apply();
+              if (!document.getElementById("sm-arcade-app")) {
+                document.addEventListener("readystatechange", apply, { once: true });
+              }
+            })();
+            """;
+    }
+
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
         try
@@ -201,6 +251,15 @@ public partial class MainWindow : Window
             core.Settings.IsStatusBarEnabled = false;
             core.Settings.AreBrowserAcceleratorKeysEnabled = false;
             core.Settings.IsZoomControlEnabled = false;
+            try
+            {
+                // Apply the app-mode CSS before the first paint of the home page.
+                await core.AddScriptToExecuteOnDocumentCreatedAsync(BuildAppModePreloadScript());
+            }
+            catch
+            {
+                // The overlay plus AppModeScript still hide the site chrome after load.
+            }
             core.NewWindowRequested += OnNewWindowRequested;
             core.Navigate(_homeUrl);
             StartPadTimer();
@@ -213,6 +272,7 @@ public partial class MainWindow : Window
 
     private void OnNavigationStarting(object? sender, CoreWebView2NavigationStartingEventArgs e)
     {
+        _navigationId = e.NavigationId;
         ReleaseAllKeys();
         ShowOverlay("Loading...", showRetry: false);
     }
@@ -220,6 +280,7 @@ public partial class MainWindow : Window
     private async void OnNavigationCompleted(
         object? sender, CoreWebView2NavigationCompletedEventArgs e)
     {
+        if (e.NavigationId != _navigationId) return;
         if (!e.IsSuccess)
         {
             _currentUrl = Browser.Source?.ToString() ?? _currentUrl;
@@ -230,7 +291,6 @@ public partial class MainWindow : Window
 
         _currentUrl = Browser.Source?.ToString() ?? _homeUrl;
         _isHome = IsHome(_currentUrl);
-        HideOverlay();
 
         if (_isHome && _webReady && Browser.CoreWebView2 is { } core)
         {
@@ -242,7 +302,11 @@ public partial class MainWindow : Window
             {
                 // The page is still usable if the app-mode style cannot be added.
             }
+            if (e.NavigationId != _navigationId) return;
         }
+
+        // Keep the opaque overlay up until the cabinet-only view is ready.
+        HideOverlay();
     }
 
     private bool IsHome(string? url)

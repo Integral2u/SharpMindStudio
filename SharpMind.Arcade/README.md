@@ -9,7 +9,11 @@ Microsoft Store as a publicity app for SharpMind Studio.
 
 - Opens the live showcase and shows only the **Select your cabinet** section. The
   website stays the single source of truth for the game catalogue and the games
-  themselves; there is no separate game list to keep in sync.
+  themselves; there is no separate game list to keep in sync. The app-mode CSS
+  is applied before the page's first paint and the loading overlay waits for the
+  cabinet script, so the full showcase never flashes into view.
+- A slim one-line `THE ARCADE THAT BUILDS ITSELF.` banner sits at the top of the
+  cabinet selection above the heading.
 - Keeps a permanent header with:
   - **‹ Cabinets** — back to the cabinet selection from any game.
   - **Controls** — controller-to-key mapping.
@@ -29,8 +33,9 @@ Microsoft Store as a publicity app for SharpMind Studio.
   and **NO PAD** otherwise. If a third-party controller has a mode switch (XInput
   / DirectInput / Android), set it to XInput; the Controls dialog shows the same
   connection status.
-- The showcase header stays out of the way in app mode; a small hint under the
-  cabinet heading lists the controller and keyboard options.
+- The showcase header, hero, how-it's-made and footer stay out of the way in
+  app mode; the one-line tagline banner heads the cabinets, and a small hint
+  under the cabinet heading lists the controller and keyboard options.
 - Shows a retry card if the arcade cannot be reached. It needs an internet
   connection the first time a page or game is loaded.
 
