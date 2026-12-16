@@ -38,22 +38,28 @@ internal static class XInput
     [DllImport("xinput1_4.dll")]
     private static extern uint XInputGetState(uint dwUserIndex, out XInputState state);
 
-    /// <summary>True when controller 0 is connected and its state was read.</summary>
+    /// <summary>True when any of the four XInput slots is connected.</summary>
     public static bool TryGetState(out XInputState state)
     {
-        try
+        for (uint index = 0; index < 4; index++)
         {
-            return XInputGetState(0, out state) == 0;
+            try
+            {
+                if (XInputGetState(index, out state) == 0) return true;
+            }
+            catch (DllNotFoundException)
+            {
+                state = default;
+                return false;
+            }
+            catch (EntryPointNotFoundException)
+            {
+                state = default;
+                return false;
+            }
         }
-        catch (DllNotFoundException)
-        {
-            state = default;
-            return false;
-        }
-        catch (EntryPointNotFoundException)
-        {
-            state = default;
-            return false;
-        }
+
+        state = default;
+        return false;
     }
 }

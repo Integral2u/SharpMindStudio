@@ -141,16 +141,16 @@ try {
 
     # --- tile assets -----------------------------------------------------
 
-    . (Join-Path $PSScriptRoot 'StudioMark.ps1')
+    . (Join-Path $PSScriptRoot 'ArcadeMark.ps1')
     $assets = Join-Path $stage 'Assets'
     New-Item -ItemType Directory -Path $assets -Force | Out-Null
 
-    Save-StudioMark -Path (Join-Path $assets 'Square44x44Logo.png') -Size 44
-    Save-StudioMark -Path (Join-Path $assets 'Square150x150Logo.png') -Size 150
-    Save-StudioMark -Path (Join-Path $assets 'Square310x310Logo.png') -Size 310
-    Save-StudioMark -Path (Join-Path $assets 'StoreLogo.png') -Size 50
-    Save-StudioCanvas -Path (Join-Path $assets 'Wide310x150Logo.png') -Width 310 -Height 150 -MarkSize 118
-    Save-StudioCanvas -Path (Join-Path $assets 'SplashScreen.png') -Width 620 -Height 300 -MarkSize 200
+    Save-ArcadeMark -Path (Join-Path $assets 'Square44x44Logo.png') -Size 44
+    Save-ArcadeMark -Path (Join-Path $assets 'Square150x150Logo.png') -Size 150
+    Save-ArcadeMark -Path (Join-Path $assets 'Square310x310Logo.png') -Size 310
+    Save-ArcadeMark -Path (Join-Path $assets 'StoreLogo.png') -Size 50
+    Save-ArcadeCanvas -Path (Join-Path $assets 'Wide310x150Logo.png') -Width 310 -Height 150 -MarkSize 118
+    Save-ArcadeCanvas -Path (Join-Path $assets 'SplashScreen.png') -Width 620 -Height 300 -MarkSize 200
 
     # --- manifest --------------------------------------------------------
 

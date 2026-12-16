@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Media;
 using SharpMind.Arcade.Core;
 
 namespace SharpMind.Arcade;
@@ -7,15 +8,25 @@ public partial class ControlsWindow : Window
 {
     public ControlBindings Bindings { get; private set; }
 
-    public ControlsWindow(ControlBindings current)
+    public ControlsWindow(ControlBindings current, bool padConnected = false)
     {
         InitializeComponent();
         Bindings = current.Clone();
         Bindings.Normalize();
+        if (padConnected)
+        {
+            PadState.Text = "CONTROLLER: CONNECTED";
+            PadState.Foreground = new SolidColorBrush(Color.FromRgb(0x86, 0xE6, 0x3C));
+        }
+        else
+        {
+            PadState.Text = "NO XINPUT CONTROLLER DETECTED. SET THIRD-PARTY PADS TO XINPUT MODE.";
+            PadState.Foreground = new SolidColorBrush(Color.FromRgb(0x8A, 0x81, 0x94));
+        }
 
         foreach (System.Windows.Controls.ComboBox box in new[]
                  {
-                     BoxA, BoxB, BoxX, BoxY, BoxStart, BoxBack,
+                     BoxA, BoxB, BoxX, BoxY, BoxStart,
                  })
         {
             box.ItemsSource = KeyOptions.All;
@@ -27,7 +38,6 @@ public partial class ControlsWindow : Window
         BoxX.SelectedItem = KeyOptions.Resolve(Bindings.X);
         BoxY.SelectedItem = KeyOptions.Resolve(Bindings.Y);
         BoxStart.SelectedItem = KeyOptions.Resolve(Bindings.Start);
-        BoxBack.SelectedItem = KeyOptions.Resolve(Bindings.Back);
     }
 
     private void OnSaveClick(object sender, RoutedEventArgs e)
@@ -39,7 +49,6 @@ public partial class ControlsWindow : Window
             X = (BoxX.SelectedItem as KeyOption)?.Code ?? "",
             Y = (BoxY.SelectedItem as KeyOption)?.Code ?? "",
             Start = (BoxStart.SelectedItem as KeyOption)?.Code ?? "",
-            Back = (BoxBack.SelectedItem as KeyOption)?.Code ?? "",
         };
         Bindings.Normalize();
         DialogResult = true;

@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Controller mapping"
         Width="460"
-        Height="470"
+        Height="510"
         WindowStartupLocation="CenterOwner"
         ResizeMode="NoResize"
         ShowInTaskbar="False"
@@ -59,7 +59,13 @@
                    Foreground="#8A8194"
                    FontSize="11"
                    TextWrapping="Wrap"
-                   Margin="0,6,0,16" />
+                   Margin="0,6,0,8" />
+        <TextBlock x:Name="PadState"
+                   Foreground="#8A8194"
+                   FontSize="10"
+                   FontWeight="Bold"
+                   TextWrapping="Wrap"
+                   Margin="0,0,0,14" />
 
         <Grid>
             <Grid.ColumnDefinitions>
@@ -67,7 +73,6 @@
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
             <Grid.RowDefinitions>
-                <RowDefinition Height="38" />
                 <RowDefinition Height="38" />
                 <RowDefinition Height="38" />
                 <RowDefinition Height="38" />
@@ -89,12 +94,9 @@
 
             <TextBlock Grid.Row="4" Grid.Column="0" Text="Start / Menu" VerticalAlignment="Center" Foreground="#EDE6D6" />
             <ComboBox Grid.Row="4" Grid.Column="1" x:Name="BoxStart" VerticalAlignment="Center" Height="28" />
-
-            <TextBlock Grid.Row="5" Grid.Column="0" Text="Back / View" VerticalAlignment="Center" Foreground="#EDE6D6" />
-            <ComboBox Grid.Row="5" Grid.Column="1" x:Name="BoxBack" VerticalAlignment="Center" Height="28" />
         </Grid>
 
-        <TextBlock Text="Defaults: A = Space, B = Enter, X = R (replay), Y = P (pause), Start = Enter, Back = P."
+        <TextBlock Text="Defaults: A = Space, B = Enter, X = R (replay), Y = P (pause), Start = Enter. On the cabinet selection, D-pad/stick chooses and A or Start plays. Back / View always returns to the cabinet selection."
                    Foreground="#8A8194"
                    FontSize="10"
                    TextWrapping="Wrap"

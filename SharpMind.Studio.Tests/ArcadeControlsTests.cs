@@ -15,7 +15,14 @@ public sealed class ArcadeControlsTests
         Assert.Equal("KeyR", bindings.GetCode(GamepadAction.X));
         Assert.Equal("KeyP", bindings.GetCode(GamepadAction.Y));
         Assert.Equal("Enter", bindings.GetCode(GamepadAction.Start));
-        Assert.Equal("KeyP", bindings.GetCode(GamepadAction.Back));
+    }
+
+    [Fact]
+    public void BackAction_IsAppLevelAndSendsNoKey()
+    {
+        Assert.Equal(
+            "",
+            KeyScript.ForAction(GamepadAction.Back, down: true, ControlBindings.Default));
     }
 
     [Fact]
@@ -30,7 +37,6 @@ public sealed class ArcadeControlsTests
             X = "KeyP",
             Y = "KeyR",
             Start = "Escape",
-            Back = "",
         };
         bindings.Save(path);
 
@@ -41,7 +47,6 @@ public sealed class ArcadeControlsTests
         Assert.Equal("KeyP", loaded.X);
         Assert.Equal("KeyR", loaded.Y);
         Assert.Equal("Escape", loaded.Start);
-        Assert.Equal("", loaded.Back);
     }
 
     [Fact]

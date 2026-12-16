@@ -4,7 +4,7 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
-    <ApplicationIcon>SharpMind.ico</ApplicationIcon>
+    <ApplicationIcon>SharpMind.Arcade.ico</ApplicationIcon>
     <AssemblyName>SharpMind.Arcade</AssemblyName>
     <RootNamespace>SharpMind.Arcade</RootNamespace>
     <Product>SharpMind Arcade</Product>
@@ -19,7 +19,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Content Include="SharpMind.ico" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="SharpMind.Arcade.ico" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <Target Name="CopyWebView2Loader" AfterTargets="Build"

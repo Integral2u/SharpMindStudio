@@ -1,9 +1,9 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
-using System.Text.Json;
 using System.Windows;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Microsoft.Web.WebView2.Core;
@@ -17,17 +17,110 @@ public partial class MainWindow : Window
     public const string DefaultHomeUrl = "https://integral2u.github.io/SharpMindEntertainment/";
     public const string SponsorUrl = "https://github.com/sponsors/Integral2u";
 
-    private const string AppCss =
-        ".topbar,.hero,.how,.footer{display:none!important}"
-        + "body{background:#08080b!important}"
-        + ".games{padding-top:1.2rem!important}";
+    private const string AppModeScript = """
+        (function () {
+          var css = [
+            ".topbar,.hero,.how,.footer{display:none!important}",
+            "body{background:#08080b!important}",
+            ".games{padding-top:1.2rem!important}",
+            "#arcade-app-hint{margin:0 0 1rem;padding:.45rem .65rem;border:1px dashed #2a2f3d;background:#0f1118;color:#8a8194;font-size:.62rem;letter-spacing:.14em;text-transform:uppercase;text-align:center}",
+            ".cabinet.is-selected{outline:2px solid #86e63c;outline-offset:2px;transform:translateY(-4px)}",
+            ".cabinet.is-selected .btn.play{box-shadow:0 0 0 2px #86e63c,0 0 28px rgba(134,230,60,.4)}"
+          ].join("");
+          var style = document.getElementById("sm-arcade-app");
+          if (!style) {
+            style = document.createElement("style");
+            style.id = "sm-arcade-app";
+            document.head.appendChild(style);
+          }
+          style.textContent = css;
 
-    private static readonly string AppModeScript =
-        "(function(){var s=document.getElementById('sm-arcade-app');"
-        + "if(!s){s=document.createElement('style');s.id='sm-arcade-app';"
-        + "document.head.appendChild(s);}"
-        + "s.textContent=" + JsonSerializer.Serialize(AppCss) + ";"
-        + "window.scrollTo(0,0);})();";
+          var games = document.getElementById("games");
+          if (games) {
+            var hint = document.getElementById("arcade-app-hint");
+            if (!hint) {
+              hint = document.createElement("div");
+              hint.id = "arcade-app-hint";
+              var head = games.querySelector(".section-head");
+              if (head && head.nextSibling) games.insertBefore(hint, head.nextSibling);
+              else games.insertBefore(hint, games.firstChild);
+            }
+            hint.textContent = "D-PAD / STICK: CHOOSE  \u00b7  A: PLAY  \u00b7  VIEW: BACK  \u00b7  ARROWS + ENTER TOO";
+          }
+
+          var cards = Array.prototype.slice.call(document.querySelectorAll(".cabinet"));
+          var index = 0;
+
+          function select(i) {
+            if (!cards.length) return;
+            index = ((i % cards.length) + cards.length) % cards.length;
+            cards.forEach(function (card, j) {
+              card.classList.toggle("is-selected", j === index);
+            });
+            var link = cards[index].querySelector("a.play");
+            if (link && link.focus) {
+              try { link.focus({ preventScroll: true }); }
+              catch (e) { try { link.focus(); } catch (e2) {} }
+            }
+            var rect = cards[index].getBoundingClientRect();
+            if (rect.top < 54 || rect.bottom > window.innerHeight - 16) {
+              cards[index].scrollIntoView({ block: "center", behavior: "smooth" });
+            }
+          }
+
+          function move(dir) {
+            if (!cards.length) return;
+            if (dir === "left") { select(index - 1); return; }
+            if (dir === "right") { select(index + 1); return; }
+            var current = cards[index];
+            var origin = current.getBoundingClientRect();
+            var cx = origin.left + origin.width / 2;
+            var cy = origin.top + origin.height / 2;
+            var best = -1;
+            var bestScore = 1e9;
+            cards.forEach(function (card, j) {
+              if (card === current) return;
+              var box = card.getBoundingClientRect();
+              var bx = box.left + box.width / 2;
+              var by = box.top + box.height / 2;
+              var dy = by - cy;
+              if (dir === "up" && dy >= -10) return;
+              if (dir === "down" && dy <= 10) return;
+              var score = Math.abs(dy) + Math.abs(bx - cx) * 2;
+              if (score < bestScore) { bestScore = score; best = j; }
+            });
+            if (best >= 0) select(best);
+          }
+
+          function play() {
+            if (!cards.length) return;
+            var link = cards[index].querySelector("a.play");
+            if (link) link.click();
+          }
+
+          window.__arcadeMenu = { move: move, play: play, select: select, count: cards.length };
+
+          if (!window.__arcadeMenuKeys) {
+            window.__arcadeMenuKeys = true;
+            document.addEventListener("keydown", function (e) {
+              if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+              var key = e.key;
+              if (key === "ArrowLeft") { e.preventDefault(); move("left"); }
+              else if (key === "ArrowRight") { e.preventDefault(); move("right"); }
+              else if (key === "ArrowUp") { e.preventDefault(); move("up"); }
+              else if (key === "ArrowDown") { e.preventDefault(); move("down"); }
+              else if (key === "Enter" || key === " ") {
+                if (e.target && e.target.closest && e.target.closest("a.play")) return;
+                e.preventDefault();
+                play();
+              }
+            }, true);
+          }
+
+          select(0);
+          window.scrollTo(0, 0);
+        })();
+        """;
 
     private readonly string _homeUrl;
     private readonly Uri _homeUri;
@@ -48,7 +141,7 @@ public partial class MainWindow : Window
         try
         {
             Icon = new BitmapImage(
-                new Uri(Path.Combine(AppContext.BaseDirectory, "SharpMind.ico")));
+                new Uri(Path.Combine(AppContext.BaseDirectory, "SharpMind.Arcade.ico")));
         }
         catch
         {
@@ -184,25 +277,7 @@ public partial class MainWindow : Window
         }
     }
 
-    private void OnBackClick(object sender, RoutedEventArgs e)
-    {
-        ReleaseAllKeys();
-        if (!_webReady || Browser.CoreWebView2 is not { } core) return;
-        if (_isHome)
-        {
-            try
-            {
-                _ = core.ExecuteScriptAsync("window.scrollTo(0,0)");
-            }
-            catch
-            {
-                // Already at the top of the cabinet selection.
-            }
-            return;
-        }
-
-        core.Navigate(_homeUrl);
-    }
+    private void OnBackClick(object sender, RoutedEventArgs e) => GoHome();
 
     private void OnOpenWebClick(object sender, RoutedEventArgs e) =>
         OpenExternal(string.IsNullOrWhiteSpace(_currentUrl) ? _homeUrl : _currentUrl);
@@ -212,7 +287,7 @@ public partial class MainWindow : Window
     private void OnControlsClick(object sender, RoutedEventArgs e)
     {
         ReleaseAllKeys();
-        var dialog = new ControlsWindow(_bindings) { Owner = this };
+        var dialog = new ControlsWindow(_bindings, _padWasConnected) { Owner = this };
         if (dialog.ShowDialog() == true)
         {
             _bindings = dialog.Bindings;
@@ -296,26 +371,38 @@ public partial class MainWindow : Window
                 ReleaseAllKeys();
                 _previousPad = ControllerState.Empty;
                 _padWasConnected = false;
-                if (PadStatus is not null) PadStatus.Text = "";
             }
+            SetPadStatus(false);
             return;
         }
 
-        if (!_padWasConnected)
-        {
-            _padWasConnected = true;
-            if (PadStatus is not null) PadStatus.Text = "PAD";
-        }
+        if (!_padWasConnected) _padWasConnected = true;
+        SetPadStatus(true);
 
         ControllerState current = ToControllerState(state.Gamepad);
         if (_isHome)
         {
             ReleaseAllKeys();
+            foreach (GamepadAction action in new[]
+                     {
+                         GamepadAction.Up, GamepadAction.Down, GamepadAction.Left,
+                         GamepadAction.Right, GamepadAction.A, GamepadAction.Start,
+                     })
+            {
+                bool down = current.IsPressed(action);
+                bool was = _previousPad.IsPressed(action);
+                if (down && !was) SendMenuAction(action);
+            }
+        }
+        else if (current.Back && !_previousPad.Back)
+        {
+            GoHome();
         }
         else
         {
             foreach (GamepadAction action in Enum.GetValues<GamepadAction>())
             {
+                if (action == GamepadAction.Back) continue;
                 bool down = current.IsPressed(action);
                 bool was = _previousPad.IsPressed(action);
                 if (down == was) continue;
@@ -325,6 +412,57 @@ public partial class MainWindow : Window
         }
 
         _previousPad = current;
+    }
+
+    private async void SendMenuAction(GamepadAction action)
+    {
+        if (!_isHome || !_webReady || Browser.CoreWebView2 is not { } core) return;
+        string script = action switch
+        {
+            GamepadAction.Up => "window.__arcadeMenu&&window.__arcadeMenu.move('up')",
+            GamepadAction.Down => "window.__arcadeMenu&&window.__arcadeMenu.move('down')",
+            GamepadAction.Left => "window.__arcadeMenu&&window.__arcadeMenu.move('left')",
+            GamepadAction.Right => "window.__arcadeMenu&&window.__arcadeMenu.move('right')",
+            GamepadAction.A or GamepadAction.Start =>
+                "window.__arcadeMenu&&window.__arcadeMenu.play()",
+            _ => "",
+        };
+        if (script.Length == 0) return;
+        try
+        {
+            await core.ExecuteScriptAsync(script);
+        }
+        catch
+        {
+            // The menu script is re-injected after navigation.
+        }
+    }
+
+    private void GoHome()
+    {
+        ReleaseAllKeys();
+        if (!_webReady || Browser.CoreWebView2 is not { } core) return;
+        if (_isHome)
+        {
+            try
+            {
+                _ = core.ExecuteScriptAsync("window.scrollTo(0,0)");
+            }
+            catch
+            {
+                // Already at the top of the cabinet selection.
+            }
+            return;
+        }
+
+        core.Navigate(_homeUrl);
+    }
+
+    private void SetPadStatus(bool connected)
+    {
+        if (PadStatus is null) return;
+        PadStatus.Text = connected ? "PAD" : "NO PAD";
+        PadStatus.Foreground = (Brush)FindResource(connected ? "LimeBrush" : "AshBrush");
     }
 
     private static ControllerState ToControllerState(XInput.XInputGamepad pad)

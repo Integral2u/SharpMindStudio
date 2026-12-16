@@ -62,7 +62,6 @@ public sealed class ControlBindings
     public string X { get; set; } = "KeyR";
     public string Y { get; set; } = "KeyP";
     public string Start { get; set; } = "Enter";
-    public string Back { get; set; } = "KeyP";
 
     public static ControlBindings Default => new();
 
@@ -73,7 +72,6 @@ public sealed class ControlBindings
         GamepadAction.X => X,
         GamepadAction.Y => Y,
         GamepadAction.Start => Start,
-        GamepadAction.Back => Back,
         _ => "",
     };
 
@@ -87,7 +85,6 @@ public sealed class ControlBindings
             case GamepadAction.X: X = value; break;
             case GamepadAction.Y: Y = value; break;
             case GamepadAction.Start: Start = value; break;
-            case GamepadAction.Back: Back = value; break;
         }
     }
 
@@ -98,7 +95,6 @@ public sealed class ControlBindings
         X = X,
         Y = Y,
         Start = Start,
-        Back = Back,
     };
 
     public void Normalize()
@@ -108,7 +104,6 @@ public sealed class ControlBindings
         X = Valid(X, "KeyR");
         Y = Valid(Y, "KeyP");
         Start = Valid(Start, "Enter");
-        Back = Valid(Back, "KeyP");
 
         static string Valid(string? value, string fallback) =>
             value is not null && KeyOptions.IsKnown(value) ? value : fallback;
