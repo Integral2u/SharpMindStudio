@@ -165,7 +165,7 @@
                             Padding="8,0"
                             Margin="0,0,4,0"
                             Focusable="False"
-                            ToolTip="Controller status - open controller mapping">
+                            ToolTip="Controller status - open pad button mapping">
                         <TextBlock x:Name="PadStatus"
                                    Text="NO PAD"
                                    Foreground="{StaticResource AshBrush}"
@@ -181,7 +181,7 @@
                             Foreground="{StaticResource CyanBrush}"
                             BorderBrush="#1F6F78"
                             Focusable="False"
-                            ToolTip="Map physical pad buttons to controller actions" />
+                            ToolTip="Map controller buttons to keyboard keys" />
                     <Button x:Name="SupportButton"
                             Content="&#x2665; SUPPORT"
                             Click="OnSupportClick"

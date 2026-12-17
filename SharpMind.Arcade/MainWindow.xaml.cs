@@ -387,28 +387,21 @@ public partial class MainWindow : Window
         FocusBrowser();
     }
 
-    private void OnPadClick(object sender, RoutedEventArgs e) => OpenControlsDialog();
+    private void OnPadClick(object sender, RoutedEventArgs e) => OpenPadDialog();
 
     private void OnControlsClick(object sender, RoutedEventArgs e) => OpenControlsDialog();
 
     private void OpenControlsDialog()
     {
         ReleaseAllKeys();
-        var dialog = new ControlsWindow(_bindings, _padWasConnected) { Owner = this };
+        var dialog = new ControlsWindow(_bindings.Keys) { Owner = this };
         _controlsOpen = true;
         try
         {
             if (dialog.ShowDialog() == true)
             {
-                _bindings = dialog.Bindings;
-                try
-                {
-                    _bindings.Save(_bindingsPath);
-                }
-                catch
-                {
-                    // Mapping still applies for this session if the settings file is locked.
-                }
+                _bindings.Keys = dialog.Bindings;
+                SaveBindings();
             }
         }
         finally
@@ -417,6 +410,40 @@ public partial class MainWindow : Window
             SyncPreviousPad();
             FocusBrowser();
             _ = Dispatcher.InvokeAsync(FocusBrowser, DispatcherPriority.Input);
+        }
+    }
+
+    private void OpenPadDialog()
+    {
+        ReleaseAllKeys();
+        var dialog = new PadWindow(_bindings.Pad, _padWasConnected) { Owner = this };
+        _controlsOpen = true;
+        try
+        {
+            if (dialog.ShowDialog() == true)
+            {
+                _bindings.Pad = dialog.Bindings;
+                SaveBindings();
+            }
+        }
+        finally
+        {
+            _controlsOpen = false;
+            SyncPreviousPad();
+            FocusBrowser();
+            _ = Dispatcher.InvokeAsync(FocusBrowser, DispatcherPriority.Input);
+        }
+    }
+
+    private void SaveBindings()
+    {
+        try
+        {
+            _bindings.Save(_bindingsPath);
+        }
+        catch
+        {
+            // Mapping still applies for this session if the settings file is locked.
         }
     }
 
@@ -633,7 +660,7 @@ public partial class MainWindow : Window
         KeyOption option = action is GamepadAction.Up or GamepadAction.Down
             or GamepadAction.Left or GamepadAction.Right
             ? KeyScript.Arrow(action)
-            : KeyOptions.Resolve(GameKeys.CodeFor(action));
+            : KeyOptions.Resolve(_bindings.Keys.GetCode(action));
         if (string.IsNullOrEmpty(option.Code)) return;
         _held[action] = option;
         SendKey(option, down: true);

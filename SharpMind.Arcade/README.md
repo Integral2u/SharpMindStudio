@@ -16,9 +16,9 @@ Microsoft Store as a publicity app for SharpMind Studio.
   cabinet selection above the heading.
 - Keeps a permanent header with:
   - **‹ Cabinets** — back to the cabinet selection from any game.
-  - **Controls** - physical pad-button mapping.
-  - **PAD / NO PAD** - click the controller status to open the same mapping
-    window.
+  - **Controls** - standard controls mapped to keyboard keys.
+  - **PAD / NO PAD** - click the controller status to open the pad button
+    mapping for the physical controller.
   - **♥ Support** — opens <https://github.com/sponsors/Integral2u>.
   - **Open on web ↗** — opens the current page or game in the default browser.
 - Plays each game in a WebView2 with the usual keyboard controls. The keyboard
@@ -30,19 +30,20 @@ Microsoft Store as a publicity app for SharpMind Studio.
 - Maps an Xbox/XInput controller through XInput:
   - D-pad / left stick always send the arrow keys (or menu navigation on the
     cabinet selection). Directions are fixed.
-  - Logical actions send the shared game keys: A = Space, B = Enter, X = R
-    (replay), Y = P (pause), Start = Enter.
+  - The **Controls** window maps the logical A, B, X, Y and Start/Menu buttons
+    to keyboard keys (Space, Enter, P, R, Esc or None). Defaults: A = Space,
+    B = Enter, X = R (replay), Y = P (pause), Start = Enter.
+  - The **PAD / NO PAD** window assigns which physical XInput button performs
+    each action (**A, B, X, Y, Start / Menu, Back / Select**, plus LB and RB) so
+    non-standard controller layouts can be matched to the labels. Defaults use
+    the same-named Xbox buttons.
   - The **Back** action (Back / Select by default) always returns to the cabinet
     selection from a game; it is not sent to the game.
-  - **Controls** assigns which physical controller button performs each action
-    (**A, B, X, Y, Start / Menu, Back / Select**, plus LB and RB) so non-standard
-    controller layouts can be matched to the labels. Defaults use the
-    same-named Xbox buttons.
-  - The pad mapping is saved to `%LOCALAPPDATA%\SharpMind\Arcade\controls.json`.
+  - Both mappings are saved to `%LOCALAPPDATA%\SharpMind\Arcade\controls.json`.
 - Uses an Xbox/XInput controller. The header shows **PAD** when one is detected
   and **NO PAD** otherwise. If a third-party controller has a mode switch (XInput
-  / DirectInput / Android), set it to XInput; the Controls dialog shows the same
-  connection status.
+  / DirectInput / Android), set it to XInput; the Pad mapping dialog shows the
+  same connection status.
 - The showcase header, hero, how-it's-made and footer stay out of the way in
   app mode; the one-line tagline banner heads the cabinets, and a small hint
   under the cabinet heading lists the controller and keyboard options.

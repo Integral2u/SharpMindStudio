@@ -6,46 +6,48 @@ namespace SharpMind.Studio.Tests;
 public sealed class ArcadeControlsTests
 {
     [Fact]
-    public void Defaults_MapEachActionToItsSameNamedControllerButton()
+    public void Defaults_MapEachPadActionToItsSameNamedControllerButton()
     {
-        ControlBindings bindings = ControlBindings.Default;
+        PadBindings pad = ControlBindings.Default.Pad;
 
-        Assert.Equal("A", bindings.GetButton(GamepadAction.A));
-        Assert.Equal("B", bindings.GetButton(GamepadAction.B));
-        Assert.Equal("X", bindings.GetButton(GamepadAction.X));
-        Assert.Equal("Y", bindings.GetButton(GamepadAction.Y));
-        Assert.Equal("Start", bindings.GetButton(GamepadAction.Start));
-        Assert.Equal("Back", bindings.GetButton(GamepadAction.Back));
+        Assert.Equal("A", pad.GetButton(GamepadAction.A));
+        Assert.Equal("B", pad.GetButton(GamepadAction.B));
+        Assert.Equal("X", pad.GetButton(GamepadAction.X));
+        Assert.Equal("Y", pad.GetButton(GamepadAction.Y));
+        Assert.Equal("Start", pad.GetButton(GamepadAction.Start));
+        Assert.Equal("Back", pad.GetButton(GamepadAction.Back));
     }
 
     [Fact]
-    public void GameKeys_MatchTheSharedControlContract()
+    public void Defaults_MapStandardControlsToKeyboardKeys()
     {
-        Assert.Equal("Space", GameKeys.CodeFor(GamepadAction.A));
-        Assert.Equal("Enter", GameKeys.CodeFor(GamepadAction.B));
-        Assert.Equal("KeyR", GameKeys.CodeFor(GamepadAction.X));
-        Assert.Equal("KeyP", GameKeys.CodeFor(GamepadAction.Y));
-        Assert.Equal("Enter", GameKeys.CodeFor(GamepadAction.Start));
-        Assert.Equal("", GameKeys.CodeFor(GamepadAction.Back));
+        KeyBindings keys = ControlBindings.Default.Keys;
+
+        Assert.Equal("Space", keys.GetCode(GamepadAction.A));
+        Assert.Equal("Enter", keys.GetCode(GamepadAction.B));
+        Assert.Equal("KeyR", keys.GetCode(GamepadAction.X));
+        Assert.Equal("KeyP", keys.GetCode(GamepadAction.Y));
+        Assert.Equal("Enter", keys.GetCode(GamepadAction.Start));
+        Assert.Equal("", keys.GetCode(GamepadAction.Back));
     }
 
     [Fact]
     public void BackAction_IsAppLevelAndSendsNoKey()
     {
-        Assert.Equal("", KeyScript.ForAction(GamepadAction.Back, down: true));
+        Assert.Equal(
+            "",
+            KeyScript.ForAction(GamepadAction.Back, down: true, ControlBindings.Default.Keys));
     }
 
     [Fact]
     public void RemappingPadButtons_ReassignsLogicalActionsButKeepsDirectionsFixed()
     {
-        var bindings = new ControlBindings
-        {
-            A = "B",
-            B = "A",
-            X = "LB",
-            Start = "Back",
-            Back = "Start",
-        };
+        ControlBindings bindings = ControlBindings.Default;
+        bindings.Pad.A = "B";
+        bindings.Pad.B = "A";
+        bindings.Pad.X = "LB";
+        bindings.Pad.Start = "Back";
+        bindings.Pad.Back = "Start";
         bindings.Normalize();
 
         ControllerState pressedA = bindings.Map(
@@ -75,43 +77,71 @@ public sealed class ArcadeControlsTests
     }
 
     [Fact]
-    public void SaveAndLoad_RoundTripsThePadMapping()
+    public void RemappingKeyboardKeys_ChangesTheScriptSentToTheGame()
+    {
+        var keys = new KeyBindings { A = "Enter", B = "Space" };
+        keys.Normalize();
+
+        Assert.Contains("code:\"Enter\"", KeyScript.ForAction(GamepadAction.A, down: true, keys));
+        Assert.Contains("code:\"Space\"", KeyScript.ForAction(GamepadAction.B, down: true, keys));
+    }
+
+    [Fact]
+    public void SaveAndLoad_RoundTripsBothTheKeyboardAndPadMappings()
     {
         using var temp = new TempDirectory();
         string path = Path.Combine(temp.Path, "controls.json");
-        var bindings = new ControlBindings
-        {
-            A = "B",
-            B = "A",
-            X = "Y",
-            Y = "X",
-            Start = "Back",
-            Back = "Start",
-        };
+        ControlBindings bindings = ControlBindings.Default;
+        bindings.Keys.A = "Enter";
+        bindings.Keys.B = "Space";
+        bindings.Keys.X = "KeyP";
+        bindings.Keys.Y = "KeyR";
+        bindings.Keys.Start = "Escape";
+        bindings.Pad.A = "B";
+        bindings.Pad.B = "A";
+        bindings.Pad.X = "Y";
+        bindings.Pad.Y = "X";
+        bindings.Pad.Start = "Back";
+        bindings.Pad.Back = "Start";
         bindings.Save(path);
 
         ControlBindings loaded = ControlBindings.Load(path);
 
-        Assert.Equal("B", loaded.GetButton(GamepadAction.A));
-        Assert.Equal("A", loaded.GetButton(GamepadAction.B));
-        Assert.Equal("Y", loaded.GetButton(GamepadAction.X));
-        Assert.Equal("X", loaded.GetButton(GamepadAction.Y));
-        Assert.Equal("Back", loaded.GetButton(GamepadAction.Start));
-        Assert.Equal("Start", loaded.GetButton(GamepadAction.Back));
+        Assert.Equal("Enter", loaded.Keys.GetCode(GamepadAction.A));
+        Assert.Equal("Space", loaded.Keys.GetCode(GamepadAction.B));
+        Assert.Equal("KeyP", loaded.Keys.GetCode(GamepadAction.X));
+        Assert.Equal("KeyR", loaded.Keys.GetCode(GamepadAction.Y));
+        Assert.Equal("Escape", loaded.Keys.GetCode(GamepadAction.Start));
+        Assert.Equal("B", loaded.Pad.GetButton(GamepadAction.A));
+        Assert.Equal("A", loaded.Pad.GetButton(GamepadAction.B));
+        Assert.Equal("Y", loaded.Pad.GetButton(GamepadAction.X));
+        Assert.Equal("X", loaded.Pad.GetButton(GamepadAction.Y));
+        Assert.Equal("Back", loaded.Pad.GetButton(GamepadAction.Start));
+        Assert.Equal("Start", loaded.Pad.GetButton(GamepadAction.Back));
     }
 
     [Fact]
-    public void UnknownOrLegacyKeyBinding_FallsBackToTheDefaultPadMapping()
+    public void UnknownOrLegacyBindings_FallBackToTheDefaults()
     {
         using var temp = new TempDirectory();
-        string path = Path.Combine(temp.Path, "controls.json");
-        File.WriteAllText(path, "{\"a\":\"Space\",\"b\":\"NotAButton\"}");
+        string legacy = Path.Combine(temp.Path, "legacy.json");
+        File.WriteAllText(legacy, "{\"a\":\"Space\",\"b\":\"NotAButton\"}");
 
-        ControlBindings loaded = ControlBindings.Load(path);
+        ControlBindings fromLegacy = ControlBindings.Load(legacy);
 
-        Assert.Equal("A", loaded.GetButton(GamepadAction.A));
-        Assert.Equal("B", loaded.GetButton(GamepadAction.B));
-        Assert.Equal("Back", loaded.GetButton(GamepadAction.Back));
+        Assert.Equal("Space", fromLegacy.Keys.GetCode(GamepadAction.A));
+        Assert.Equal("Enter", fromLegacy.Keys.GetCode(GamepadAction.B));
+        Assert.Equal("A", fromLegacy.Pad.GetButton(GamepadAction.A));
+        Assert.Equal("Back", fromLegacy.Pad.GetButton(GamepadAction.Back));
+
+        string nested = Path.Combine(temp.Path, "nested.json");
+        File.WriteAllText(nested,
+            "{\"keys\":{\"a\":\"NotAKey\"},\"pad\":{\"a\":\"NotAButton\"}}");
+
+        ControlBindings fromNested = ControlBindings.Load(nested);
+
+        Assert.Equal("Space", fromNested.Keys.GetCode(GamepadAction.A));
+        Assert.Equal("A", fromNested.Pad.GetButton(GamepadAction.A));
     }
 
     [Fact]
@@ -125,21 +155,25 @@ public sealed class ArcadeControlsTests
     }
 
     [Fact]
-    public void KeyScript_LogicalActionsSendTheContractKeys()
+    public void KeyScript_LogicalActionsSendTheContractKeysByDefault()
     {
-        Assert.Contains("code:\"Space\"", KeyScript.ForAction(GamepadAction.A, down: true));
-        Assert.Contains("code:\"Enter\"", KeyScript.ForAction(GamepadAction.B, down: true));
-        Assert.Contains("code:\"KeyR\"", KeyScript.ForAction(GamepadAction.X, down: true));
-        Assert.Contains("code:\"KeyP\"", KeyScript.ForAction(GamepadAction.Y, down: true));
-        Assert.Contains("code:\"Enter\"", KeyScript.ForAction(GamepadAction.Start, down: true));
-        Assert.Equal("", KeyScript.ForAction(GamepadAction.Back, down: true));
+        KeyBindings keys = ControlBindings.Default.Keys;
+
+        Assert.Contains("code:\"Space\"", KeyScript.ForAction(GamepadAction.A, down: true, keys));
+        Assert.Contains("code:\"Enter\"", KeyScript.ForAction(GamepadAction.B, down: true, keys));
+        Assert.Contains("code:\"KeyR\"", KeyScript.ForAction(GamepadAction.X, down: true, keys));
+        Assert.Contains("code:\"KeyP\"", KeyScript.ForAction(GamepadAction.Y, down: true, keys));
+        Assert.Contains("code:\"Enter\"", KeyScript.ForAction(GamepadAction.Start, down: true, keys));
+        Assert.Equal("", KeyScript.ForAction(GamepadAction.Back, down: true, keys));
     }
 
     [Fact]
     public void KeyScript_ArrowActionsUseArrowKeys()
     {
-        string down = KeyScript.ForAction(GamepadAction.Left, down: true);
-        string up = KeyScript.ForAction(GamepadAction.Left, down: false);
+        string down = KeyScript.ForAction(
+            GamepadAction.Left, down: true, ControlBindings.Default.Keys);
+        string up = KeyScript.ForAction(
+            GamepadAction.Left, down: false, ControlBindings.Default.Keys);
 
         Assert.Contains("code:\"ArrowLeft\"", down);
         Assert.Contains("keydown", down);

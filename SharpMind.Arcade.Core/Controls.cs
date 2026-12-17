@@ -44,23 +44,6 @@ public static class KeyOptions
         All.Any(option => string.Equals(option.Code, code, StringComparison.OrdinalIgnoreCase));
 }
 
-/// <summary>
-/// The fixed game-key baseline for each logical controller action. Directions are
-/// sent as arrow keys separately; every game listens for these keys.
-/// </summary>
-public static class GameKeys
-{
-    public static string CodeFor(GamepadAction action) => action switch
-    {
-        GamepadAction.A => "Space",
-        GamepadAction.B => "Enter",
-        GamepadAction.X => "KeyR",
-        GamepadAction.Y => "KeyP",
-        GamepadAction.Start => "Enter",
-        _ => "",
-    };
-}
-
 /// <summary>A physical XInput button that can be assigned to a logical action.</summary>
 public sealed record PadButtonOption(string Code, string Label);
 
@@ -91,19 +74,71 @@ public static class PadButtons
 }
 
 /// <summary>
-/// Per-action physical controller button mapping. D-pad and left stick always
-/// send the arrow keys; the face, menu and bumper buttons can be reassigned to
-/// A, B, X, Y, Start and Back so different controller layouts match the labels.
+/// Standard controller-button to keyboard-key mapping used by the CONTROLS
+/// window. Directions are sent as arrow keys separately.
 /// </summary>
-public sealed class ControlBindings
+public sealed class KeyBindings
 {
-    private static readonly JsonSerializerOptions Json = new()
+    public string A { get; set; } = "Space";
+    public string B { get; set; } = "Enter";
+    public string X { get; set; } = "KeyR";
+    public string Y { get; set; } = "KeyP";
+    public string Start { get; set; } = "Enter";
+
+    public KeyBindings Clone() => new()
     {
-        WriteIndented = true,
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        PropertyNameCaseInsensitive = true,
+        A = A,
+        B = B,
+        X = X,
+        Y = Y,
+        Start = Start,
     };
 
+    public string GetCode(GamepadAction action) => action switch
+    {
+        GamepadAction.A => A,
+        GamepadAction.B => B,
+        GamepadAction.X => X,
+        GamepadAction.Y => Y,
+        GamepadAction.Start => Start,
+        _ => "",
+    };
+
+    public void SetCode(GamepadAction action, string? code)
+    {
+        string value = code ?? "";
+        switch (action)
+        {
+            case GamepadAction.A: A = value; break;
+            case GamepadAction.B: B = value; break;
+            case GamepadAction.X: X = value; break;
+            case GamepadAction.Y: Y = value; break;
+            case GamepadAction.Start: Start = value; break;
+        }
+    }
+
+    public void Normalize()
+    {
+        A = Valid(A, "Space");
+        B = Valid(B, "Enter");
+        X = Valid(X, "KeyR");
+        Y = Valid(Y, "KeyP");
+        Start = Valid(Start, "Enter");
+
+        static string Valid(string? value, string fallback) =>
+            value is not null && KeyOptions.IsKnown(value)
+                ? KeyOptions.Resolve(value).Code
+                : fallback;
+    }
+}
+
+/// <summary>
+/// Per-action physical controller button mapping used by the PAD window.
+/// D-pad and left stick always send the arrow keys; face, menu and bumper
+/// buttons can be reassigned to A, B, X, Y, Start and Back.
+/// </summary>
+public sealed class PadBindings
+{
     public string A { get; set; } = "A";
     public string B { get; set; } = "B";
     public string X { get; set; } = "X";
@@ -111,7 +146,15 @@ public sealed class ControlBindings
     public string Start { get; set; } = "Start";
     public string Back { get; set; } = "Back";
 
-    public static ControlBindings Default => new();
+    public PadBindings Clone() => new()
+    {
+        A = A,
+        B = B,
+        X = X,
+        Y = Y,
+        Start = Start,
+        Back = Back,
+    };
 
     public string GetButton(GamepadAction action) => action switch
     {
@@ -148,16 +191,6 @@ public sealed class ControlBindings
             case GamepadAction.Back: Back = value; break;
         }
     }
-
-    public ControlBindings Clone() => new()
-    {
-        A = A,
-        B = B,
-        X = X,
-        Y = Y,
-        Start = Start,
-        Back = Back,
-    };
 
     public void Normalize()
     {
@@ -198,6 +231,38 @@ public sealed class ControlBindings
             "RB" => raw.RightShoulder,
             _ => false,
         };
+}
+
+/// <summary>Both persisted mapping sets: keyboard keys and physical pad buttons.</summary>
+public sealed class ControlBindings
+{
+    private static readonly JsonSerializerOptions Json = new()
+    {
+        WriteIndented = true,
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        PropertyNameCaseInsensitive = true,
+    };
+
+    public KeyBindings Keys { get; set; } = new();
+    public PadBindings Pad { get; set; } = new();
+
+    public static ControlBindings Default => new();
+
+    public ControlBindings Clone() => new()
+    {
+        Keys = Keys.Clone(),
+        Pad = Pad.Clone(),
+    };
+
+    public void Normalize()
+    {
+        if (Keys is null) Keys = new KeyBindings();
+        if (Pad is null) Pad = new PadBindings();
+        Keys.Normalize();
+        Pad.Normalize();
+    }
+
+    public ControllerState Map(RawControllerState raw) => Pad.Map(raw);
 
     public static ControlBindings Load(string path)
     {
@@ -306,7 +371,7 @@ public static class KeyScript
             + "window.dispatchEvent(e);})();";
     }
 
-    public static string ForAction(GamepadAction action, bool down)
+    public static string ForAction(GamepadAction action, bool down, KeyBindings keys)
     {
         if (action is GamepadAction.Up or GamepadAction.Down or GamepadAction.Left
             or GamepadAction.Right)
@@ -314,6 +379,6 @@ public static class KeyScript
             return For(Arrow(action), down);
         }
 
-        return For(KeyOptions.Resolve(GameKeys.CodeFor(action)), down);
+        return For(KeyOptions.Resolve(keys.GetCode(action)), down);
     }
 }

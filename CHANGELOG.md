@@ -105,12 +105,13 @@ _Planned for 1.1.4._
   permanent header (back to cabinets, controller mapping, Support, Open on web).
   On the cabinet selection the D-pad/left stick moves a lime highlight and A or
   Start launches the selected game; Back/View returns to the cabinet selection
-  from any game. The Controls window assigns which physical XInput button
-  performs each action (A, B, X, Y, Start/Menu, Back/Select, LB or RB), while
-  directions stay fixed as D-pad/left stick to arrow keys; logical actions send
-  the shared game keys. The chosen button mapping is remembered in
-  `%LOCALAPPDATA%\SharpMind\Arcade\controls.json`. The **PAD / NO PAD** header
-  control opens the same mapping window. Keyboard and pad stay usable together:
+  from any game. **Controls** maps standard controller buttons to keyboard keys
+  (Space, Enter, R, P, Esc or None), while the clickable **PAD / NO PAD** status
+  opens the separate **Pad** mapping window that assigns physical XInput
+  buttons (A, B, X, Y, Start/Menu, Back/Select, LB or RB) to the logical A, B,
+  X, Y, Start and Back actions. Directions stay fixed as D-pad/left stick to
+  arrow keys. Both mappings are remembered in
+  `%LOCALAPPDATA%\SharpMind\Arcade\controls.json`. Keyboard and pad stay usable together:
   header buttons do not take keyboard focus and focus returns to the game after
   navigation, closing the mapping window and window activation. App-mode styling
   is injected before the home page's first paint and the loading overlay waits
