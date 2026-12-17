@@ -132,6 +132,7 @@
                             Style="{StaticResource ArcadeButton}"
                             Foreground="{StaticResource LimeBrush}"
                             BorderBrush="{StaticResource LimeBrush}"
+                            Focusable="False"
                             ToolTip="Back to cabinet selection" />
                     <StackPanel Orientation="Horizontal"
                                 VerticalAlignment="Center"
@@ -156,33 +157,44 @@
                             Orientation="Horizontal"
                             VerticalAlignment="Center"
                             Margin="0,0,8,0">
-                    <TextBlock x:Name="PadStatus"
-                               Text="NO PAD"
-                               Foreground="{StaticResource AshBrush}"
-                               FontFamily="Consolas"
-                               FontSize="10"
-                               FontWeight="Bold"
-                               VerticalAlignment="Center"
-                               Margin="0,0,8,0"
-                               ToolTip="Controller connected" />
+                    <Button x:Name="PadButton"
+                            Click="OnPadClick"
+                            Style="{StaticResource ArcadeButton}"
+                            Background="Transparent"
+                            BorderBrush="Transparent"
+                            Padding="8,0"
+                            Margin="0,0,4,0"
+                            Focusable="False"
+                            ToolTip="Controller status - open controller mapping">
+                        <TextBlock x:Name="PadStatus"
+                                   Text="NO PAD"
+                                   Foreground="{StaticResource AshBrush}"
+                                   FontFamily="Consolas"
+                                   FontSize="10"
+                                   FontWeight="Bold"
+                                   VerticalAlignment="Center" />
+                    </Button>
                     <Button x:Name="ControlsButton"
                             Content="CONTROLS"
                             Click="OnControlsClick"
                             Style="{StaticResource ArcadeButton}"
                             Foreground="{StaticResource CyanBrush}"
                             BorderBrush="#1F6F78"
-                            ToolTip="Map controller buttons to game keys" />
+                            Focusable="False"
+                            ToolTip="Map physical pad buttons to controller actions" />
                     <Button x:Name="SupportButton"
                             Content="&#x2665; SUPPORT"
                             Click="OnSupportClick"
                             Style="{StaticResource ArcadeButton}"
                             Foreground="{StaticResource CoralBrush}"
                             BorderBrush="{StaticResource CoralBrush}"
+                            Focusable="False"
                             ToolTip="Sponsor SharpMind" />
                     <Button x:Name="OpenWebButton"
                             Content="OPEN ON WEB &#x2197;"
                             Click="OnOpenWebClick"
                             Style="{StaticResource ArcadeButton}"
+                            Focusable="False"
                             ToolTip="Open the current page in your browser" />
                 </StackPanel>
 
@@ -190,14 +202,17 @@
                     <Button Content="&#x2013;"
                             Style="{StaticResource CaptionButton}"
                             Click="OnMinimizeClick"
+                            Focusable="False"
                             ToolTip="Minimize" />
                     <Button Content="&#x25A1;"
                             Style="{StaticResource CaptionButton}"
                             Click="OnMaximizeClick"
+                            Focusable="False"
                             ToolTip="Maximize" />
                     <Button Content="&#x2715;"
                             Style="{StaticResource CaptionButton}"
                             Click="OnCloseClick"
+                            Focusable="False"
                             ToolTip="Close" />
                 </StackPanel>
             </Grid>

@@ -17,9 +17,14 @@ Microsoft Store as a publicity app for SharpMind Studio.
 - Keeps a permanent header with:
   - **‹ Cabinets** — back to the cabinet selection from any game.
   - **Controls** - physical pad-button mapping.
+  - **PAD / NO PAD** - click the controller status to open the same mapping
+    window.
   - **♥ Support** — opens <https://github.com/sponsors/Integral2u>.
   - **Open on web ↗** — opens the current page or game in the default browser.
-- Plays each game in a WebView2 with the usual keyboard controls.
+- Plays each game in a WebView2 with the usual keyboard controls. The keyboard
+  and controller work together: header buttons do not take keyboard focus, and
+  focus returns to the game after navigation, the mapping dialog and window
+  activation, so connecting a pad never locks the keyboard out.
 - On the cabinet selection, D-pad / left stick moves the lime highlight, **A** or
   **Start** plays the selected game, and the arrow keys + Enter/Space work too.
 - Maps an Xbox/XInput controller through XInput:

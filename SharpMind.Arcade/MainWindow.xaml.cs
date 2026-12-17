@@ -185,6 +185,7 @@ public partial class MainWindow : Window
         Browser.NavigationStarting += OnNavigationStarting;
         Browser.NavigationCompleted += OnNavigationCompleted;
         Loaded += OnLoaded;
+        Activated += OnWindowActivated;
     }
 
     private static (string Url, Uri Uri) ResolveHome(string[]? args)
@@ -308,6 +309,8 @@ public partial class MainWindow : Window
 
         // Keep the opaque overlay up until the cabinet-only view is ready.
         HideOverlay();
+        FocusBrowser();
+        _ = Dispatcher.InvokeAsync(FocusBrowser, DispatcherPriority.Input);
     }
 
     private bool IsHome(string? url)
@@ -342,14 +345,53 @@ public partial class MainWindow : Window
         }
     }
 
-    private void OnBackClick(object sender, RoutedEventArgs e) => GoHome();
+    private void OnWindowActivated(object? sender, EventArgs e)
+    {
+        if (!_controlsOpen) FocusBrowser();
+    }
 
-    private void OnOpenWebClick(object sender, RoutedEventArgs e) =>
+    /// <summary>
+    /// Keep keyboard input pointed at the WebView so the keyboard and the pad
+    /// work together. Clicking the header or closing the mapping dialog must
+    /// never leave keyboard focus on a WPF button.
+    /// </summary>
+    private void FocusBrowser()
+    {
+        if (!_webReady || _controlsOpen) return;
+        try
+        {
+            Browser.Focus();
+            Keyboard.Focus(Browser);
+        }
+        catch
+        {
+            // Focus can race a navigation; the next completed load retries.
+        }
+    }
+
+    private void OnBackClick(object sender, RoutedEventArgs e)
+    {
+        GoHome();
+        FocusBrowser();
+    }
+
+    private void OnOpenWebClick(object sender, RoutedEventArgs e)
+    {
         OpenExternal(string.IsNullOrWhiteSpace(_currentUrl) ? _homeUrl : _currentUrl);
+        FocusBrowser();
+    }
 
-    private void OnSupportClick(object sender, RoutedEventArgs e) => OpenExternal(SponsorUrl);
+    private void OnSupportClick(object sender, RoutedEventArgs e)
+    {
+        OpenExternal(SponsorUrl);
+        FocusBrowser();
+    }
 
-    private void OnControlsClick(object sender, RoutedEventArgs e)
+    private void OnPadClick(object sender, RoutedEventArgs e) => OpenControlsDialog();
+
+    private void OnControlsClick(object sender, RoutedEventArgs e) => OpenControlsDialog();
+
+    private void OpenControlsDialog()
     {
         ReleaseAllKeys();
         var dialog = new ControlsWindow(_bindings, _padWasConnected) { Owner = this };
@@ -373,6 +415,8 @@ public partial class MainWindow : Window
         {
             _controlsOpen = false;
             SyncPreviousPad();
+            FocusBrowser();
+            _ = Dispatcher.InvokeAsync(FocusBrowser, DispatcherPriority.Input);
         }
     }
 
@@ -412,7 +456,11 @@ public partial class MainWindow : Window
     private void OnMinimizeClick(object sender, RoutedEventArgs e) =>
         WindowState = WindowState.Minimized;
 
-    private void OnMaximizeClick(object sender, RoutedEventArgs e) => ToggleMaximize();
+    private void OnMaximizeClick(object sender, RoutedEventArgs e)
+    {
+        ToggleMaximize();
+        FocusBrowser();
+    }
 
     private void OnCloseClick(object sender, RoutedEventArgs e) => Close();
 
@@ -504,6 +552,7 @@ public partial class MainWindow : Window
     private async void SendMenuAction(GamepadAction action)
     {
         if (!_isHome || !_webReady || Browser.CoreWebView2 is not { } core) return;
+        FocusBrowser();
         string script = action switch
         {
             GamepadAction.Up => "window.__arcadeMenu&&window.__arcadeMenu.move('up')",
@@ -580,6 +629,7 @@ public partial class MainWindow : Window
 
     private void PressAction(GamepadAction action)
     {
+        FocusBrowser();
         KeyOption option = action is GamepadAction.Up or GamepadAction.Down
             or GamepadAction.Left or GamepadAction.Right
             ? KeyScript.Arrow(action)

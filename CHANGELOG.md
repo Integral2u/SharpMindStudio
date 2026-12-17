@@ -109,7 +109,10 @@ _Planned for 1.1.4._
   performs each action (A, B, X, Y, Start/Menu, Back/Select, LB or RB), while
   directions stay fixed as D-pad/left stick to arrow keys; logical actions send
   the shared game keys. The chosen button mapping is remembered in
-  `%LOCALAPPDATA%\SharpMind\Arcade\controls.json`. App-mode styling
+  `%LOCALAPPDATA%\SharpMind\Arcade\controls.json`. The **PAD / NO PAD** header
+  control opens the same mapping window. Keyboard and pad stay usable together:
+  header buttons do not take keyboard focus and focus returns to the game after
+  navigation, closing the mapping window and window activation. App-mode styling
   is injected before the home page's first paint and the loading overlay waits
   until the cabinet script has run, so the full showcase never flashes; a slim
   one-line `THE ARCADE THAT BUILDS ITSELF.` banner heads the cabinet view. The
