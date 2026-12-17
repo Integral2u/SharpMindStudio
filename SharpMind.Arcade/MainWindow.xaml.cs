@@ -154,6 +154,7 @@ public partial class MainWindow : Window
     private DispatcherTimer? _padTimer;
     private ControllerState _previousPad = ControllerState.Empty;
     private bool _padWasConnected;
+    private bool _controlsOpen;
     private readonly Dictionary<GamepadAction, KeyOption> _held = new();
 
     public MainWindow(string[]? args = null)
@@ -352,17 +353,38 @@ public partial class MainWindow : Window
     {
         ReleaseAllKeys();
         var dialog = new ControlsWindow(_bindings, _padWasConnected) { Owner = this };
-        if (dialog.ShowDialog() == true)
+        _controlsOpen = true;
+        try
         {
-            _bindings = dialog.Bindings;
-            try
+            if (dialog.ShowDialog() == true)
             {
-                _bindings.Save(_bindingsPath);
+                _bindings = dialog.Bindings;
+                try
+                {
+                    _bindings.Save(_bindingsPath);
+                }
+                catch
+                {
+                    // Mapping still applies for this session if the settings file is locked.
+                }
             }
-            catch
-            {
-                // Mapping still applies for this session if the settings file is locked.
-            }
+        }
+        finally
+        {
+            _controlsOpen = false;
+            SyncPreviousPad();
+        }
+    }
+
+    private void SyncPreviousPad()
+    {
+        if (XInput.TryGetState(out XInput.XInputState state))
+        {
+            _previousPad = _bindings.Map(ToRawControllerState(state.Gamepad));
+        }
+        else
+        {
+            _previousPad = ControllerState.Empty;
         }
     }
 
@@ -428,6 +450,7 @@ public partial class MainWindow : Window
     private void PollGamepad()
     {
         if (!_webReady) return;
+        if (_controlsOpen) return;
         if (!XInput.TryGetState(out XInput.XInputState state))
         {
             if (_padWasConnected)
@@ -443,7 +466,7 @@ public partial class MainWindow : Window
         if (!_padWasConnected) _padWasConnected = true;
         SetPadStatus(true);
 
-        ControllerState current = ToControllerState(state.Gamepad);
+        ControllerState current = _bindings.Map(ToRawControllerState(state.Gamepad));
         if (_isHome)
         {
             ReleaseAllKeys();
@@ -529,7 +552,7 @@ public partial class MainWindow : Window
         PadStatus.Foreground = (Brush)FindResource(connected ? "LimeBrush" : "AshBrush");
     }
 
-    private static ControllerState ToControllerState(XInput.XInputGamepad pad)
+    private static RawControllerState ToRawControllerState(XInput.XInputGamepad pad)
     {
         const float deadzone = 0.45f;
         ushort buttons = pad.Buttons;
@@ -540,7 +563,7 @@ public partial class MainWindow : Window
         bool left = (buttons & XInput.DPadLeft) != 0 || pad.ThumbLX < -threshold;
         bool right = (buttons & XInput.DPadRight) != 0 || pad.ThumbLX > threshold;
 
-        return new ControllerState(
+        return new RawControllerState(
             Up: up,
             Down: down,
             Left: left,
@@ -550,7 +573,9 @@ public partial class MainWindow : Window
             X: (buttons & XInput.X) != 0,
             Y: (buttons & XInput.Y) != 0,
             Start: (buttons & XInput.Start) != 0,
-            Back: (buttons & XInput.Back) != 0);
+            Back: (buttons & XInput.Back) != 0,
+            LeftShoulder: (buttons & XInput.LeftShoulder) != 0,
+            RightShoulder: (buttons & XInput.RightShoulder) != 0);
     }
 
     private void PressAction(GamepadAction action)
@@ -558,7 +583,7 @@ public partial class MainWindow : Window
         KeyOption option = action is GamepadAction.Up or GamepadAction.Down
             or GamepadAction.Left or GamepadAction.Right
             ? KeyScript.Arrow(action)
-            : KeyOptions.Resolve(_bindings.GetCode(action));
+            : KeyOptions.Resolve(GameKeys.CodeFor(action));
         if (string.IsNullOrEmpty(option.Code)) return;
         _held[action] = option;
         SendKey(option, down: true);

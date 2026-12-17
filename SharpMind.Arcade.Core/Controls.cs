@@ -45,8 +45,55 @@ public static class KeyOptions
 }
 
 /// <summary>
-/// Per-button keyboard mapping for a controller. D-pad and left stick always
-/// send the arrow keys; face/menu buttons map to the keys the games listen for.
+/// The fixed game-key baseline for each logical controller action. Directions are
+/// sent as arrow keys separately; every game listens for these keys.
+/// </summary>
+public static class GameKeys
+{
+    public static string CodeFor(GamepadAction action) => action switch
+    {
+        GamepadAction.A => "Space",
+        GamepadAction.B => "Enter",
+        GamepadAction.X => "KeyR",
+        GamepadAction.Y => "KeyP",
+        GamepadAction.Start => "Enter",
+        _ => "",
+    };
+}
+
+/// <summary>A physical XInput button that can be assigned to a logical action.</summary>
+public sealed record PadButtonOption(string Code, string Label);
+
+public static class PadButtons
+{
+    public static IReadOnlyList<PadButtonOption> All { get; } =
+    [
+        new("A", "A"),
+        new("B", "B"),
+        new("X", "X"),
+        new("Y", "Y"),
+        new("Start", "Start / Menu"),
+        new("Back", "Back / Select"),
+        new("LB", "LB - left bumper"),
+        new("RB", "RB - right bumper"),
+    ];
+
+    public static PadButtonOption? Find(string? code) =>
+        All.FirstOrDefault(option =>
+            string.Equals(option.Code, code, StringComparison.OrdinalIgnoreCase));
+
+    public static PadButtonOption Resolve(string? code, string fallback) =>
+        Find(code) ?? Find(fallback) ?? All[0];
+
+    public static string Canonical(string? code) => Find(code)?.Code ?? "";
+
+    public static bool IsKnown(string? code) => Find(code) is not null;
+}
+
+/// <summary>
+/// Per-action physical controller button mapping. D-pad and left stick always
+/// send the arrow keys; the face, menu and bumper buttons can be reassigned to
+/// A, B, X, Y, Start and Back so different controller layouts match the labels.
 /// </summary>
 public sealed class ControlBindings
 {
@@ -57,27 +104,40 @@ public sealed class ControlBindings
         PropertyNameCaseInsensitive = true,
     };
 
-    public string A { get; set; } = "Space";
-    public string B { get; set; } = "Enter";
-    public string X { get; set; } = "KeyR";
-    public string Y { get; set; } = "KeyP";
-    public string Start { get; set; } = "Enter";
+    public string A { get; set; } = "A";
+    public string B { get; set; } = "B";
+    public string X { get; set; } = "X";
+    public string Y { get; set; } = "Y";
+    public string Start { get; set; } = "Start";
+    public string Back { get; set; } = "Back";
 
     public static ControlBindings Default => new();
 
-    public string GetCode(GamepadAction action) => action switch
+    public string GetButton(GamepadAction action) => action switch
     {
         GamepadAction.A => A,
         GamepadAction.B => B,
         GamepadAction.X => X,
         GamepadAction.Y => Y,
         GamepadAction.Start => Start,
+        GamepadAction.Back => Back,
         _ => "",
     };
 
-    public void SetCode(GamepadAction action, string? code)
+    public void SetButton(GamepadAction action, string? code)
     {
-        string value = code ?? "";
+        string fallback = action switch
+        {
+            GamepadAction.A => "A",
+            GamepadAction.B => "B",
+            GamepadAction.X => "X",
+            GamepadAction.Y => "Y",
+            GamepadAction.Start => "Start",
+            GamepadAction.Back => "Back",
+            _ => "",
+        };
+        if (fallback.Length == 0) return;
+        string value = PadButtons.Resolve(code, fallback).Code;
         switch (action)
         {
             case GamepadAction.A: A = value; break;
@@ -85,6 +145,7 @@ public sealed class ControlBindings
             case GamepadAction.X: X = value; break;
             case GamepadAction.Y: Y = value; break;
             case GamepadAction.Start: Start = value; break;
+            case GamepadAction.Back: Back = value; break;
         }
     }
 
@@ -95,19 +156,48 @@ public sealed class ControlBindings
         X = X,
         Y = Y,
         Start = Start,
+        Back = Back,
     };
 
     public void Normalize()
     {
-        A = Valid(A, "Space");
-        B = Valid(B, "Enter");
-        X = Valid(X, "KeyR");
-        Y = Valid(Y, "KeyP");
-        Start = Valid(Start, "Enter");
+        A = Valid(A, "A");
+        B = Valid(B, "B");
+        X = Valid(X, "X");
+        Y = Valid(Y, "Y");
+        Start = Valid(Start, "Start");
+        Back = Valid(Back, "Back");
 
         static string Valid(string? value, string fallback) =>
-            value is not null && KeyOptions.IsKnown(value) ? value : fallback;
+            PadButtons.IsKnown(value) ? PadButtons.Canonical(value) : fallback;
     }
+
+    /// <summary>Maps raw XInput buttons to logical actions; directions stay fixed.</summary>
+    public ControllerState Map(RawControllerState raw) => new(
+        raw.Up,
+        raw.Down,
+        raw.Left,
+        raw.Right,
+        Pressed(raw, A),
+        Pressed(raw, B),
+        Pressed(raw, X),
+        Pressed(raw, Y),
+        Pressed(raw, Start),
+        Pressed(raw, Back));
+
+    private static bool Pressed(RawControllerState raw, string? button) =>
+        PadButtons.Canonical(button) switch
+        {
+            "A" => raw.A,
+            "B" => raw.B,
+            "X" => raw.X,
+            "Y" => raw.Y,
+            "Start" => raw.Start,
+            "Back" => raw.Back,
+            "LB" => raw.LeftShoulder,
+            "RB" => raw.RightShoulder,
+            _ => false,
+        };
 
     public static ControlBindings Load(string path)
     {
@@ -140,6 +230,25 @@ public sealed class ControlBindings
         if (!string.IsNullOrWhiteSpace(directory)) Directory.CreateDirectory(directory);
         File.WriteAllText(path, JsonSerializer.Serialize(this, Json));
     }
+}
+
+/// <summary>Raw XInput state before the physical-button bindings are applied.</summary>
+public readonly record struct RawControllerState(
+    bool Up,
+    bool Down,
+    bool Left,
+    bool Right,
+    bool A,
+    bool B,
+    bool X,
+    bool Y,
+    bool Start,
+    bool Back,
+    bool LeftShoulder,
+    bool RightShoulder)
+{
+    public static RawControllerState Empty { get; } =
+        new(false, false, false, false, false, false, false, false, false, false, false, false);
 }
 
 /// <summary>One polled controller state, independent of XInput.</summary>
@@ -197,7 +306,7 @@ public static class KeyScript
             + "window.dispatchEvent(e);})();";
     }
 
-    public static string ForAction(GamepadAction action, bool down, ControlBindings bindings)
+    public static string ForAction(GamepadAction action, bool down)
     {
         if (action is GamepadAction.Up or GamepadAction.Down or GamepadAction.Left
             or GamepadAction.Right)
@@ -205,6 +314,6 @@ public static class KeyScript
             return For(Arrow(action), down);
         }
 
-        return For(KeyOptions.Resolve(bindings.GetCode(action)), down);
+        return For(KeyOptions.Resolve(GameKeys.CodeFor(action)), down);
     }
 }

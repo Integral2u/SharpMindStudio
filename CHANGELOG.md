@@ -105,8 +105,11 @@ _Planned for 1.1.4._
   permanent header (back to cabinets, controller mapping, Support, Open on web).
   On the cabinet selection the D-pad/left stick moves a lime highlight and A or
   Start launches the selected game; Back/View returns to the cabinet selection
-  from any game. It maps an Xbox controller to the games' keys and remembers the
-  mapping in `%LOCALAPPDATA%\SharpMind\Arcade\controls.json`. App-mode styling
+  from any game. The Controls window assigns which physical XInput button
+  performs each action (A, B, X, Y, Start/Menu, Back/Select, LB or RB), while
+  directions stay fixed as D-pad/left stick to arrow keys; logical actions send
+  the shared game keys. The chosen button mapping is remembered in
+  `%LOCALAPPDATA%\SharpMind\Arcade\controls.json`. App-mode styling
   is injected before the home page's first paint and the loading overlay waits
   until the cabinet script has run, so the full showcase never flashes; a slim
   one-line `THE ARCADE THAT BUILDS ITSELF.` banner heads the cabinet view. The

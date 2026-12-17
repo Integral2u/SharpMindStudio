@@ -26,33 +26,38 @@ public partial class ControlsWindow : Window
 
         foreach (System.Windows.Controls.ComboBox box in new[]
                  {
-                     BoxA, BoxB, BoxX, BoxY, BoxStart,
+                     BoxA, BoxB, BoxX, BoxY, BoxStart, BoxBack,
                  })
         {
-            box.ItemsSource = KeyOptions.All;
-            box.DisplayMemberPath = nameof(KeyOption.Label);
+            box.ItemsSource = PadButtons.All;
+            box.DisplayMemberPath = nameof(PadButtonOption.Label);
         }
 
-        BoxA.SelectedItem = KeyOptions.Resolve(Bindings.A);
-        BoxB.SelectedItem = KeyOptions.Resolve(Bindings.B);
-        BoxX.SelectedItem = KeyOptions.Resolve(Bindings.X);
-        BoxY.SelectedItem = KeyOptions.Resolve(Bindings.Y);
-        BoxStart.SelectedItem = KeyOptions.Resolve(Bindings.Start);
+        BoxA.SelectedItem = PadButtons.Resolve(Bindings.A, "A");
+        BoxB.SelectedItem = PadButtons.Resolve(Bindings.B, "B");
+        BoxX.SelectedItem = PadButtons.Resolve(Bindings.X, "X");
+        BoxY.SelectedItem = PadButtons.Resolve(Bindings.Y, "Y");
+        BoxStart.SelectedItem = PadButtons.Resolve(Bindings.Start, "Start");
+        BoxBack.SelectedItem = PadButtons.Resolve(Bindings.Back, "Back");
     }
 
     private void OnSaveClick(object sender, RoutedEventArgs e)
     {
         Bindings = new ControlBindings
         {
-            A = (BoxA.SelectedItem as KeyOption)?.Code ?? "",
-            B = (BoxB.SelectedItem as KeyOption)?.Code ?? "",
-            X = (BoxX.SelectedItem as KeyOption)?.Code ?? "",
-            Y = (BoxY.SelectedItem as KeyOption)?.Code ?? "",
-            Start = (BoxStart.SelectedItem as KeyOption)?.Code ?? "",
+            A = SelectedCode(BoxA),
+            B = SelectedCode(BoxB),
+            X = SelectedCode(BoxX),
+            Y = SelectedCode(BoxY),
+            Start = SelectedCode(BoxStart),
+            Back = SelectedCode(BoxBack),
         };
         Bindings.Normalize();
         DialogResult = true;
     }
+
+    private static string SelectedCode(System.Windows.Controls.ComboBox box) =>
+        (box.SelectedItem as PadButtonOption)?.Code ?? "";
 
     private void OnCancelClick(object sender, RoutedEventArgs e) => DialogResult = false;
 }
