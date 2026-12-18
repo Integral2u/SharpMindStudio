@@ -239,8 +239,12 @@
                     <div class="composer-actions">
                         @if (_computeProviderId is null && !ChatService.IsStreaming && !ChatService.IsLoading)
                         {
-                            <label class="button chat-attach-button" title="Attach an image, audio file or document">
-                                Attach
+                            <label class="button chat-attach-button chat-icon-button"
+                                   title="Attach an image, audio file or document" aria-label="Attach">
+                                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
+                                     stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="M21 11.5l-8.5 8.5a5 5 0 0 1-7.1-7.1l8.8-8.8a3.4 3.4 0 0 1 4.8 4.8l-8.8 8.8a1.8 1.8 0 0 1-2.5-2.5l8.1-8.1" />
+                                </svg>
                                 <InputFile OnChange="OnFilesSelected" multiple class="chat-attach-input" />
                             </label>
                         }
@@ -250,6 +254,10 @@
                                             (_workMode && !_remoteChat && _toolState.Capability != ToolCapability.Passed && !_allowUnverifiedTools))">
                             Send
                         </button>
+                        @if (ChatService.IsStreaming || ChatService.IsLoading)
+                        {
+                            <span class="spinner-ring" title="Working..." aria-label="Working"></span>
+                        }
                     </div>
                 </div>
                 }
@@ -1282,19 +1290,37 @@ else
                     <div class="composer-actions">
                         @if (!ChatService.IsStreaming && !ChatService.IsLoading && !ChatService.IsCompute)
                         {
-                            <label class="button chat-attach-button" title="Attach an image, audio file or document">
-                                Attach
+                            <label class="button chat-attach-button chat-icon-button"
+                                   title="Attach an image, audio file or document" aria-label="Attach">
+                                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
+                                     stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="M21 11.5l-8.5 8.5a5 5 0 0 1-7.1-7.1l8.8-8.8a3.4 3.4 0 0 1 4.8 4.8l-8.8 8.8a1.8 1.8 0 0 1-2.5-2.5l8.1-8.1" />
+                                </svg>
                                 <InputFile OnChange="OnFilesSelected" multiple class="chat-attach-input" />
                             </label>
                         }
                         @if (ChatService.SupportsAudio)
                         {
                             <button type="button"
-                                    class="button chat-mic-button @(_recording ? "recording" : "")"
+                                    class="button chat-mic-button chat-icon-button @(_recording ? "recording" : "")"
                                     @onclick="ToggleMicAsync"
                                     disabled="@(_transcribing || ChatService.IsStreaming || ChatService.IsLoading)"
-                                    title="@(_recording ? "Stop and transcribe" : "Record audio")">
-                                @(_recording ? "Stop" : "Mic")
+                                    title="@(_recording ? "Stop and transcribe" : "Record audio")"
+                                    aria-label="@(_recording ? "Stop and transcribe" : "Record audio")">
+                                @if (_recording)
+                                {
+                                    <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
+                                        <rect x="6" y="6" width="12" height="12" rx="1.5" />
+                                    </svg>
+                                }
+                                else
+                                {
+                                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
+                                         stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                        <rect x="9" y="3" width="6" height="11" rx="3" />
+                                        <path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8" />
+                                    </svg>
+                                }
                             </button>
                         }
                         @if (ChatService.IsLoading)
@@ -1303,7 +1329,6 @@ else
                         }
                         else if (ChatService.IsStreaming)
                         {
-                            <span class="spinner-ring"></span>
                             <button type="button" class="button danger" @onclick="Stop">Interrupt</button>
                         }
                         <button id="chat-send" type="button" class="button primary composer-send" @onclick="SendCommandOrMessageAsync"
@@ -1311,6 +1336,10 @@ else
                                             (_workMode && !_remoteChat && _toolState.Capability == ToolCapability.Failed && !_allowFailedTools))">
                             Send
                         </button>
+                        @if (ChatService.IsStreaming || ChatService.IsLoading)
+                        {
+                            <span class="spinner-ring" title="Working..." aria-label="Working"></span>
+                        }
                     </div>
                 </div>
                 <div class="composer-foot small faint">

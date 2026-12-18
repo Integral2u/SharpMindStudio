@@ -140,7 +140,7 @@ public sealed class ModelCatalog
         string name = meta.GetString("general.name");
         string finetune = meta.GetString("general.finetune");
         string fileName = System.IO.Path.GetFileName(fullPath);
-        string display = FirstNonEmpty(basename, name, System.IO.Path.GetFileNameWithoutExtension(fileName));
+        string display = ResolveDisplayName(basename, name, finetune, fileName);
         ModelFamily family = FamilyDetector.Detect(architecture, $"{basename} {name} {finetune} {fileName}");
         SharpMind.Core.Quantization.QuantDType[] usedQuantizations = meta.GetUsedQuantizations();
 
@@ -176,8 +176,45 @@ public sealed class ModelCatalog
         };
     }
 
-    private static string FirstNonEmpty(params string[] values) =>
-        values.FirstOrDefault(value => !string.IsNullOrWhiteSpace(value)) ?? "model";
+    private static readonly System.Text.RegularExpressions.Regex QuantSuffix = new(
+        @"(?i)(?:[._\-\s]+(?:q\d+(?:[._\-\s]\d+)?(?:[._\-\s][a-z0-9]+)?|q\d+[._\-\s]k(?:[._\-\s][sml])?|iq\d+(?:[._\-\s][a-z0-9]+)*|tq\d+[._\-\s]\d+|ptq1_0|mxfp4|f16|f32|bf16|fp16|fp32))+$",
+        System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    private static bool IsUnhelpfulName(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return true;
+        string text = value.Trim();
+        if (text.Length <= 3) return true;
+        if (Guid.TryParse(text, out _)) return true;
+        string compact = new(text.Where(char.IsLetterOrDigit).ToArray());
+        if (compact.Length >= 16 && compact.All(Uri.IsHexDigit)) return true;
+        return text.ToLowerInvariant() is "models" or "model" or "unknown" or "gguf" or "smm"
+            or "weights" or "file";
+    }
+
+    public static string ResolveDisplayName(
+        string? basename,
+        string? name,
+        string? finetune,
+        string fileName)
+    {
+        foreach (string? candidate in new[] { basename, name, finetune })
+        {
+            if (!IsUnhelpfulName(candidate)) return candidate!.Trim();
+        }
+
+        string stem = System.IO.Path.GetFileNameWithoutExtension(fileName);
+        string cleaned = stem;
+        while (true)
+        {
+            string next = QuantSuffix.Replace(cleaned, "");
+            if (next.Length == 0 || next.Equals(cleaned, StringComparison.Ordinal)) break;
+            cleaned = next;
+        }
+        cleaned = cleaned.TrimEnd('.', '-', '_', ' ');
+        if (cleaned.Length == 0) cleaned = stem;
+        return cleaned;
+    }
 }
 
 public static class FamilyDetector

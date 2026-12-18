@@ -22,6 +22,15 @@ _Planned for 1.1.4._
   surfaced with invalid-declaration warnings, mapped to Vault entries in Settings
   and supplied only at call time through `IAgentBuilder.ToolSecretResolver`.
 
+- **Studio cleanup for local models and the composer.** Local model names no
+  longer fall back to GUID hashes, `models` folder names or short unusable
+  metadata: unhelpful names are replaced with the clean file stem minus the
+  quantization suffix. Architecture templates and training jobs now have a
+  settable **Loops** parameter (physical layers x loops) with the explicit
+  looped-training refusal; templates seeded from Ouro/Nanbeige keep their real
+  loop count. Chat's attach and mic buttons use icons, and the working spinner
+  sits at the end of the composer instead of between buttons.
+
 - **Company mode.** A third workspace beside Chat and Work, with its own mission,
   org chart and agent roster. Units nest to arbitrary depth, roles reference
   existing agents, and each company has its own handbook, decisions, artifacts

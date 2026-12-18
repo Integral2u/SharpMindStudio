@@ -92,8 +92,10 @@ public sealed class ModelSupportTests
         ModelDescriptor model = Model(numLayers: 24, loops: 4, logicalLayers: 96);
         ModelArchitectureTemplate template = ModelArchitectureTemplate.FromDescriptor(model);
 
-        Assert.Equal(96, template.NumLayers);
-        Assert.Equal(96, template.LayerTypes.Count);
+        Assert.Equal(24, template.NumLayers);
+        Assert.Equal(4, template.NumLoops);
+        Assert.Equal(96, template.LogicalLayers);
+        Assert.Equal(24, template.LayerTypes.Count);
     }
 
     [Fact]
@@ -109,6 +111,24 @@ public sealed class ModelSupportTests
         ModelScanError error = Assert.Single(catalog.Errors);
         Assert.Equal("broken.gguf", error.FileName);
         Assert.False(string.IsNullOrWhiteSpace(error.Message));
+    }
+
+    [Fact]
+    public void DisplayName_RejectsGuidAndGenericNamesAndUsesTheFileNameStem()
+    {
+        Assert.Equal("LFM2.5-2.6B",
+            ModelCatalog.ResolveDisplayName(
+                "799e37a4e60bdaae12c03b982cd0b0a531d87047", null, null,
+                "LFM2.5-2.6B-Q8_0.gguf"));
+        Assert.Equal("Qwen2-0.5B",
+            ModelCatalog.ResolveDisplayName("models", null, null, "Qwen2-0.5B.Q2_K.gguf"));
+        Assert.Equal("Qwen2-0.5B",
+            ModelCatalog.ResolveDisplayName(null, "models", null, "Qwen2-0.5B.Q4_0-sm.gguf"));
+        Assert.Equal("bge-small-en-v1.5",
+            ModelCatalog.ResolveDisplayName("bge", null, null, "bge-small-en-v1.5-q8_0.gguf"));
+        Assert.Equal("DeepSeek-R1-Distill-Qwen-1.5B",
+            ModelCatalog.ResolveDisplayName("DeepSeek-R1-Distill-Qwen-1.5B", null, null,
+                "DeepSeek-R1-Distill-Qwen-1.5B-Q3_K_M.gguf"));
     }
 
     private static ModelDescriptor Model(

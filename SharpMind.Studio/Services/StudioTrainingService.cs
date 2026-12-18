@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using SharpMind.Studio.Core.Compute;
+using SharpMind.Studio.Core.Inference;
 using SharpMind.Studio.Core.Serialization;
 using SharpMind.Studio.Core.Storage;
 using SharpMind.Studio.Core.Training;
@@ -154,6 +155,8 @@ public sealed class StudioTrainingService : IDisposable
     public bool Start(TrainingJobSettings job, string pluginsFolder, string? computeProviderId = null)
     {
         ArgumentNullException.ThrowIfNull(job);
+        if (job.NumLoops > 1)
+            throw new NotSupportedException(LoopedModelPolicy.TrainingMessage);
         if (job.IsFineTune && TrainingJobValidation.LoopedBaseModelError(job.BaseModelPath) is { } looped)
             throw new NotSupportedException(looped);
 

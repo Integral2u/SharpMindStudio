@@ -96,6 +96,7 @@ public sealed class TrainingJobSettings
     public int VocabSize { get; set; }
     public int HiddenDim { get; set; } = 128;
     public int NumLayers { get; set; } = 4;
+    public int NumLoops { get; set; } = 1;
     public int NumHeads { get; set; } = 8;
     public int NumKvHeads { get; set; } = 8;
     public int FfnDim { get; set; } = 512;

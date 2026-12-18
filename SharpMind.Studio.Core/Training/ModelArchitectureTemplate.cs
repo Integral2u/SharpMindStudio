@@ -15,6 +15,11 @@ public sealed record ModelArchitectureTemplate
     public string? ArchitecturePreset { get; init; } = "gpt2";
     public int HiddenDim { get; init; } = 128;
     public int NumLayers { get; init; } = 4;
+
+    /// <summary>Repeat count of the physical decoder stack. 1 is a standard model.</summary>
+    public int NumLoops { get; init; } = 1;
+
+    public int LogicalLayers => checked(NumLayers * Math.Max(1, NumLoops));
     public int NumHeads { get; init; } = 8;
     public int NumKvHeads { get; init; } = 8;
     public int FfnDim { get; init; } = 512;
@@ -34,16 +39,13 @@ public sealed record ModelArchitectureTemplate
     {
         ArgumentNullException.ThrowIfNull(descriptor);
         List<string> layers = [];
-        int physical = Math.Max(1, descriptor.NumLayers);
-        int loops = Math.Max(1, descriptor.NumLoops);
-        int count = checked(physical * loops);
+        int count = Math.Max(1, descriptor.NumLayers);
         for (int index = 0; index < count; index++)
         {
-            int physicalIndex = descriptor.IsLooped ? index % physical : index;
             bool linear = descriptor.LayerKvHeads is { Length: > 0 } kv &&
-                physicalIndex < kv.Length && kv[physicalIndex] == 0;
+                index < kv.Length && kv[index] == 0;
             bool recurrent = descriptor.HasDeltaNet &&
-                (physicalIndex + 1) % (descriptor.FullAttentionInterval ?? 4) != 0;
+                (index + 1) % (descriptor.FullAttentionInterval ?? 4) != 0;
             if (linear)
             {
                 layers.Add("Linear");
@@ -58,7 +60,7 @@ public sealed record ModelArchitectureTemplate
             bool sliding;
             if (descriptor.SwaLayers is { Length: > 0 } mask)
             {
-                sliding = physicalIndex < mask.Length && mask[physicalIndex] &&
+                sliding = index < mask.Length && mask[index] &&
                     descriptor.SlidingWindowSize > 0;
             }
             else if (descriptor.SlidingWindowSize <= 0)
@@ -68,7 +70,7 @@ public sealed record ModelArchitectureTemplate
             else if (descriptor.SlidingWindowPattern is > 0)
             {
                 int period = descriptor.SlidingWindowPattern.Value;
-                sliding = physicalIndex % period != period - 1;
+                sliding = index % period != period - 1;
             }
             else
             {
@@ -83,6 +85,7 @@ public sealed record ModelArchitectureTemplate
             ArchitecturePreset = inferPreset(descriptor.Architecture),
             HiddenDim = Math.Max(8, descriptor.HiddenDim),
             NumLayers = count,
+            NumLoops = Math.Max(1, descriptor.NumLoops),
             NumHeads = Math.Max(1, descriptor.NumHeads),
             NumKvHeads = Math.Max(1, descriptor.NumKvHeads),
             FfnDim = Math.Max(8, descriptor.FfnDim),
@@ -113,6 +116,7 @@ public sealed record ModelArchitectureTemplate
             ArchitecturePreset = job.ArchitecturePreset,
             HiddenDim = Math.Max(8, job.HiddenDim),
             NumLayers = Math.Max(1, job.NumLayers),
+            NumLoops = Math.Max(1, job.NumLoops),
             NumHeads = Math.Max(1, job.NumHeads),
             NumKvHeads = Math.Max(1, job.NumKvHeads),
             FfnDim = Math.Max(8, job.FfnDim),
@@ -149,6 +153,7 @@ public sealed record ModelArchitectureTemplate
         job.ArchitecturePreset = presetKey;
         job.HiddenDim = Math.Max(8, HiddenDim);
         job.NumLayers = layers;
+        job.NumLoops = Math.Max(1, NumLoops);
         job.NumHeads = Math.Max(1, NumHeads);
         job.NumKvHeads = Math.Max(1, NumKvHeads);
         job.FfnDim = Math.Max(8, FfnDim);
@@ -184,9 +189,10 @@ public sealed record ModelArchitectureTemplate
     private static ModelArchitectureTemplate NormalizePlan(ModelArchitectureTemplate template)
     {
         int layers = Math.Max(1, template.NumLayers);
+        int loops = Math.Max(1, template.NumLoops);
         List<string> plan = template.LayerTypes.Count == layers
             ? [.. template.LayerTypes.Select(Normalize)]
             : [.. Enumerable.Repeat("Full", layers)];
-        return template with { NumLayers = layers, LayerTypes = plan };
+        return template with { NumLayers = layers, NumLoops = loops, LayerTypes = plan };
     }
 }

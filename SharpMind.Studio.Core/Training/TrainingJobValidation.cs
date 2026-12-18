@@ -17,6 +17,9 @@ public static class TrainingJobValidation
         ArgumentNullException.ThrowIfNull(job);
         var warnings = new List<string>();
 
+        if (job.NumLoops < 1)
+            warnings.Add("Loops must be at least 1.");
+
         if (job.HiddenDim <= 0 || job.NumLayers <= 0 || job.NumHeads <= 0
             || job.NumKvHeads <= 0 || job.FfnDim <= 0 || job.MaxSeqLen <= 0)
         {
@@ -66,6 +69,9 @@ public static class TrainingJobValidation
 
         if (job.IsFineTune && LoopedBaseModelError(job.BaseModelPath) is { } loopedBase)
             warnings.Add(loopedBase);
+
+        if (job.NumLoops > 1)
+            warnings.Add(LoopedModelPolicy.TrainingMessage);
 
         if (job.IsSft)
         {

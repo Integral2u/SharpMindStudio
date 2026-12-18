@@ -712,6 +712,21 @@
     cursor: pointer;
 }
 
+.chat-icon-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    min-width: 36px;
+    padding: 0;
+    flex: 0 0 auto;
+    line-height: 1;
+}
+
+.chat-icon-button svg {
+    display: block;
+}
+
 .chat-attachment-list {
     display: flex;
     flex-wrap: wrap;
