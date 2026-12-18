@@ -91,7 +91,7 @@
                 <li>Chats, projects, models, datasets, training output and settings are stored locally, under your Windows profile.</li>
                 <li>Prompts and attachments leave the machine only when you send them to a remote model provider that you configured, or when you choose a SharpMind hosted model.</li>
                 <li>Provider API keys are stored encrypted and are sent only to the provider they belong to. Your SharpMind inference key is sent only to SharpMind's inference service.</li>
-                <li>Hosted inference is optional. When used, SharpMind records the model, token counts and cost for billing; it does not store prompt or completion content. The request is forwarded to a third-party AI provider under their terms.</li>
+                <li>Hosted inference is optional. When used, SharpMind records the model, token counts and cost for billing; it does not store prompt or completion content. The request is routed to one or more third-party AI providers under their terms.</li>
                 <li>If you create an account, the account service stores your email, handle, password hash, plan, Stripe identifiers and guest invitations.</li>
                 <li>Studio does not phone home, report crashes, or measure usage.</li>
                 <li>Uninstalling does not delete your data; removing the data folder is your decision.</li>
@@ -137,7 +137,7 @@
                     <tr>
                         <td>SharpMind hosted inference<br /><span class="mono">app.integral2u.com/inference</span></td>
                         <td>You choose a hosted model and send a message</td>
-                        <td>The prompt, system and agent messages, and any attachments you added, plus your SharpMind inference key. SharpMind records the model, token counts and cost for billing; it does not store prompt or completion content. The request is forwarded to third-party AI providers under their terms; the current provider is available on request.</td>
+                        <td>The prompt, system and agent messages, and any attachments you added, plus your SharpMind inference key. SharpMind records the model, token counts and cost for billing; it does not store prompt or completion content. The request is routed to third-party AI providers by model and availability, including failover, under their terms; the current provider is available on request.</td>
                     </tr>
                     <tr>
                         <td>HuggingFace</td>
@@ -197,15 +197,17 @@
                 Hosted inference is optional. Local models stay local. If you choose a hosted model,
                 Studio sends the request to SharpMind's inference service at
                 <span class="mono">app.integral2u.com/inference</span>, which authenticates your
-                SharpMind inference key, checks your balance, forwards the request to a third-party
+                SharpMind inference key, checks your balance, routes the request to a third-party
                 AI provider, and records the model, token counts and cost for billing.
             </p>
             <p>
                 SharpMind does not store prompt or completion content in its inference ledger. The
                 third-party providers process the request under their own terms and retention policies.
-                We do not publish a public subprocessor list; the current provider for a model is
-                available on request. We select providers with confidentiality and security terms
-                where available, but we cannot guarantee a third party's independent acts.
+                Each model may be routed to one or more providers for availability or failover, and
+                providers or routes may change over time. We do not publish a public subprocessor list;
+                the current provider for a model is available on request. We select providers with
+                confidentiality and security terms where available, we do not pin inference processing
+                to a specific country, and we cannot guarantee a third party's independent acts.
             </p>
             <h2 id="billing">Plans, credit and billing</h2>
             <p>
