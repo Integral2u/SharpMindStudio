@@ -369,23 +369,12 @@ public partial class MainWindow : Window
         }
     }
 
-    private void OnBackClick(object sender, RoutedEventArgs e)
-    {
-        GoHome();
-        FocusBrowser();
-    }
+    private void OnBackClick(object sender, RoutedEventArgs e) => GoHome();
 
-    private void OnOpenWebClick(object sender, RoutedEventArgs e)
-    {
+    private void OnOpenWebClick(object sender, RoutedEventArgs e) =>
         OpenExternal(string.IsNullOrWhiteSpace(_currentUrl) ? _homeUrl : _currentUrl);
-        FocusBrowser();
-    }
 
-    private void OnSupportClick(object sender, RoutedEventArgs e)
-    {
-        OpenExternal(SponsorUrl);
-        FocusBrowser();
-    }
+    private void OnSupportClick(object sender, RoutedEventArgs e) => OpenExternal(SponsorUrl);
 
     private void OnPadClick(object sender, RoutedEventArgs e) => OpenPadDialog();
 
@@ -483,11 +472,7 @@ public partial class MainWindow : Window
     private void OnMinimizeClick(object sender, RoutedEventArgs e) =>
         WindowState = WindowState.Minimized;
 
-    private void OnMaximizeClick(object sender, RoutedEventArgs e)
-    {
-        ToggleMaximize();
-        FocusBrowser();
-    }
+    private void OnMaximizeClick(object sender, RoutedEventArgs e) => ToggleMaximize();
 
     private void OnCloseClick(object sender, RoutedEventArgs e) => Close();
 
@@ -579,7 +564,6 @@ public partial class MainWindow : Window
     private async void SendMenuAction(GamepadAction action)
     {
         if (!_isHome || !_webReady || Browser.CoreWebView2 is not { } core) return;
-        FocusBrowser();
         string script = action switch
         {
             GamepadAction.Up => "window.__arcadeMenu&&window.__arcadeMenu.move('up')",
@@ -656,7 +640,6 @@ public partial class MainWindow : Window
 
     private void PressAction(GamepadAction action)
     {
-        FocusBrowser();
         KeyOption option = action is GamepadAction.Up or GamepadAction.Down
             or GamepadAction.Left or GamepadAction.Right
             ? KeyScript.Arrow(action)
