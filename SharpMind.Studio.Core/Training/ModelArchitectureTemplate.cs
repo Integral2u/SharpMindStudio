@@ -34,13 +34,16 @@ public sealed record ModelArchitectureTemplate
     {
         ArgumentNullException.ThrowIfNull(descriptor);
         List<string> layers = [];
-        int count = Math.Max(1, descriptor.NumLayers);
+        int physical = Math.Max(1, descriptor.NumLayers);
+        int loops = Math.Max(1, descriptor.NumLoops);
+        int count = checked(physical * loops);
         for (int index = 0; index < count; index++)
         {
+            int physicalIndex = descriptor.IsLooped ? index % physical : index;
             bool linear = descriptor.LayerKvHeads is { Length: > 0 } kv &&
-                index < kv.Length && kv[index] == 0;
+                physicalIndex < kv.Length && kv[physicalIndex] == 0;
             bool recurrent = descriptor.HasDeltaNet &&
-                (index + 1) % (descriptor.FullAttentionInterval ?? 4) != 0;
+                (physicalIndex + 1) % (descriptor.FullAttentionInterval ?? 4) != 0;
             if (linear)
             {
                 layers.Add("Linear");
@@ -55,7 +58,7 @@ public sealed record ModelArchitectureTemplate
             bool sliding;
             if (descriptor.SwaLayers is { Length: > 0 } mask)
             {
-                sliding = index < mask.Length && mask[index] &&
+                sliding = physicalIndex < mask.Length && mask[physicalIndex] &&
                     descriptor.SlidingWindowSize > 0;
             }
             else if (descriptor.SlidingWindowSize <= 0)
@@ -65,7 +68,7 @@ public sealed record ModelArchitectureTemplate
             else if (descriptor.SlidingWindowPattern is > 0)
             {
                 int period = descriptor.SlidingWindowPattern.Value;
-                sliding = index % period != period - 1;
+                sliding = physicalIndex % period != period - 1;
             }
             else
             {

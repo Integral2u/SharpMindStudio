@@ -154,6 +154,8 @@ public sealed class StudioTrainingService : IDisposable
     public bool Start(TrainingJobSettings job, string pluginsFolder, string? computeProviderId = null)
     {
         ArgumentNullException.ThrowIfNull(job);
+        if (job.IsFineTune && TrainingJobValidation.LoopedBaseModelError(job.BaseModelPath) is { } looped)
+            throw new NotSupportedException(looped);
 
         lock (_gate)
         {

@@ -470,6 +470,9 @@ public partial class Training
         return label.StartsWith("..", StringComparison.Ordinal) ? path : label;
     }
 
+    /// <summary>True when the selected fine-tune base is a looped model.</summary>
+    private bool TuneBaseLooped => TrainingJobValidation.LoopedBaseModelError(_tuneBase) is not null;
+
     private TrainingJobSettings? BuildFineTuneJob(out string? error)
     {
         error = null;
@@ -478,6 +481,11 @@ public partial class Training
         if (!File.Exists(basePath))
         {
             error = $"Base model not found: {basePath}";
+            return null;
+        }
+        if (TrainingJobValidation.LoopedBaseModelError(basePath) is { } looped)
+        {
+            error = looped;
             return null;
         }
         if (!Path.GetExtension(basePath).Equals(".smm", StringComparison.OrdinalIgnoreCase))

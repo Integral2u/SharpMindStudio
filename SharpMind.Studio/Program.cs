@@ -142,6 +142,9 @@ builder.Services.AddSingleton(_ =>
         SharpMind.Studio.Core.Storage.StudioPaths.VaultKeyFile));
 builder.Services.AddSingleton<SharpMind.Studio.Core.Vault.ISecretResolver>(services =>
     services.GetRequiredService<SharpMind.Studio.Core.Vault.VaultStore>());
+builder.Services.AddSingleton(_ =>
+    new SharpMind.Studio.Core.Vault.ToolSecretGrantStore(
+        SharpMind.Studio.Core.Storage.StudioPaths.ToolSecretsFile));
 builder.Services.AddScoped<VaultUsageService>();
 builder.Services.AddSingleton<McpRuntimeCheckService>();
 builder.Services.AddSingleton(_ =>

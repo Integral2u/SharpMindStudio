@@ -56,7 +56,9 @@ public static class TunePlanner
         int wantedContext = Math.Min(modelContext, presetContext);
         int contextCap = Math.Max(512, modelContext);
 
-        int layers = Math.Max(1, model.NumLayers);
+        int layers = Math.Max(1, model.NumLogicalLayers > 0
+            ? model.NumLogicalLayers
+            : model.NumLayers * Math.Max(1, model.NumLoops));
         int kvHeads = Math.Max(1, model.NumKvHeads);
         int keyLength = Math.Max(1, model.KeyLength);
         int valueLength = Math.Max(1, model.ValueLength);
@@ -114,7 +116,7 @@ public static class TunePlanner
 
         long kvBytesPerToken = cache == "Int8KVCacherBuilder" ? kvPerTokenInt8 : kvPerTokenF32;
         long kvBytes = kvBytesPerToken * context;
-        string loadMode = fitsFull ? "Full" : "Streaming";
+        string loadMode = fitsFull || model.IsLooped ? "Full" : "Streaming";
 
         var notes = new List<string>
         {
@@ -122,8 +124,15 @@ public static class TunePlanner
             $"Weights {Mb(modelBytes)}; KV cache {Mb(kvBytes)} at {context:N0} tokens.",
             fitsFull
                 ? "Weights and KV fit; Full load selected."
-                : "Weights and KV exceed the budget; Streaming selected.",
+                : model.IsLooped
+                    ? "Weights and KV exceed the budget, but looped models cannot use Streaming; Full load selected."
+                    : "Weights and KV exceed the budget; Streaming selected.",
         };
+        if (model.IsLooped)
+        {
+            notes.Add(LoopedModelPolicy.Badge(model.NumLayers, model.NumLoops));
+            notes.Add("Looped models run on CPU only; MTP draft is disabled.");
+        }
         if (cache == "Int8KVCacherBuilder")
             notes.Add("Int8 KV selected for memory; it is lossy and may change greedy ids.");
         if (target == TuneTarget.Work)
@@ -137,7 +146,9 @@ public static class TunePlanner
         if (target == TuneTarget.Work)
             notes.Add($"Tool-call recovery: {toolCallRecovery} (Loose never guesses filesystem paths).");
         if (modelBytes > budget)
-            notes.Add("Weights alone exceed the budget; Streaming keeps a resident window instead of loading everything.");
+            notes.Add(model.IsLooped
+                ? "Weights alone exceed the budget; a looped model still needs a Full load."
+                : "Weights alone exceed the budget; Streaming keeps a resident window instead of loading everything.");
         if (context < wantedContext)
             notes.Add($"Context reduced from {wantedContext:N0} to {context:N0} to respect memory.");
 
@@ -169,7 +180,7 @@ public static class TunePlanner
             RepetitionWindow = 0,
             ShowThinking = true,
             EnableThinking = false,
-            MtpDraft = true,
+            MtpDraft = !model.IsLooped,
             MtpDraftTokens = preset switch
             {
                 TunePreset.Performance => 6,
@@ -197,14 +208,18 @@ public static class TunePlanner
         long weights = Math.Max(0, model.SizeBytes);
         long kv = EstimateKvBytes(model, cache, contextTokens);
         bool fits = weights + kv <= budget;
+        string loadMode = model.IsLooped || fits ? "Full" : "Streaming";
         return new TuneEstimate(
             totalMemory, budget, weights, kv, Math.Max(0, contextTokens),
-            fits, fits ? "Full" : "Streaming");
+            fits, loadMode);
     }
     public static long EstimateKvBytes(ModelDescriptor model, string cache, int contextTokens)
     {
         int bytesPerElement = cache == "Int8KVCacherBuilder" ? 1 : 4;
-        return (long)Math.Max(1, model.NumLayers) *
+        int layers = Math.Max(1, model.NumLogicalLayers > 0
+            ? model.NumLogicalLayers
+            : model.NumLayers * Math.Max(1, model.NumLoops));
+        return (long)layers *
                Math.Max(1, model.NumKvHeads) *
                (Math.Max(1, model.KeyLength) + Math.Max(1, model.ValueLength)) *
                bytesPerElement *

@@ -202,7 +202,7 @@
                                         @onchange="e => _editing = SetChainModel(editing, index, e.Value?.ToString())">
                                     @foreach (ModelDescriptor model in _models)
                                     {
-                                        <option value="@model.Path">@model.FileName</option>
+                                        <option value="@model.Path" title="@model.QuantizationTooltip">@model.FileName - @model.QuantizationSummary@(model.IsLooped ? " - Looped" : "")</option>
                                     }
                                     @if (!string.IsNullOrWhiteSpace(choice.Model) &&
                                          !_models.Any(model => string.Equals(model.Path, choice.Model, StringComparison.OrdinalIgnoreCase)))

@@ -175,6 +175,8 @@
 
     <SystemToolsEditor />
 
+    <ToolSecretsPanel />
+
     <ArchivedProjectsEditor />
 
     <PluginComponentsEditor />
@@ -1059,11 +1061,21 @@ else if (_tab == "models")
             <span class="faint small mono">@_models.Count detected</span>
         </summary>
         <div class="panel-body stack">
+            @if (Catalog.Errors.Count > 0)
+            {
+                <details class="small">
+                    <summary>@Catalog.Errors.Count model file(s) skipped</summary>
+                    @foreach (ModelScanError error in Catalog.Errors)
+                    {
+                        <div class="error-line"><span class="mono">@error.FileName</span>: @error.Message</div>
+                    }
+                </details>
+            }
             <div class="row">
                 <select class="input" style="max-width: 30rem;" @bind="_selectedModelPath" @bind:after="LoadModelDraft">
                     @foreach (var model in _models)
                     {
-                        <option value="@model.Path" title="@model.Path">@model.FileName — @model.DisplayName (@model.Family.DisplayName)</option>
+                        <option value="@model.Path" title="@model.Path">@model.FileName - @model.DisplayName (@model.Family.DisplayName) - @model.QuantizationSummary</option>
                     }
                 </select>
                 <button type="button" class="button" @onclick="RefreshModels">Rescan</button>
@@ -1076,6 +1088,19 @@ else if (_tab == "models")
             @if (_selectedModelPath is not null)
             {
                 <div class="small faint mono">@_selectedModelPath</div>
+                @if (_models.FirstOrDefault(model => model.Path == _selectedModelPath) is { } selectedModel)
+                {
+                    <div class="small">
+                        <span class="mono" title="@selectedModel.QuantizationTooltip">Quantization: @selectedModel.QuantizationSummary</span>
+                        <span class="faint">
+                            &middot; @(selectedModel.IsLooped ? $"{selectedModel.NumLayers} physical layers x {selectedModel.NumLoops} loops = {selectedModel.NumLogicalLayers} logical layers{(selectedModel.SkipLoopFinalNorm ? " (intermediate loop norm skipped)" : "")}" : $"{selectedModel.NumLayers} layers")
+                        </span>
+                    </div>
+                    @if (selectedModel.IsLooped)
+                    {
+                        <div class="small" style="color: var(--warn);">@selectedModel.LoopedSummary</div>
+                    }
+                }
                 @if (!_modelContents.IsEmpty)
                 {
                     <div class="small faint">
@@ -1112,7 +1137,8 @@ else if (_tab == "models")
                                         Sources="_modelSources"
                                         Effective="_modelResolved"
                                         Generators="Workspace.Builders.Generators"
-                                        Caches="Workspace.Builders.Caches" />
+                                        Caches="Workspace.Builders.Caches"
+                                        IsLoopedModel="@(_models.FirstOrDefault(model => model.Path == _selectedModelPath)?.IsLooped == true)" />
                 <span class="small faint">Unset fields inherit from the model family, then System. Changes apply immediately.</span>
 
                 <div class="eyebrow">Tool permissions</div>

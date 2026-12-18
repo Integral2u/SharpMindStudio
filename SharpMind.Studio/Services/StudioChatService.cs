@@ -6,10 +6,12 @@ using SharpMind.Inference.Agent;
 using SharpMind.Inference.Chat;
 #if SHARPMIND_AUDIO
 using SharpMind.Model.Audio;
+using SharpMind.Model.Speech;
 #endif
 #if SHARPMIND_SOURCE
 using SharpMind.Model.Vision;
 #endif
+using SharpMind.Studio.Core.Speech;
 using SharpMind.Studio.Core.Agents;
 using SharpMind.Studio.Core.A2ui;
 using SharpMind.Studio.Core.Chat;
@@ -55,12 +57,12 @@ public sealed class StudioChatService : IAsyncDisposable
     private IChatSession? _session;
     private LoadedStudioModel? _loaded;
 #if SHARPMIND_AUDIO
-    private Lfm3AudioRuntime? _audioRuntime;
-    private ITtsRuntime? _ttsRuntime;
-    private Task? _abandonedTts;
+    private SpeechModel? _speechModel;
+    private string? _speechModelKey;
+    private SpeechCapabilities? _speechCaps;
     private IReadOnlyList<string>? _ttsVoiceOptions;
     private string? _ttsRuntimeSummary;
-    private string? _ttsArchitecture;
+    private string? _speechArchitecture;
     private bool? _supportsAudio;
     private bool? _supportsTts;
     private bool? _isTtsModel;
@@ -158,6 +160,32 @@ public sealed class StudioChatService : IAsyncDisposable
     public bool SupportsAudio => false;
     public bool SupportsTts => false;
 #endif
+    /// <summary>Latest structured transcription (text, words, segments, language, speech flag).</summary>
+    public TranscriptionResult? LastTranscription { get; private set; }
+
+    /// <summary>True when the selected speech model supports cache-aware streaming.</summary>
+    public bool SupportsSpeechStreaming =>
+#if SHARPMIND_AUDIO
+        InspectSelectedSpeech()?.Streaming == true;
+#else
+        false;
+#endif
+
+    /// <summary>Warning when the optional VAD sidecar used by speech models is missing.</summary>
+    public string? SpeechDiagnostic
+    {
+        get
+        {
+#if SHARPMIND_AUDIO
+            if (IsRemote || _model is null) return null;
+            SpeechCapabilities? caps = InspectSelectedSpeech();
+            if (caps is null) return null;
+            return SpeechAssets.Diagnostic(_model.Path, caps.ProjectorPath);
+#else
+            return null;
+#endif
+        }
+    }
     /// <summary>Voices offered by the selected model's speech projector.</summary>
     public IReadOnlyList<string> TtsVoiceOptions => _ttsVoiceOptions ??= ComputeTtsVoiceOptions();
 
@@ -170,29 +198,40 @@ public sealed class StudioChatService : IAsyncDisposable
     private string ComputeTtsRuntimeSummary()
     {
 #if SHARPMIND_AUDIO
-        if (IsRemote) return "remote model — local speech unavailable";
+        if (IsRemote) return "remote model - local speech unavailable";
         if (_model is null) return "no model selected";
-        string? architecture = ResolveTtsArchitecture();
-        string? projector = FindTtsProjector(_model.Path, architecture);
-        if (projector is null) return "no speech projector (mmproj) found";
-        string name = Path.GetFileName(projector);
-        if (IsZonos(architecture)) return $"ZONOS3 · 44.1 kHz · {name}";
-        if (IsLfm(architecture)) return $"LFM3 · 24 kHz · {name}";
-        if (Zonos3TtsRuntime.IsTtsProjector(projector)) return $"ZONOS3 · 44.1 kHz · {name}";
-        if (Lfm3TtsRuntime.IsTtsProjector(projector)) return $"LFM3 · 24 kHz · {name}";
-        return name;
+        SpeechCapabilities? caps = InspectSelectedSpeech();
+        if (caps is null) return "no speech projector (mmproj) found";
+        string kind = caps.Kind switch
+        {
+            SpeechModelKind.Asr => "ASR",
+            SpeechModelKind.AudioLlmAsr => "Audio LLM ASR",
+            SpeechModelKind.Tts => "TTS",
+            _ => caps.Kind.ToString(),
+        };
+        string rate = (caps.SampleRate / 1000.0).ToString("0.#") + " kHz";
+        string projector = string.IsNullOrWhiteSpace(caps.ProjectorPath)
+            ? "built-in"
+            : Path.GetFileName(caps.ProjectorPath);
+        string voices = caps.Kind == SpeechModelKind.Tts && caps.Voices.Count > 0
+            ? " - voices: " + string.Join(", ", caps.Voices)
+            : "";
+        string streaming = caps.Streaming ? " - streaming" : "";
+        string words = caps.WordTimestamps ? " - word timestamps" : "";
+        string context = caps.ContextBiasing ? " - context biasing" : "";
+        return $"{kind} - {rate} - {projector}{voices}{streaming}{words}{context}";
 #else
         return "speech unavailable";
 #endif
     }
 
     /// <summary>The first (and default) voice of the selected model.</summary>
-    public string DefaultTtsVoice => TtsVoiceOptions[0];
+    public string DefaultTtsVoice => TtsVoiceOptions.Count > 0 ? TtsVoiceOptions[0] : "female";
 
     private IReadOnlyList<string> ComputeTtsVoiceOptions() =>
         IsRemote || _model is null
             ? ["female", "male"]
-            : TtsVoiceOptionsFor(_model.Path, ResolveTtsArchitecture());
+            : TtsVoiceOptionsFor(_model.Path, ResolveSpeechArchitecture());
 
     /// <summary>True when the selected speech runtime is ZONOS3.</summary>
     private bool IsZonosRuntime
@@ -200,7 +239,12 @@ public sealed class StudioChatService : IAsyncDisposable
         get
         {
 #if SHARPMIND_AUDIO
-            return IsZonos(ResolveTtsArchitecture());
+            if (InspectSelectedSpeech() is { Kind: SpeechModelKind.Tts } caps && caps.ProjectorPath is { } path)
+            {
+                try { if (Zonos3TtsRuntime.IsTtsProjector(path)) return true; }
+                catch { }
+            }
+            return IsZonos(ResolveSpeechArchitecture());
 #else
             return false;
 #endif
@@ -253,144 +297,87 @@ public sealed class StudioChatService : IAsyncDisposable
     public int? LastCompletionTokens => _document?.LastCompletionTokens;
 
 #if SHARPMIND_AUDIO
-    private bool ComputeSupportsAudio()
+    private SpeechCapabilities? InspectSelectedSpeech()
     {
-        // Resolve from the selected model and its projector, not from the loaded
-        // transformer: audio-only turns must be sendable before the first load.
-        if (IsRemote || _model is null) return false;
-        return Lfm3AudioRuntime.FindProjector(_model.Path) is not null;
+        if (IsRemote || _model is null) return null;
+        return _speechCaps ??= SpeechAssets.Inspect(_model.Path);
     }
 
-    private bool ComputeSupportsTts()
-    {
-        if (IsRemote || _model is null) return false;
-        return SupportsTtsFor(_model.Path, ResolveTtsArchitecture());
-    }
+    private static SpeechCapabilities? InspectSpeech(string? modelPath) =>
+        SpeechAssets.Inspect(modelPath);
 
-    /// <summary>
-    /// True when the model path has an LFM3-Audio projector. The welcome composer
-    /// uses this before NewChatAsync has created the document.
-    /// </summary>
-    public bool SupportsAudioFor(string? modelPath)
-    {
-        if (string.IsNullOrWhiteSpace(modelPath)) return false;
-        return Lfm3AudioRuntime.FindProjector(modelPath) is not null;
-    }
-
-    /// <summary>
-    /// True when the model path has a speech-output projector for its own
-    /// architecture. The welcome composer uses this before NewChatAsync has
-    /// created the document.
-    /// </summary>
-    public bool SupportsTtsFor(string? modelPath, string? architecture = null)
-    {
-        if (string.IsNullOrWhiteSpace(modelPath)) return false;
-        // Synthesis itself only supports these architectures. A projector in the
-        // shared model folder must not make an unrelated chat model look like TTS.
-        if (!IsZonos(architecture) && !IsLfm(architecture)) return false;
-        return FindTtsProjector(modelPath, architecture) is not null;
-    }
-
-    /// <summary>
-    /// Voices for a model path, read from its own projector. ZONOS3 projectors
-    /// carry named voices; LFM3 uses the female/male voice phrase.
-    /// </summary>
-    public IReadOnlyList<string> TtsVoiceOptionsFor(
-        string? modelPath, string? architecture = null)
-    {
-        if (!string.IsNullOrWhiteSpace(modelPath))
-        {
-            if (IsZonos(architecture))
-            {
-                string? zonos = TtsProjector.Find(modelPath, Zonos3TtsRuntime.IsTtsProjector);
-                if (zonos is not null)
-                {
-                    IReadOnlyList<string> voices = Zonos3TtsRuntime.ListVoices(zonos);
-                    if (voices.Count > 0) return voices;
-                }
-            }
-            else if (IsLfm(architecture))
-            {
-                if (TtsProjector.Find(modelPath, Lfm3TtsRuntime.IsTtsProjector) is not null)
-                    return ["female", "male"];
-            }
-        }
-
-        return ["female", "male"];
-    }
-
-    private static string? FindTtsProjector(string modelPath, string? architecture)
-    {
-        if (IsZonos(architecture))
-            return TtsProjector.Find(modelPath, Zonos3TtsRuntime.IsTtsProjector);
-        if (IsLfm(architecture))
-            return TtsProjector.Find(modelPath, Lfm3TtsRuntime.IsTtsProjector);
-        return null;
-    }
-
-    /// <summary>
-    /// The backbone architecture, from the loaded config when available, else the
-    /// catalog descriptor, else the GGUF header. Cached until the model changes.
-    /// </summary>
-    private string? ResolveTtsArchitecture()
+    private string? ResolveSpeechArchitecture()
     {
         if (_loaded is not null && !string.IsNullOrWhiteSpace(_loaded.Config.Architecture))
             return _loaded.Config.Architecture;
         if (!string.IsNullOrWhiteSpace(_model?.Architecture))
             return _model.Architecture;
-        if (_ttsArchitecture is not null || _model is null) return _ttsArchitecture;
+        if (_speechArchitecture is not null || _model is null) return _speechArchitecture;
         try
         {
             var meta = SharpMind.Model.Format.GgufLoader.LoadMeta(_model.Path);
-            _ttsArchitecture = SharpMind.Model.Format.GgufLoader.LoadConfig(meta)?.Architecture;
+            _speechArchitecture = SharpMind.Model.Format.GgufLoader.LoadConfig(meta)?.Architecture;
         }
         catch
         {
-            // A missing/locked file leaves the architecture unknown; the projector
-            // classifier in the summary still names the runtime.
+            // A missing or locked file leaves the architecture unknown.
         }
-        return _ttsArchitecture;
+        return _speechArchitecture;
     }
 
     private void InvalidateTtsResolution()
     {
         _ttsRuntimeSummary = null;
-        _ttsArchitecture = null;
+        _speechArchitecture = null;
+        _speechCaps = null;
 #if SHARPMIND_AUDIO
         _ttsVoiceOptions = null;
         _supportsTts = null;
+        _supportsAudio = null;
         _isTtsModel = null;
+        _isAudioModel = null;
 #endif
     }
 
     private static bool IsZonos(string? architecture) =>
         architecture?.StartsWith("zonos3", StringComparison.OrdinalIgnoreCase) == true;
 
-    private static bool IsLfm(string? architecture) =>
-        architecture?.StartsWith("lfm3", StringComparison.OrdinalIgnoreCase) == true;
-
-    /// <summary>
-    /// True for an audio model whose projector carries the TTS weights. This only
-    /// looks at the model path and the mmproj, so the first text prompt can be
-    /// recognized before the model is loaded.
-    /// </summary>
-    private bool IsTtsModel() => _isTtsModel ??= ComputeIsTtsModel();
-
-    private bool ComputeIsTtsModel()
+    private bool ComputeSupportsAudio()
     {
-        if (IsRemote || _model is null) return false;
-        return FindTtsProjector(_model.Path, ResolveTtsArchitecture()) is not null;
+        SpeechCapabilities? caps = InspectSelectedSpeech();
+        return caps is not null && caps.Kind != SpeechModelKind.Tts;
     }
 
-    /// <summary>True when the model has an audio encoder/projector, so attached audio can be transcribed.</summary>
-    private bool IsAudioModel() => _isAudioModel ??= ComputeIsAudioModel();
-
-    private bool ComputeIsAudioModel()
+    private bool ComputeSupportsTts()
     {
-        if (IsRemote || _model is null) return false;
-        string? projector = Lfm3AudioRuntime.FindProjector(_model.Path);
-        return projector is not null && Lfm3AudioRuntime.IsAudioProjector(projector);
+        SpeechCapabilities? caps = InspectSelectedSpeech();
+        return caps is not null && caps.Kind == SpeechModelKind.Tts;
     }
+
+    public bool SupportsAudioFor(string? modelPath)
+    {
+        SpeechCapabilities? caps = InspectSpeech(modelPath);
+        return caps is not null && caps.Kind != SpeechModelKind.Tts;
+    }
+
+    public bool SupportsTtsFor(string? modelPath, string? architecture = null)
+    {
+        SpeechCapabilities? caps = InspectSpeech(modelPath);
+        return caps is not null && caps.Kind == SpeechModelKind.Tts;
+    }
+
+    public IReadOnlyList<string> TtsVoiceOptionsFor(string? modelPath, string? architecture = null)
+    {
+        SpeechCapabilities? caps = InspectSpeech(modelPath);
+        if (caps is { Kind: SpeechModelKind.Tts, Voices.Count: > 0 })
+            return caps.Voices;
+        return ["female", "male"];
+    }
+
+    private bool IsTtsModel() => _isTtsModel ??= InspectSelectedSpeech()?.Kind == SpeechModelKind.Tts;
+
+    private bool IsAudioModel() => _isAudioModel ??=
+        InspectSelectedSpeech() is { Kind: not SpeechModelKind.Tts };
 #endif
 #if SHARPMIND_SOURCE
     private bool ComputeSupportsVision()
@@ -411,54 +398,89 @@ public sealed class StudioChatService : IAsyncDisposable
 #endif
 
     /// <summary>
-    /// Transcribes a WAV artifact with the native LFM3-Audio encoder. The first call
-    /// loads the projector; later calls reuse it until the model is released.
+    /// Transcribes a WAV artifact with SpeechModel (conformer ASR, audio-LLM ASR
+    /// such as Qwen3-ASR, with VAD and structured results). The old string API
+    /// remains for existing callers.
     /// </summary>
     public async Task<string> TranscribeAsync(
         ChatArtifact artifact,
         string language = "English",
         CancellationToken cancellationToken = default)
     {
+        TranscriptionResult result = await TranscribeResultAsync(
+            artifact, BuildAsrOptions(language), cancellationToken)
+            .ConfigureAwait(false);
+        return result.Text;
+    }
+
+    private AsrOptions BuildAsrOptions(string? language)
+    {
+        string? chosen = language;
+        string? configured = _resolved?.AsrLanguage ?? _document?.Overrides.AsrLanguage;
+        if (string.IsNullOrWhiteSpace(chosen) ||
+            (string.Equals(chosen, "English", StringComparison.OrdinalIgnoreCase) &&
+             !string.IsNullOrWhiteSpace(configured)))
+        {
+            chosen = configured;
+        }
+
+        return new AsrOptions
+        {
+            Language = string.IsNullOrWhiteSpace(chosen) ? "English" : chosen!,
+            Context = _resolved?.AsrContext ?? _document?.Overrides.AsrContext,
+            Vad = _resolved?.AsrVad ?? _document?.Overrides.AsrVad ?? true,
+            WordTimestamps = _resolved?.AsrWordTimestamps
+                ?? _document?.Overrides.AsrWordTimestamps ?? true,
+        };
+    }
+
+    /// <summary>
+    /// Structured transcription: returns Text, Words, Segments, Language and
+    /// IsSpeech. VAD is on by default; pass options to tune it or pass
+    /// Vad = false for the pre-1.1.4 path.
+    /// </summary>
+    public async Task<TranscriptionResult> TranscribeResultAsync(
+        ChatArtifact artifact,
+        AsrOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
 #if SHARPMIND_AUDIO
         ArgumentNullException.ThrowIfNull(artifact);
         if (IsRemote || _model is null)
-            throw new InvalidOperationException("Load a local LFM3-Audio model before transcribing.");
-        string projector = Lfm3AudioRuntime.FindProjector(_model.Path)
-            ?? throw new NotSupportedException(
-                "No LFM3-Audio projector (mmproj) was found next to this model. " +
-                "Put mmproj-*.gguf in the model folder or its LFM3-Audio sibling folder.");
-
-        // An audio-only first turn arrives before any text turn has loaded the
-        // backbone. Load it here so the transcription can run.
-        if (_loaded is null)
-        {
-            _resolved ??= ResolveInference(
-                _model.Family.Id, _model.Path, _document?.Overrides);
-            await OpenCoreAsync(null).ConfigureAwait(false);
-        }
-        if (_loaded is null)
-            throw new InvalidOperationException("The audio model could not be loaded.");
-        if (!_loaded.Config.Architecture.StartsWith("lfm3", StringComparison.OrdinalIgnoreCase))
-            throw new NotSupportedException("This model is not an LFM3 text backbone.");
-
+            throw new InvalidOperationException("Load a local speech model before transcribing.");
         await _audioGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            // Each runtime dequantizes the projector; keep only one alive at a time.
-            _ttsRuntime?.Dispose();
-            _ttsRuntime = null;
-            _audioRuntime ??= new Lfm3AudioRuntime(
-                _loaded.Model, _loaded.Tokenizer, _loaded.Config, projector);
+            SpeechModel speech = await EnsureSpeechModelAsync(tts: false, cancellationToken)
+                .ConfigureAwait(false);
+            SpeechCapabilities caps = speech.Capabilities;
+            AsrOptions opts = options ?? BuildAsrOptions(null);
+            if (!caps.WordTimestamps) opts = opts with { WordTimestamps = false };
+            if (string.Equals(opts.Language, "English", StringComparison.OrdinalIgnoreCase)
+                && caps.Languages.Count > 0
+                && !caps.Languages.Any(code => code.Equals("English", StringComparison.OrdinalIgnoreCase))
+                && caps.Languages.Any(code => code.Equals("en", StringComparison.OrdinalIgnoreCase)))
+            {
+                opts = opts with { Language = "en" };
+            }
+
             _status = "Transcribing audio...";
             _error = null;
             Notify();
-
-            string transcript = await Task.Run(
-                () => _audioRuntime.TranscribeWav(artifact.Content, language, 256, cancellationToken),
-                cancellationToken).ConfigureAwait(false);
-
-            _status = string.IsNullOrWhiteSpace(transcript) ? "No speech detected." : "Transcript ready.";
-            return transcript;
+            TranscriptionResult result = await Task.Run(
+                () => speech.TranscribeWav(artifact.Content, opts), cancellationToken)
+                .ConfigureAwait(false);
+            LastTranscription = result;
+            _status = !result.IsSpeech || string.IsNullOrWhiteSpace(result.Text)
+                ? "No speech detected."
+                : "Transcript ready.";
+            return result;
+        }
+        catch (OperationCanceledException)
+        {
+            _error = null;
+            _status = "Stopped.";
+            throw;
         }
         catch (Exception ex)
         {
@@ -474,13 +496,12 @@ public sealed class StudioChatService : IAsyncDisposable
 #else
         await Task.CompletedTask;
         throw new NotSupportedException(
-            "Audio transcription needs the SharpMind source build (the sibling repository) or the 1.1.1 packages.");
+            "Audio transcription needs the SharpMind source build (the sibling repository).");
 #endif
     }
     /// <summary>
-    /// Synthesizes text with the loaded model's native speech runtime (ZONOS3's ZAC codec
-    /// or LFM3-Audio's depth decoder and LiquidCodec). The first call loads the projector;
-    /// later calls reuse it until the model or the other audio runtime is released.
+    /// Synthesizes text with SpeechModel's TTS runtime (ZONOS3 or LFM3-Audio),
+    /// caching the opened speech model until the selected model is released.
     /// </summary>
     public async Task<ChatArtifact> SynthesizeAsync(
         string text,
@@ -490,54 +511,16 @@ public sealed class StudioChatService : IAsyncDisposable
     {
 #if SHARPMIND_AUDIO
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
-        if (IsRemote || _loaded is null || _model is null)
+        if (IsRemote || _model is null)
             throw new InvalidOperationException("Load a local speech model before synthesizing speech.");
 
-        string architecture = _loaded.Config.Architecture ?? string.Empty;
-        bool zonos3 = architecture.StartsWith("zonos3", StringComparison.OrdinalIgnoreCase);
-        bool lfm3 = architecture.StartsWith("lfm3", StringComparison.OrdinalIgnoreCase);
-        if (!zonos3 && !lfm3)
-            throw new NotSupportedException("This model has no native speech-output path.");
-
-        string projector = FindTtsProjector(_model.Path, architecture)
-            ?? throw new NotSupportedException(
-                "No speech-output projector (mmproj) was found next to this model. " +
-                "Put mmproj-*.gguf in the model folder or its sibling folder.");
-
-        // An interrupted run may still be finishing a codec pass. Do not start a
-        // second heavy speech task until it has released the runtime.
-        Task? abandoned = _abandonedTts;
-        if (abandoned is not null)
-        {
-            try { await abandoned.ConfigureAwait(false); }
-            catch { }
-            _abandonedTts = null;
-        }
-
         await _audioGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        ITtsRuntime? runtime = null;
         try
         {
-            // Each runtime dequantizes the projector; keep only one alive at a time.
-            _audioRuntime?.Dispose();
-            _audioRuntime = null;
-            if (zonos3)
-            {
-                if (_ttsRuntime is not Zonos3TtsRuntime)
-                {
-                    _ttsRuntime?.Dispose();
-                    _ttsRuntime = new Zonos3TtsRuntime(
-                        _loaded.Model, _loaded.Tokenizer, _loaded.Config, projector);
-                }
-            }
-            else if (_ttsRuntime is not Lfm3TtsRuntime)
-            {
-                _ttsRuntime?.Dispose();
-                _ttsRuntime = new Lfm3TtsRuntime(
-                    _loaded.Model, _loaded.Tokenizer, _loaded.Config, projector);
-            }
-
-            ITtsRuntime runtime = _ttsRuntime
-                ?? throw new InvalidOperationException("The speech runtime was not created.");
+            SpeechModel speech = await EnsureSpeechModelAsync(tts: true, cancellationToken)
+                .ConfigureAwait(false);
+            runtime = speech.Tts;
             ApplyTtsOptions(runtime, speechOverrides);
             runtime.FrameSampled = (index, _) =>
             {
@@ -555,39 +538,15 @@ public sealed class StudioChatService : IAsyncDisposable
             _error = null;
             Notify();
 
-            Task<float[]> synthesis = Task.Run(
-                () => runtime.Synthesize(text, cancellationToken), cancellationToken);
-            float[] audio;
-            try
-            {
-                audio = await synthesis.WaitAsync(cancellationToken).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException)
-            {
-                // The engine checks the token between frames, but a long codec
-                // pass or frame can outlive the interrupt. Stop waiting now and
-                // dispose the abandoned runtime when its work finally ends.
-                runtime.FrameSampled = null;
-                runtime.EndOfSpeech = null;
-                _ttsRuntime = null;
-                _abandonedTts = synthesis;
-                _ = synthesis.ContinueWith(
-                    _ =>
-                    {
-                        runtime.Dispose();
-                        Interlocked.Exchange(ref _abandonedTts, null);
-                    },
-                    CancellationToken.None,
-                    TaskContinuationOptions.ExecuteSynchronously,
-                    TaskScheduler.Default);
-                throw;
-            }
+            float[] audio = await Task.Run(
+                () => runtime.Synthesize(text, cancellationToken), cancellationToken)
+                .ConfigureAwait(false);
 
             if (audio.Length == 0)
                 throw new InvalidOperationException("The model produced no speech for this text.");
 
             using var buffer = new MemoryStream();
-            WavFile.Write(buffer, audio, runtime.SampleRate);
+            WavFile.Write(buffer, audio, speech.SampleRate);
             _status = "Speech ready.";
             return new ChatArtifact
             {
@@ -610,6 +569,11 @@ public sealed class StudioChatService : IAsyncDisposable
         }
         finally
         {
+            if (runtime is not null)
+            {
+                runtime.FrameSampled = null;
+                runtime.EndOfSpeech = null;
+            }
             _audioGate.Release();
             Notify();
         }
@@ -619,6 +583,34 @@ public sealed class StudioChatService : IAsyncDisposable
             "Speech synthesis needs the SharpMind source build (the sibling repository).");
 #endif
     }
+
+#if SHARPMIND_AUDIO
+    private async Task<SpeechModel> EnsureSpeechModelAsync(bool tts, CancellationToken cancellationToken)
+    {
+        if (IsRemote || _model is null)
+            throw new InvalidOperationException("Load a local speech model first.");
+        string path = _model.Path;
+        if (_speechModel is not null && string.Equals(_speechModelKey, path, StringComparison.OrdinalIgnoreCase))
+            return _speechModel;
+
+        SpeechCapabilities caps = await Task.Run(() => SpeechModel.Inspect(path), cancellationToken)
+            .ConfigureAwait(false);
+        if (tts && caps.Kind != SpeechModelKind.Tts)
+            throw new NotSupportedException("This model has no native speech-output path.");
+        if (!tts && caps.Kind == SpeechModelKind.Tts)
+            throw new NotSupportedException(
+                "This model is a speech-output model; use a speech-to-text model to transcribe audio.");
+
+        SpeechModel opened = await Task.Run(
+            () => SpeechModel.Open(path, null, new SpeechOpenOptions { QuantizedResident = true }),
+            cancellationToken).ConfigureAwait(false);
+        _speechModel?.Dispose();
+        _speechModel = opened;
+        _speechModelKey = path;
+        _speechCaps = opened.Capabilities;
+        return opened;
+    }
+#endif
 
 #if SHARPMIND_AUDIO
     /// <summary>Applies the chat's speech overrides to the cached TTS runtime.</summary>
@@ -698,20 +690,6 @@ public sealed class StudioChatService : IAsyncDisposable
             _status = "No audio model is loaded.";
             Notify();
             return;
-        }
-
-        if (_loaded is null)
-        {
-            _resolved ??= ResolveInference(
-                _model.Family.Id, _model.Path, _document?.Overrides);
-            await OpenCoreAsync(null).ConfigureAwait(false);
-            if (_loaded is null)
-            {
-                _error = "The audio model could not be loaded.";
-                _status = "Audio model load failed.";
-                Notify();
-                return;
-            }
         }
 
         ChatSessionDocument document = _document!;
@@ -1946,7 +1924,7 @@ public sealed class StudioChatService : IAsyncDisposable
             }
             else
             {
-                ApplyLive(_session, next);
+                ApplyLive(_session, next, _loaded?.Config.IsLooped == true);
             }
 
             _error = null;
@@ -2958,10 +2936,10 @@ public sealed class StudioChatService : IAsyncDisposable
             ? profile.MaxContextTokens.Value
             : loaded.Config.MaxSeqLen;
         session.MaxTokens = Math.Clamp(maxContext, 64, Math.Max(64, loaded.Config.MaxSeqLen));
-        ApplyLive(session, profile);
+        ApplyLive(session, profile, loaded.Config.IsLooped);
     }
 
-    private static void ApplyLive(IChatSession session, ResolvedInference profile)
+    private static void ApplyLive(IChatSession session, ResolvedInference profile, bool isLooped = false)
     {
         session.MaxNewTokens = Math.Max(1, profile.MaxNewTokens);
         session.Temperature = profile.Temperature;
@@ -2974,7 +2952,7 @@ public sealed class StudioChatService : IAsyncDisposable
 #endif
         session.ShowThinking = profile.ShowThinking;
         session.EnableThinking = profile.EnableThinking;
-        session.MtpDraft = profile.MtpDraft;
+        session.MtpDraft = !isLooped && profile.MtpDraft;
         session.MtpDraftTokens = Math.Clamp(
             profile.MtpDraftTokens ?? SharpMind.Inference.GenerationConfig.Default.MtpDraftTokens,
             1,
@@ -3023,10 +3001,10 @@ public sealed class StudioChatService : IAsyncDisposable
     private void DisposeAudioRuntime()
     {
 #if SHARPMIND_AUDIO
-        _audioRuntime?.Dispose();
-        _audioRuntime = null;
-        _ttsRuntime?.Dispose();
-        _ttsRuntime = null;
+        _speechModel?.Dispose();
+        _speechModel = null;
+        _speechModelKey = null;
+        LastTranscription = null;
         _supportsAudio = null;
         _supportsTts = null;
         InvalidateTtsResolution();

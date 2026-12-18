@@ -88,6 +88,12 @@ public static class ModelConverter
             if (File.Exists(destinationPath) && !overwrite)
                 throw new IOException($"Destination already exists: {destinationPath}");
 
+            if (direction == ModelConversionDirection.GgufToSmm && IsLoopedGguf(sourcePath))
+            {
+                throw new NotSupportedException(
+                    "Looped GGUF conversion to .smm is not verified in 1.1.4; keep the model as GGUF and load it directly.");
+            }
+
             string? folder = Path.GetDirectoryName(destinationPath);
             if (!string.IsNullOrEmpty(folder)) Directory.CreateDirectory(folder);
 
@@ -134,6 +140,19 @@ public static class ModelConverter
         {
             clock.Stop();
             return Failure($"{ex.GetType().Name}: {ex.Message}", direction, sourcePath, destinationPath, clock.Elapsed);
+        }
+    }
+
+    private static bool IsLoopedGguf(string path)
+    {
+        try
+        {
+            ModelConfig? config = GgufLoader.LoadConfig(GgufLoader.LoadMeta(path));
+            return config?.IsLooped == true;
+        }
+        catch
+        {
+            return false;
         }
     }
 

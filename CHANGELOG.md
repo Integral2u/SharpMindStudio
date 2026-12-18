@@ -10,6 +10,18 @@ _Planned for 1.1.4._
 
 ### Added
 
+- **1.1.4 engine handoff support.** Studio shows canonical `Q1_0`, `Q2_0` and
+  `PTQ1_0` plus the other 1-bit/ternary read formats and mixed-quant summaries.
+  Ouro and Nanbeige looped models report physical/logical layers, budget KV cache
+  by logical layers, and gate unsupported actions: CPU-only inference, Full load
+  (Streaming disabled), no training/fine-tuning/LoRA or MTP draft, and looped
+  GGUF-to-SMM conversion is refused as unverified. Speech routes through
+  `SpeechModel.Inspect`/`Open` with structured `TranscriptionResult`, model
+  capability-driven audio/TTS support, voices, language/context/VAD options and
+  a missing-VAD diagnostic. Plugin `[ToolSecret]` parameters are discovered,
+  surfaced with invalid-declaration warnings, mapped to Vault entries in Settings
+  and supplied only at call time through `IAgentBuilder.ToolSecretResolver`.
+
 - **Company mode.** A third workspace beside Chat and Work, with its own mission,
   org chart and agent roster. Units nest to arbitrary depth, roles reference
   existing agents, and each company has its own handbook, decisions, artifacts

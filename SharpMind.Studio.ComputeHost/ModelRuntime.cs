@@ -196,6 +196,11 @@ public sealed class ModelRuntime : IAsyncDisposable
         _acceleratorReason = null;
         if (string.Equals(_options.InferenceAccelerator, "CPU", StringComparison.OrdinalIgnoreCase))
             return null;
+        if (loaded.Config.IsLooped)
+        {
+            _acceleratorReason = LoopedModelPolicy.GpuMessage;
+            return null;
+        }
 
         int cacheLength = ModelConfig.ComputeMaxCacheLength(loaded.Config);
         var plugins = _accelerators.Plugins.AsEnumerable();
@@ -213,6 +218,16 @@ public sealed class ModelRuntime : IAsyncDisposable
                 if (capability is not IInferenceEngineFactory factory) continue;
                 try
                 {
+                    string? supported = factory.CheckSupported(
+                        loaded.Meta, loaded.Config, loaded.SharpConfig);
+                    if (supported is not null)
+                    {
+                        _acceleratorReason = $"{plugin.Name} declined: {supported}";
+                        continue;
+                    }
+
+                    string? cpuFallback = factory.DescribeCpuFallback(
+                        loaded.Meta, loaded.Config, loaded.SharpConfig);
                     IInferenceEngine? engine = factory.TryCreate(
                         new InferenceEngineContext(loaded.Model, loaded.SharpConfig, cacheLength),
                         out string? reason);
@@ -222,9 +237,12 @@ public sealed class ModelRuntime : IAsyncDisposable
                             .OfType<IBackendHintProvider>()
                             .Select(hint => hint.BackendHint())
                             .FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));
-                        _acceleratorReason = backend is null
+                        string where = backend is null
                             ? $"Inference on {plugin.Name}."
                             : $"Inference on {plugin.Name} ({backend}).";
+                        _acceleratorReason = cpuFallback is null
+                            ? where
+                            : $"{where} {cpuFallback}";
                         return engine;
                     }
 

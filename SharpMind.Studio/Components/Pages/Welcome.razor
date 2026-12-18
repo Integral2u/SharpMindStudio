@@ -335,7 +335,7 @@
                     }
                     @foreach (var model in _models)
                     {
-                        <option value="@model.Path">@model.FileName - @model.Family.DisplayName</option>
+                        <option value="@model.Path" title="@model.QuantizationTooltip">@model.FileName - @model.Family.DisplayName - @model.QuantizationSummary@(model.IsLooped ? " - Looped" : "")</option>
                     }
                 </select>
             </div>

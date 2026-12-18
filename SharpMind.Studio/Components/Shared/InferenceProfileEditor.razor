@@ -46,8 +46,12 @@
             <select class="input" value="@Value.LoadMode" @onchange="e => Update(v => v with { LoadMode = Text(e) })">
                 @if (AllowInherit) { <option value="">Inherit</option> }
                 <option value="Full">Full</option>
-                <option value="Streaming">Streaming</option>
+                <option value="Streaming" disabled="@IsLoopedModel">Streaming</option>
             </select>
+            @if (IsLoopedModel)
+            {
+                <div class="small faint">@LoopedModelPolicy.StreamingMessage</div>
+            }
             <div class="small faint editor-source">@SourceLabel("LoadMode")</div>
         </div>
 
@@ -204,24 +208,34 @@
             <div class="small faint editor-source">@SourceLabel("PromptLookupDraft")</div>
         </div>
 
-        <div class="field">
-            <label class="field-label">MTP draft</label>
-            <select class="input" value="@BoolValue(Value.MtpDraft)"
-                    @onchange="e => Update(v => v with { MtpDraft = Bool(e) })">
-                @if (AllowInherit) { <option value="">Inherit</option> }
-                <option value="true">On</option>
-                <option value="false">Off</option>
-            </select>
-            <div class="small faint editor-source">@SourceLabel("MtpDraft")</div>
-        </div>
+        @if (!IsLoopedModel)
+        {
+            <div class="field">
+                <label class="field-label">MTP draft</label>
+                <select class="input" value="@BoolValue(Value.MtpDraft)"
+                        @onchange="e => Update(v => v with { MtpDraft = Bool(e) })">
+                    @if (AllowInherit) { <option value="">Inherit</option> }
+                    <option value="true">On</option>
+                    <option value="false">Off</option>
+                </select>
+                <div class="small faint editor-source">@SourceLabel("MtpDraft")</div>
+            </div>
 
-        <div class="field">
-            <label class="field-label">MTP draft tokens</label>
-            <input class="input" type="number" min="1" max="8" value="@Value.MtpDraftTokens"
-                   placeholder="Engine default (4)"
-                   @onchange="e => Update(v => v with { MtpDraftTokens = Integer(e) })" />
-            <div class="small faint editor-source">@SourceLabel("MtpDraftTokens")</div>
-        </div>
+            <div class="field">
+                <label class="field-label">MTP draft tokens</label>
+                <input class="input" type="number" min="1" max="8" value="@Value.MtpDraftTokens"
+                       placeholder="Engine default (4)"
+                       @onchange="e => Update(v => v with { MtpDraftTokens = Integer(e) })" />
+                <div class="small faint editor-source">@SourceLabel("MtpDraftTokens")</div>
+            </div>
+        }
+        else
+        {
+            <div class="field">
+                <label class="field-label">MTP draft</label>
+                <div class="small faint">@LoopedModelPolicy.MtpMessage</div>
+            </div>
+        }
 
         <div class="field">
             <label class="field-label">Max context</label>
@@ -266,6 +280,44 @@
             </select>
             <div class="small faint editor-source">@SourceLabel("EnableThinking")</div>
         </div>
+
+        <div class="field">
+            <label class="field-label">Speech language</label>
+            <input class="input" value="@Value.AsrLanguage" placeholder="English / en / auto"
+                   @onchange="e => Update(v => v with { AsrLanguage = Text(e) })" />
+            <div class="small faint">ASR language code, phrase or auto where supported. Qwen3-ASR accepts its listed BCP-47 codes.</div>
+            <div class="small faint editor-source">@SourceLabel("AsrLanguage")</div>
+        </div>
+
+        <div class="field">
+            <label class="field-label">Speech context / bias</label>
+            <input class="input" value="@Value.AsrContext" placeholder="Names, jargon, meeting context"
+                   @onchange="e => Update(v => v with { AsrContext = Text(e) })" />
+            <div class="small faint">Only used when the model supports context biasing (Qwen3-ASR).</div>
+            <div class="small faint editor-source">@SourceLabel("AsrContext")</div>
+        </div>
+
+        <div class="field">
+            <label class="field-label">Speech VAD</label>
+            <select class="input" value="@BoolValue(Value.AsrVad)"
+                    @onchange="e => Update(v => v with { AsrVad = Bool(e) })">
+                @if (AllowInherit) { <option value="">Inherit</option> }
+                <option value="true">On</option>
+                <option value="false">Off</option>
+            </select>
+            <div class="small faint editor-source">@SourceLabel("AsrVad")</div>
+        </div>
+
+        <div class="field">
+            <label class="field-label">Speech word timestamps</label>
+            <select class="input" value="@BoolValue(Value.AsrWordTimestamps)"
+                    @onchange="e => Update(v => v with { AsrWordTimestamps = Bool(e) })">
+                @if (AllowInherit) { <option value="">Inherit</option> }
+                <option value="true">On</option>
+                <option value="false">Off</option>
+            </select>
+            <div class="small faint editor-source">@SourceLabel("AsrWordTimestamps")</div>
+        </div>
     </div>
 </div>
 
@@ -282,6 +334,7 @@
     [Parameter] public ResolvedInference? Effective { get; set; }
     [Parameter] public IReadOnlyList<SharpMind.Studio.Core.Inference.GeneratorOption> Generators { get; set; } = [];
     [Parameter] public IReadOnlyList<SharpMind.Studio.Core.Inference.CacheOption> Caches { get; set; } = [];
+    [Parameter] public bool IsLoopedModel { get; set; }
 
     private Task Update(Func<InferenceOverrides, InferenceOverrides> change) =>
         ValueChanged.InvokeAsync(change(Value));
@@ -349,6 +402,10 @@
         "EnableThinking" => Effective is null ? null : (Effective.EnableThinking ? "On" : "Off"),
         "MtpDraft" => Effective is null ? null : (Effective.MtpDraft ? "On" : "Off"),
         "MtpDraftTokens" => Effective?.MtpDraftTokens?.ToString() ?? "engine default",
+        "AsrLanguage" => Effective?.AsrLanguage ?? "English",
+        "AsrContext" => Effective?.AsrContext is { Length: > 0 } context ? context : "none",
+        "AsrVad" => Effective is null ? null : (Effective.AsrVad ? "On" : "Off"),
+        "AsrWordTimestamps" => Effective is null ? null : (Effective.AsrWordTimestamps ? "On" : "Off"),
         _ => null,
     };
 }

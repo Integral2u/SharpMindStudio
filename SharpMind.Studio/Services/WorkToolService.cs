@@ -5,6 +5,7 @@ using SharpMind.Studio.Core.Mcp;
 using SharpMind.Studio.Core.Safety;
 using SharpMind.Studio.Core.Serialization;
 using SharpMind.Studio.Core.Storage;
+using SharpMind.Studio.Core.Vault;
 using SharpMind.Studio.Core.Work;
 
 namespace SharpMind.Studio.Services;
@@ -73,6 +74,7 @@ public sealed class WorkToolService
     private List<WorkToolInfo> _tools = [];
     private List<WorkToolInfo> _mcpTools = [];
     private List<object> _pluginTools = [];
+    private List<ToolSecretRequest> _secretRequests = [];
     private HashSet<string> _disabledByDefault = new(StringComparer.OrdinalIgnoreCase);
     private List<string> _warnings = [];
 
@@ -92,6 +94,7 @@ public sealed class WorkToolService
         get { lock (_gate) return [.. _tools, .. _mcpTools]; }
     }
     public IReadOnlyList<object> PluginTools => _pluginTools;
+    public IReadOnlyList<ToolSecretRequest> SecretRequests => _secretRequests;
     public IReadOnlyList<string> Warnings => _warnings;
 
     public void Reload()
@@ -100,6 +103,7 @@ public sealed class WorkToolService
             .Select(entry => new WorkToolInfo(entry.Name, "built-in", false, entry.Group))
             .ToList();
         var pluginTools = new List<object>();
+        var secretRequests = new List<ToolSecretRequest>();
         var warnings = new List<string>();
         var names = new HashSet<string>(BuiltInTools.Select(entry => entry.Name), StringComparer.OrdinalIgnoreCase);
 
@@ -147,12 +151,16 @@ public sealed class WorkToolService
                         .Where(names.Add)];
                     if (toolNames.Length == 0) continue;
 
+                    string source = assembly.GetName().Name ?? Path.GetFileName(dll);
+                    ToolSecretDiscoveryResult secrets = ToolSecretDiscovery.Discover(type, source);
+                    secretRequests.AddRange(secrets.Requests);
+                    warnings.AddRange(secrets.Warnings);
+
                     try
                     {
                         object? instance = Activator.CreateInstance(type);
                         if (instance is null) continue;
                         pluginTools.Add(instance);
-                        string source = assembly.GetName().Name ?? Path.GetFileName(dll);
                         PluginCapabilities capabilities = PluginTrustScanner.Scan(assembly);
                         foreach (string name in toolNames.Order(StringComparer.OrdinalIgnoreCase))
                         {
@@ -176,6 +184,7 @@ public sealed class WorkToolService
         {
             _tools = tools;
             _pluginTools = pluginTools;
+            _secretRequests = secretRequests;
             _warnings = warnings;
         }
     }

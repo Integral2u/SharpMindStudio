@@ -24,7 +24,7 @@
                 <select class="input" @bind="_referencePath" @bind:after="OnReferenceChangedAsync" disabled="@Quant.IsRunning">
                     @foreach (ModelDescriptor model in _models)
                     {
-                        <option value="@model.Path">@model.DisplayName (@model.FileName)</option>
+                        <option value="@model.Path" title="@model.QuantizationTooltip">@model.DisplayName (@model.FileName) - @model.QuantizationSummary@(model.IsLooped ? " - Looped" : "")</option>
                     }
                 </select>
             </div>
@@ -33,7 +33,7 @@
                 <select class="input" @bind="_candidatePath" @bind:after="CheckCompatibilityAsync" disabled="@Quant.IsRunning">
                     @foreach (ModelDescriptor model in _models)
                     {
-                        <option value="@model.Path">@model.DisplayName (@model.FileName)</option>
+                        <option value="@model.Path" title="@model.QuantizationTooltip">@model.DisplayName (@model.FileName) - @model.QuantizationSummary@(model.IsLooped ? " - Looped" : "")</option>
                     }
                 </select>
             </div>

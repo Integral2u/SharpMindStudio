@@ -7,6 +7,8 @@ namespace SharpMind.Studio.Core.Inference;
 
 public sealed record ModelFamily(string Id, string DisplayName);
 
+public sealed record ModelScanError(string Path, string FileName, string Message);
+
 public sealed record ModelDescriptor
 {
     public required string Path { get; init; }
@@ -18,6 +20,12 @@ public sealed record ModelDescriptor
     public string? Architecture { get; init; }
     public int ContextLength { get; init; }
     public int NumLayers { get; init; }
+    public int NumLoops { get; init; } = 1;
+    public int NumLogicalLayers { get; init; }
+    public bool SkipLoopFinalNorm { get; init; }
+    public bool IsLooped => NumLoops > 1;
+    public IReadOnlyList<string> Quantizations { get; init; } = [];
+    public string QuantizationTooltip { get; init; } = "";
     public int NumKvHeads { get; init; }
     public int HiddenDim { get; init; }
     public int NumHeads { get; init; }
@@ -31,6 +39,15 @@ public sealed record ModelDescriptor
     public int[]? LayerKvHeads { get; init; }
     public bool HasDeltaNet { get; init; }
     public int? FullAttentionInterval { get; init; }
+
+    public string QuantizationSummary => Quantizations.Count switch
+    {
+        0 => "Unknown quantization",
+        1 => Quantizations[0],
+        _ => "Mixed: " + string.Join(", ", Quantizations),
+    };
+
+    public string LoopedSummary => LoopedModelPolicy.Badge(NumLayers, NumLoops);
 }
 
 public sealed class ModelCatalog
@@ -44,6 +61,9 @@ public sealed class ModelCatalog
         _folder = System.IO.Path.GetFullPath(folder);
     }
 
+    /// <summary>Files skipped during the last scan, with a friendly reason.</summary>
+    public IReadOnlyList<ModelScanError> Errors { get; private set; } = [];
+
     public async Task<IReadOnlyList<ModelDescriptor>> GetAsync(
         bool forceRefresh = false,
         CancellationToken cancellationToken = default)
@@ -53,19 +73,27 @@ public sealed class ModelCatalog
             if (!forceRefresh && _models is not null) return _models;
         }
 
-        IReadOnlyList<ModelDescriptor> models = await ScanAsync(_folder, cancellationToken).ConfigureAwait(false);
-        lock (_gate) _models = models;
+        (IReadOnlyList<ModelDescriptor> models, IReadOnlyList<ModelScanError> errors) =
+            await ScanAsync(_folder, cancellationToken).ConfigureAwait(false);
+        lock (_gate)
+        {
+            _models = models;
+            Errors = errors;
+        }
         return models;
     }
 
-    private static async Task<List<ModelDescriptor>> ScanAsync(string folder, CancellationToken cancellationToken)
+    private static async Task<(List<ModelDescriptor> Models, List<ModelScanError> Errors)> ScanAsync(
+        string folder,
+        CancellationToken cancellationToken)
     {
-        if (!Directory.Exists(folder)) return [];
+        if (!Directory.Exists(folder)) return ([], []);
 
         string[] paths = [.. Directory.EnumerateFiles(folder, "*.*", SearchOption.AllDirectories)
             .Where(path => path.EndsWith(".gguf", StringComparison.OrdinalIgnoreCase) ||
                            path.EndsWith(".smm", StringComparison.OrdinalIgnoreCase))];
         var models = new ConcurrentBag<ModelDescriptor>();
+        var errors = new ConcurrentBag<ModelScanError>();
         await Parallel.ForEachAsync(paths, new ParallelOptions
         {
             MaxDegreeOfParallelism = 6,
@@ -73,11 +101,25 @@ public sealed class ModelCatalog
         }, (path, _) =>
         {
             try { models.Add(Describe(path)); }
-            catch { }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                errors.Add(new ModelScanError(path, System.IO.Path.GetFileName(path), FriendlyError(ex)));
+            }
             return ValueTask.CompletedTask;
         }).ConfigureAwait(false);
 
-        return [.. models.OrderBy(model => model.FileName, StringComparer.OrdinalIgnoreCase)];
+        return (
+            [.. models.OrderBy(model => model.FileName, StringComparer.OrdinalIgnoreCase)],
+            [.. errors.OrderBy(error => error.FileName, StringComparer.OrdinalIgnoreCase)]);
+    }
+
+    private static string FriendlyError(Exception ex)
+    {
+        Exception error = ex.GetBaseException();
+        if (error is NotSupportedException or InvalidDataException) return error.Message;
+        if (error is IOException or UnauthorizedAccessException)
+            return $"Could not read the model file: {error.Message}";
+        return error.Message;
     }
     public static ModelDescriptor Describe(string path)
     {
@@ -100,6 +142,7 @@ public sealed class ModelCatalog
         string fileName = System.IO.Path.GetFileName(fullPath);
         string display = FirstNonEmpty(basename, name, System.IO.Path.GetFileNameWithoutExtension(fileName));
         ModelFamily family = FamilyDetector.Detect(architecture, $"{basename} {name} {finetune} {fileName}");
+        SharpMind.Core.Quantization.QuantDType[] usedQuantizations = meta.GetUsedQuantizations();
 
         return new ModelDescriptor
         {
@@ -112,6 +155,11 @@ public sealed class ModelCatalog
             Architecture = string.IsNullOrWhiteSpace(architecture) ? null : architecture,
             ContextLength = config.MaxSeqLen,
             NumLayers = config.NumLayers,
+            NumLoops = config.NumLoops,
+            NumLogicalLayers = config.NumLogicalLayers,
+            SkipLoopFinalNorm = config.SkipLoopFinalNorm,
+            Quantizations = [.. usedQuantizations.Select(QuantizationFormats.Label)],
+            QuantizationTooltip = QuantizationFormats.Tooltip(usedQuantizations),
             NumKvHeads = config.NumKvHeads,
             HiddenDim = config.HiddenDim,
             NumHeads = config.NumHeads,
@@ -143,7 +191,7 @@ public static class FamilyDetector
 
         if (id.Length == 0)
         {
-            string[] known = ["qwen3", "qwen2", "qwen", "llama", "gemma3", "gemma", "mistral", "phi3", "phi", "deepseek", "bert", "gpt2"];
+            string[] known = ["ouro", "nanbeige", "qwen3", "qwen2", "qwen", "llama", "gemma3", "gemma", "mistral", "phi3", "phi", "deepseek", "bert", "gpt2"];
             id = Normalize(known.FirstOrDefault(compact.Contains) ?? "unknown");
         }
 
@@ -163,6 +211,8 @@ public static class FamilyDetector
 
     private static string DisplayName(string id) => id switch
     {
+        "ouro" => "Ouro",
+        "nanbeige" => "Nanbeige",
         "qwen3" => "Qwen3",
         "qwen2" => "Qwen2",
         "qwen" => "Qwen",

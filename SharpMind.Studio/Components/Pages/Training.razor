@@ -3,6 +3,7 @@
 @using SharpMind.Data.Sources
 @using SharpMind.Model.Format
 @using SharpMind.Studio.Core.Compute
+@using SharpMind.Studio.Core.Inference
 @using SharpMind.Studio.Core.Storage
 @using SharpMind.Studio.Core.Training
 @using SharpMind.Studio.Services
@@ -222,6 +223,10 @@ else if (_tab == "improve")
                            @bind:after="RefreshBaseContents"
                            placeholder="C:\path\to\base.smm" />
                 </div>
+                @if (TuneBaseLooped)
+                {
+                    <div class="error-line">@LoopedModelPolicy.TrainingMessage</div>
+                }
                 @if (!_baseContents.IsEmpty)
                 {
                     <div class="field training-form-wide">
@@ -508,11 +513,11 @@ else if (_tab == "improve")
                     Create compute
                 </button>
                 <button type="button" class="button primary" @onclick="StartFineTune"
-                        disabled="@(Lab.IsRunning || Rehearsal.IsRunning || _tuning)">
+                        disabled="@(Lab.IsRunning || Rehearsal.IsRunning || _tuning || TuneBaseLooped)">
                     @(Lab.IsRunning ? "Training..." : _tuneSft ? "Start SFT" : "Start fine-tune")
                 </button>
                 <button type="button" class="button" @onclick="RehearseFineTune"
-                        disabled="@(Lab.IsRunning || Rehearsal.IsRunning || _tuning)">
+                        disabled="@(Lab.IsRunning || Rehearsal.IsRunning || _tuning || TuneBaseLooped)">
                     Rehearse 30 steps
                 </button>
                 @if (Rehearsal.IsRunning)
