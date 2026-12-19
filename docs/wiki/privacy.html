@@ -214,7 +214,7 @@
                 Paid plans are processed by Stripe. SharpMind stores the plan, account status,
                 Stripe customer/subscription identifiers, billing period, cancellation flag and
                 billing webhook records; card details go directly to Stripe. Existing subscribers
-                can change plan or cancel through the Stripe Customer Portal. A cancellation takes
+                can change plan or cancel from Account settings in Studio or the web account page; payment details and invoices remain in the Stripe Customer Portal. A cancellation takes
                 effect at the end of the current billing period unless Stripe says otherwise.
             </p>
             <p>
@@ -272,7 +272,7 @@
 
             <h2 id="deletion">Deleting your account</h2>
             <p>
-                The web account page has <strong>Delete account</strong>. It requires your password.
+                Account settings in Studio and the web account page have <strong>Delete account</strong>. It requires your password.
                 Paid accounts must cancel the Stripe subscription first. The master
                 <span class="mono">integral2u</span> account cannot be deleted.
             </p>
@@ -319,7 +319,7 @@
             <h2 id="choices">Your choices</h2>
             <ul>
                 <li><strong>Delete everything:</strong> close Studio and remove <span class="mono">%USERPROFILE%\SharpMind</span>. Models, chats, training runs and keys go with it.</li>
-                <li><strong>Delete your account:</strong> use the web account page. Paid plans must cancel Stripe first; guests can leave from the guest menu or web page.</li>
+                <li><strong>Delete your account:</strong> use Account settings in Studio or the web account page. Paid plans must cancel Stripe first; guests can leave from the guest menu or web page.</li>
                 <li><strong>Remove one provider:</strong> delete its key in Settings → Providers. Its configuration entry can go too.</li>
                 <li><strong>Stop remote traffic:</strong> use a local model, or use your own provider key. Nothing goes through SharpMind's hosted inference.</li>
                 <li><strong>Revoke access:</strong> remove paired devices, or turn LAN pairing off.</li>

@@ -1132,6 +1132,42 @@ details.panel.settings-collapsible > summary.panel-head:hover {
     color: var(--muted);
 }
 
+/* Warning dialogs sit above the pinned top bar and stay narrow for reading. */
+.confirm-backdrop {
+    z-index: 120;
+}
+
+.confirm-modal {
+    width: min(34rem, 100%);
+}
+
+.confirm-body {
+    display: flex;
+    flex-direction: column;
+    gap: .75rem;
+    padding: 1rem 1.1rem;
+}
+
+.confirm-body p {
+    margin: 0;
+}
+
+.confirm-actions {
+    display: flex;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: .5rem;
+}
+
+.warning-line {
+    padding: .55rem .65rem;
+    border: 1px solid rgba(251, 191, 36, .4);
+    border-radius: .45rem;
+    background: rgba(251, 191, 36, .08);
+    color: var(--warn);
+    font-size: .82rem;
+}
+
 .tune-modal .tune-panel {
     margin: 0;
     border: 0;

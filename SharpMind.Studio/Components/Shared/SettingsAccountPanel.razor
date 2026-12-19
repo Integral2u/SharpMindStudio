@@ -33,6 +33,11 @@
     <div class="panel-body stack">
         @if (!Session.IsSignedIn)
         {
+            @if (_accountDeleted)
+            {
+                <div class="status-line">Account deleted.</div>
+            }
+
             <span class="small faint">
                 Signing in is optional. Local models, chats and training keep working without it;
                 an account is needed for remote access and for inviting guests.
@@ -388,6 +393,32 @@
                 </a>
             }
 
+            <div class="training-subsection">
+                <div class="training-subsection-head">
+                    <label class="field-label">Delete account</label>
+                </div>
+                <p class="small faint">
+                    Permanently close this account and revoke its sessions, instances and guest access.
+                    Local models, chats and files on this PC are not deleted.
+                </p>
+                @if (IsMasterAdmin)
+                {
+                    <span class="small faint">The master admin account cannot be deleted.</span>
+                }
+                else
+                {
+                    <div class="row">
+                        <button type="button" class="button danger" disabled="@_busy" @onclick="OpenDeleteDialog">
+                            Delete account
+                        </button>
+                    </div>
+                    @if (_accountDeleteError is { Length: > 0 } && !_showDeleteDialog)
+                    {
+                        <span class="small" style="color:#fca5a5">@_accountDeleteError</span>
+                    }
+                }
+            </div>
+
             <div class="row">
                 <button type="button" class="button" disabled="@_busy" @onclick="SignOutAsync">Sign out</button>
             </div>
@@ -395,12 +426,66 @@
     </div>
 </details>
 
+@if (_showDeleteDialog)
+{
+    <div class="tune-modal-backdrop confirm-backdrop" @onclick="CloseDeleteDialog">
+        <div class="tune-modal confirm-modal" @onclick:stopPropagation="true">
+            <div class="tune-modal-head">
+                <span>Delete account</span>
+                <button type="button" class="button compact" disabled="@_busy" @onclick="CloseDeleteDialog">Close</button>
+            </div>
+            <div class="confirm-body">
+                <p class="small">
+                    This permanently closes <strong>@Session.Account?.Handle</strong> and cannot be undone.
+                    It revokes all signed-in sessions, enrolled instances and guest invitations, and
+                    anonymizes the account email, handle, invitations and billing records.
+                    Local models, chats and files on this PC are not deleted.
+                </p>
+                @if (IsPaidTier)
+                {
+                    <div class="warning-line">
+                        Cancel the paid subscription first, then delete the account.
+                    </div>
+                }
+                else
+                {
+                    <label class="field">
+                        <span class="field-label">Password</span>
+                        <input type="password" class="input" autocomplete="current-password"
+                               @bind="_deletePassword" @bind:event="oninput" />
+                    </label>
+                }
+                @if (_deleteDialogError is { Length: > 0 })
+                {
+                    <div class="error-line">@_deleteDialogError</div>
+                }
+                <div class="confirm-actions">
+                    <button type="button" class="button" disabled="@_busy" @onclick="CloseDeleteDialog">
+                        Keep account
+                    </button>
+                    @if (!IsPaidTier)
+                    {
+                        <button type="button" class="button danger" disabled="@_busy" @onclick="DeleteAccountAsync">
+                            @(_busy ? "Deleting..." : "Delete account")
+                        </button>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
 @code {
     private string _email = "";
     private string _password = "";
     private string? _error;
     private bool _busy;
     private bool _showPassword;
+    private bool _showDeleteDialog;
+    private string _deletePassword = "";
+    private string? _accountDeleteError;
+    private string? _deleteDialogError;
+    private bool _accountDeleted;
 
     private InstancesResponse? _instances;
     private Timer? _timer;
@@ -763,6 +848,7 @@
     {
         _busy = true;
         _error = null;
+        _accountDeleted = false;
 
         try
         {
@@ -799,6 +885,73 @@
         _busy = true;
         try { await Session.SignOutAsync(); }
         finally { _busy = false; }
+    }
+
+    private bool IsPaidTier => StudioPlanCatalog.IsPaid(Session.Plan?.Tier);
+
+    private bool IsMasterAdmin =>
+        string.Equals(Session.Account?.Handle, "integral2u", StringComparison.OrdinalIgnoreCase);
+
+    private void OpenDeleteDialog()
+    {
+        _deletePassword = "";
+        _deleteDialogError = null;
+        _accountDeleteError = null;
+        _showDeleteDialog = true;
+    }
+
+    private void CloseDeleteDialog()
+    {
+        if (_busy)
+            return;
+        _showDeleteDialog = false;
+        _deletePassword = "";
+        _deleteDialogError = null;
+        _accountDeleteError = null;
+    }
+
+    private async Task DeleteAccountAsync()
+    {
+        if (IsMasterAdmin)
+        {
+            _deleteDialogError = "The master admin account cannot be deleted.";
+            return;
+        }
+        if (IsPaidTier)
+        {
+            _deleteDialogError = "Cancel the paid subscription first, then delete the account.";
+            return;
+        }
+        if (string.IsNullOrEmpty(_deletePassword))
+        {
+            _deleteDialogError = "Enter your password to delete the account.";
+            return;
+        }
+
+        _busy = true;
+        _deleteDialogError = null;
+        try
+        {
+            await Session.DeleteAccountAsync(_deletePassword);
+            _showDeleteDialog = false;
+            _deletePassword = "";
+            _accountDeleted = true;
+            _email = "";
+            _password = "";
+            _error = null;
+        }
+        catch (RegistryException ex)
+        {
+            _deleteDialogError = ex.Message;
+        }
+        catch
+        {
+            _deleteDialogError = "Could not delete the account. Try again.";
+        }
+        finally
+        {
+            _busy = false;
+        }
     }
 
     private static bool IsRemovedGuest(GuestSummary guest) =>

@@ -158,6 +158,45 @@ public sealed class HostedInferenceTests
     }
 
     [Fact]
+    public async Task Available_feature_without_endpoint_is_staged_off()
+    {
+        (_, _, HostedInferenceService hosted) = await CreateAsync(
+            features: """
+                {
+                  "features": {
+                    "inference": {
+                      "state": "available"
+                    }
+                  }
+                }
+                """);
+
+        await hosted.RefreshAsync();
+
+        Assert.False(hosted.IsEnabled);
+        Assert.Equal("disabled", hosted.State);
+        Assert.Equal("not_configured", hosted.Reason);
+        Assert.Null(hosted.LastError);
+    }
+
+    [Fact]
+    public async Task Disabled_catalog_reports_hosted_inference_as_not_enabled()
+    {
+        (_, _, HostedInferenceService hosted) = await CreateAsync(
+            catalogStatus: HttpStatusCode.ServiceUnavailable,
+            catalogBody: """
+                { "error": { "message": "Hosted inference is not enabled yet.", "type": "inference_disabled" } }
+                """);
+
+        await hosted.RefreshAsync();
+
+        Assert.False(hosted.IsEnabled);
+        Assert.Equal("disabled", hosted.State);
+        Assert.Equal("not_enabled", hosted.Reason);
+        Assert.Null(hosted.LastError);
+    }
+
+    [Fact]
     public async Task Non_https_endpoint_is_rejected()
     {
         (_, _, HostedInferenceService hosted) = await CreateAsync(
@@ -196,14 +235,15 @@ public sealed class HostedInferenceTests
         CreateAsync(
             bool signIn = true,
             string? features = null,
-            HttpStatusCode catalogStatus = HttpStatusCode.OK)
+            HttpStatusCode catalogStatus = HttpStatusCode.OK,
+            string? catalogBody = null)
     {
         var handler = new StubHandler();
         handler.Responses["/v1/auth/login"] = (HttpStatusCode.OK, SignedIn);
         handler.Responses["/v1/me/plan"] = (HttpStatusCode.OK, Plan);
         handler.Responses["/v1/contexts"] = (HttpStatusCode.OK, Contexts);
         handler.Responses["/v1/features"] = (HttpStatusCode.OK, features ?? Available);
-        handler.Responses["/inference/v1/catalog"] = (catalogStatus, Catalog);
+        handler.Responses["/inference/v1/catalog"] = (catalogStatus, catalogBody ?? Catalog);
 
         var tokens = new InMemoryTokenStore();
         var http = new HttpClient(handler);

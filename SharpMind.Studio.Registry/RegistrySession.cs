@@ -76,6 +76,18 @@ public sealed class RegistrySession
         Raise();
     }
 
+    /// <summary>Close the signed-in account and clear local session state.</summary>
+    public async Task DeleteAccountAsync(string password, CancellationToken cancellationToken = default)
+    {
+        await _client.DeleteAccountAsync(password, cancellationToken).ConfigureAwait(false);
+
+        Account = null;
+        Plan = null;
+        Contexts = [];
+        ActiveContext = null;
+        Raise();
+    }
+
     /// <summary>Reload plan and contexts, e.g. after a checkout completes.</summary>
     public async Task RefreshAsync(CancellationToken cancellationToken = default)
     {

@@ -52,7 +52,11 @@
             }
             else
             {
-                <div class="small faint">Not configured for this account.</div>
+                <div class="small faint">
+                    @(Hosted.Reason is "not_configured" or "not_enabled"
+                        ? "Hosted inference is not enabled yet."
+                        : "Not configured for this account.")
+                </div>
             }
             <div class="small faint">
                 Last checked: @(Hosted.LastChecked?.ToLocalTime().ToString("g") ?? "never")
@@ -73,7 +77,7 @@
                             disabled="@_buying">
                         @(_buying ? "Opening..." : "Add credit")
                     </button>
-                    <span class="small faint">Minimum $10. Card checkout; credit lands when Stripe confirms.</span>
+                    <span class="small faint">Minimum $10. Card checkout; credit lands when Stripe confirms. Credit top-ups are non-refundable, except where required by law.</span>
                 </div>
                 @if (_creditStatus is { Length: > 0 })
                 {

@@ -172,6 +172,20 @@ public sealed class HostedInferenceService
         string? endpoint = NormalizeEndpoint(state.Endpoint) ?? NormalizeEndpoint(_fallbackBaseUrl);
         if (endpoint is null)
         {
+            // The feature can be visible to internal accounts before an endpoint is
+            // deployed. That is staged off, not a failure; an invalid configured
+            // endpoint still reports an error below.
+            bool configured = !string.IsNullOrWhiteSpace(state.Endpoint)
+                || !string.IsNullOrWhiteSpace(_fallbackBaseUrl);
+            if (!configured)
+            {
+                Reset("disabled");
+                Reason = "not_configured";
+                LogTransition();
+                Raise();
+                return;
+            }
+
             SetError("no_endpoint", "No https hosted inference endpoint was supplied.");
             return;
         }
@@ -225,6 +239,24 @@ public sealed class HostedInferenceService
                     "Hosted catalog returned {Status}.",
                     (int)response.StatusCode);
                 Endpoint = endpoint;
+
+                if (response.StatusCode == HttpStatusCode.ServiceUnavailable)
+                {
+                    string body = await response.Content
+                        .ReadAsStringAsync(cancellationToken)
+                        .ConfigureAwait(false);
+                    if (body.Contains("inference_disabled", StringComparison.OrdinalIgnoreCase))
+                    {
+                        // The feature is visible internally while the hosted worker is still
+                        // switched off. That is staged-off, not a client error.
+                        Reset("disabled");
+                        Reason = "not_enabled";
+                        LogTransition();
+                        Raise();
+                        return null;
+                    }
+                }
+
                 SetError(
                     StatusFor(response.StatusCode),
                     StatusFor(response.StatusCode) switch

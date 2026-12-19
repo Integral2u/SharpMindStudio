@@ -25,6 +25,7 @@
             <p class="small faint">
                 All paid plans include 10 enrolled instances, remote login, local models and BYOK,
                 Company mode and personal templates. Payment and invoices are handled by Stripe.
+                Plan charges and credit top-ups are non-refundable, except where required by law.
             </p>
             <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(12rem,1fr)); gap:.6rem; margin:.75rem 0;">
                 @foreach (StudioPlanOption plan in StudioPlanCatalog.Plans)
@@ -63,8 +64,8 @@
                     }
                     else
                     {
-                        <button type="button" class="button" disabled="@_busy" @onclick="() => SetCancelAsync(true)">
-                            Cancel plan
+                        <button type="button" class="button" disabled="@_busy" @onclick="RequestCancelAsync">
+                            Cancel subscription
                         </button>
                     }
                     <button type="button" class="button" disabled="@_busy" @onclick="OpenPortalAsync">
@@ -100,6 +101,25 @@
     private bool IsFree => StudioPlanCatalog.Key(Session.Plan?.Tier) == "free";
     private bool IsPaid => StudioPlanCatalog.IsPaid(Session.Plan?.Tier);
     private bool IsGuest => StudioPlanCatalog.IsGuest(Session.Plan?.Tier, Session.Account?.OwnerHandle);
+
+    private async Task RequestCancelAsync()
+    {
+        _status = null;
+        _error = null;
+        string planName = StudioPlanCatalog.Name(Session.Plan?.Tier);
+        string access = Session.Plan?.CurrentPeriodEnd is { } end
+            ? $"Paid access continues until {end.LocalDateTime:d}; after that the account returns to Free limits."
+            : "Paid access continues until the end of the current paid period; after that the account returns to Free limits.";
+        string message =
+            $"Cancel the paid subscription for {planName}? {access} "
+            + "Existing instances, guests, Work chats and companies stay in place, but limits apply again. "
+            + "Payments already made are non-refundable, except where required by law.";
+        bool confirmed = await JS.InvokeAsync<bool>("confirm", message);
+        if (!confirmed)
+            return;
+
+        await SetCancelAsync(true);
+    }
 
     private async Task ChangePlanAsync(string plan)
     {

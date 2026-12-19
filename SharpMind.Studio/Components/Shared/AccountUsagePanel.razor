@@ -17,14 +17,14 @@
                 <div class="eyebrow">Account</div>
                 <h2>Usage &amp; credit</h2>
             </div>
-            <span class="faint small mono">@Hosted.State</span>
+            <span class="faint small mono">@HostedStateLabel</span>
         </summary>
         <div class="panel-body stack">
             <div class="training-subsection">
                 <div class="training-subsection-head">
                     <label class="field-label">SharpMind hosted inference</label>
                     <div class="row" style="gap:.6rem;">
-                        <span class="small faint">@Hosted.State</span>
+                        <span class="small faint">@HostedStateLabel</span>
                         <button type="button" class="button compact" @onclick="RefreshAsync" disabled="@_loading">
                             @(_loading ? "Refreshing..." : "Refresh")
                         </button>
@@ -40,7 +40,7 @@
                                 @(_balance is { } info ? $"${info.Balance:F4}" : "unavailable")
                             </div>
                             <span class="small faint">
-                                Tier: @(_balance?.Tier ?? "unknown") · @(_balance?.Currency ?? "USD")
+                                Tier: @(_balance?.Tier ?? "unknown") · @(_balance?.Currency ?? "USD"). Top-ups are non-refundable except where required by law.
                             </span>
                         </div>
                         @if (!IsGuest)
@@ -68,11 +68,27 @@
                         </div>
                     }
                 }
+                else if (Hosted.State == "error")
+                {
+                    <div class="small faint">
+                        Hosted inference is unavailable right now. Your hosted tier is set by your account plan.
+                    </div>
+                    @if (Hosted.LastError is { Length: > 0 } hostedError)
+                    {
+                        <div class="small faint mono">@hostedError</div>
+                    }
+                }
+                else if (Hosted.State == "restricted")
+                {
+                    <div class="small faint">
+                        Hosted inference is restricted@(Hosted.Reason is { Length: > 0 } reason ? $" ({reason})" : "")
+                        @(Hosted.RequiresTier is { Length: > 0 } tier ? $" - requires {tier}" : "").
+                    </div>
+                }
                 else
                 {
                     <div class="small faint">
-                        Hosted inference is @Hosted.State@(Hosted.Reason is { Length: > 0 } reason ? $" ({reason})" : "").
-                        Your hosted tier is set by your account plan.
+                        Hosted inference is not enabled yet. Your hosted tier is set by your account plan.
                     </div>
                 }
 
@@ -201,6 +217,15 @@
 
     private bool IsGuest =>
         StudioPlanCatalog.IsGuest(Session.Plan?.Tier, Session.Account?.OwnerHandle);
+
+    private string HostedStateLabel => Hosted.State switch
+    {
+        "available" => "available",
+        "restricted" => "restricted",
+        "error" => "error",
+        "disabled" => "not enabled",
+        _ => Hosted.State,
+    };
 
     private IReadOnlyList<HostedUsageRecord> Rows => _usage?.Usage ?? [];
     private IReadOnlyList<HostedUsageMonth> Months => _monthly?.Months ?? [];

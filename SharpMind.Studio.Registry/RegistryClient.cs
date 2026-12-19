@@ -115,6 +115,81 @@ public sealed class RegistryClient
         }
     }
 
+    /// <summary>
+    /// Close the signed-in account after re-entering the password. Clears local tokens on
+    /// success and throws <see cref="RegistryException"/> with the server's message otherwise.
+    /// </summary>
+    public async Task DeleteAccountAsync(string password, CancellationToken cancellationToken = default)
+    {
+        HttpResponseMessage response = await SendAsync(
+            HttpMethod.Post,
+            "v1/me/delete",
+            new DeleteAccountRequest(password),
+            cancellationToken,
+            refreshOnUnauthorized: false).ConfigureAwait(false);
+
+        try
+        {
+            if (response.IsSuccessStatusCode)
+            {
+                _tokens.Clear();
+                _accessExpiresAt = null;
+                return;
+            }
+
+            ApiError? error = await ReadErrorAsync(response, cancellationToken).ConfigureAwait(false);
+
+            // A wrong password is also a 401; only refresh when the access token expired.
+            if (response.StatusCode == HttpStatusCode.Unauthorized
+                && string.Equals(error?.Code, ErrorCodes.Unauthorized, StringComparison.OrdinalIgnoreCase)
+                && await TryRefreshAsync(cancellationToken).ConfigureAwait(false))
+            {
+                response.Dispose();
+                response = await SendAsync(
+                    HttpMethod.Post,
+                    "v1/me/delete",
+                    new DeleteAccountRequest(password),
+                    cancellationToken,
+                    refreshOnUnauthorized: false).ConfigureAwait(false);
+
+                if (response.IsSuccessStatusCode)
+                {
+                    _tokens.Clear();
+                    _accessExpiresAt = null;
+                    return;
+                }
+
+                error = await ReadErrorAsync(response, cancellationToken).ConfigureAwait(false);
+            }
+
+            throw new RegistryException(
+                error?.Code ?? "http_" + (int)response.StatusCode,
+                error?.Message ?? "Could not delete the account.",
+                response.StatusCode);
+        }
+        finally
+        {
+            response.Dispose();
+        }
+    }
+
+    private static async Task<ApiError?> ReadErrorAsync(
+        HttpResponseMessage response,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await response.Content
+                .ReadFromJsonAsync<ApiError>(Json, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch
+        {
+            // Non-JSON error bodies are fine; callers fall back to the status code.
+            return null;
+        }
+    }
+
     /// <summary>Current account, or null when not signed in.</summary>
     public Task<AccountSummary?> GetMeAsync(CancellationToken cancellationToken = default) =>
         GetAsync<AccountSummary>("v1/me", cancellationToken);
@@ -412,7 +487,8 @@ public sealed class RegistryClient
         HttpMethod method,
         string path,
         object? body,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool refreshOnUnauthorized = true)
     {
         var request = new HttpRequestMessage(method, path);
 
@@ -425,7 +501,7 @@ public sealed class RegistryClient
         HttpResponseMessage response = await _http.SendAsync(request, cancellationToken).ConfigureAwait(false);
 
         // One transparent refresh for expired access tokens.
-        if (response.StatusCode == HttpStatusCode.Unauthorized && _tokens.RefreshToken is { Length: > 0 })
+        if (refreshOnUnauthorized && response.StatusCode == HttpStatusCode.Unauthorized && _tokens.RefreshToken is { Length: > 0 })
         {
             response.Dispose();
 
