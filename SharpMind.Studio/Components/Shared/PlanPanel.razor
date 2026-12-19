@@ -16,10 +16,15 @@
         {
             <div class="small faint">Internal plan, billed by Integral2u.</div>
         }
+        else if (IsGuest)
+        {
+            <div class="small faint">Guest access: the account owner manages the plan.</div>
+        }
         else
         {
             <p class="small faint">
-                Choose a plan or change your current plan. Payment and invoices are handled by Stripe.
+                All paid plans include 10 enrolled instances, remote login, local models and BYOK,
+                Company mode and personal templates. Payment and invoices are handled by Stripe.
             </p>
             <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(12rem,1fr)); gap:.6rem; margin:.75rem 0;">
                 @foreach (StudioPlanOption plan in StudioPlanCatalog.Plans)
@@ -92,8 +97,9 @@
     private string? _status;
     private string? _error;
 
-    private bool IsFree => Session.Plan?.Tier is null or "free";
-    private bool IsPaid => Session.Plan?.Tier is "paid" or "remote" or "starter" or "standard" or "pro";
+    private bool IsFree => StudioPlanCatalog.Key(Session.Plan?.Tier) == "free";
+    private bool IsPaid => StudioPlanCatalog.IsPaid(Session.Plan?.Tier);
+    private bool IsGuest => StudioPlanCatalog.IsGuest(Session.Plan?.Tier, Session.Account?.OwnerHandle);
 
     private async Task ChangePlanAsync(string plan)
     {
@@ -111,7 +117,7 @@
                     return;
                 }
 
-                await JS.InvokeVoidAsync("open", url, "_blank");
+                await JS.InvokeVoidAsync("open", url, "_blank", "noopener");
                 _status = "Complete the checkout in the browser, then press Refresh.";
             }
             else
@@ -189,7 +195,7 @@
                 _error = "The billing portal is not available right now.";
                 return;
             }
-            await JS.InvokeVoidAsync("open", url, "_blank");
+            await JS.InvokeVoidAsync("open", url, "_blank", "noopener");
         }
         catch
         {

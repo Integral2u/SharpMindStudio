@@ -287,7 +287,18 @@
     private async Task RefreshAsync()
     {
         _status = null;
+        string? sessionError = null;
+        try
+        {
+            await Session.RefreshAsync();
+        }
+        catch
+        {
+            sessionError = "Could not refresh the account.";
+        }
         await LoadAsync();
+        if (sessionError is not null)
+            _error = sessionError;
         StateHasChanged();
     }
 

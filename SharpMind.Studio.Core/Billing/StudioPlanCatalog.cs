@@ -25,6 +25,13 @@ public static class StudioPlanCatalog
             "5 guest seats, 50 Work chats, 10 active sessions, unlimited companies"),
     ];
 
+    public static bool IsPaid(string? tier) =>
+        Key(tier) is "remote" or "starter" or "standard" or "pro";
+
+    public static bool IsGuest(string? tier, string? ownerHandle = null) =>
+        string.Equals(tier?.Trim(), "guest", StringComparison.OrdinalIgnoreCase)
+        || !string.IsNullOrWhiteSpace(ownerHandle);
+
     public static string Key(string? tier) => tier?.Trim().ToLowerInvariant() switch
     {
         "paid" or "remote" => "remote",
@@ -41,6 +48,8 @@ public static class StudioPlanCatalog
         "standard" => "Studio Standard",
         "pro" => "Studio Pro",
         "internal" => "Internal",
+        "local" => "Local / offline",
+        "guest" => "Guest",
         "free" or null => "Free",
         { } other => other,
     };

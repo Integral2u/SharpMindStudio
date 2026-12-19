@@ -1,4 +1,5 @@
 @using SharpMind.Studio.Registry
+@using SharpMind.Studio.Core.Billing
 @using SharpMind.Studio.Services.HostedInference
 @using Microsoft.AspNetCore.Components.Web
 @implements IDisposable
@@ -32,7 +33,7 @@
                 {
                     <button type="button" class="presence-menu-item" @onmousedown="OpenPlan">Usage &amp; credit</button>
                 }
-                @if (Session.Plan?.Tier is "paid" or "remote" or "starter" or "standard" or "pro")
+                @if (StudioPlanCatalog.IsPaid(Session.Plan?.Tier))
                 {
                     <button type="button" class="presence-menu-item" @onmousedown="OpenPlan">Manage or change plan</button>
                 }

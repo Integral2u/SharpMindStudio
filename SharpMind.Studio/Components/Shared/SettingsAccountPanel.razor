@@ -1,6 +1,7 @@
 @using SharpMind.Studio.Registry
 @using SharpMind.Studio.Contracts.Instances
 @using SharpMind.Studio.Contracts.Invitations
+@using SharpMind.Studio.Core.Billing
 @using SharpMind.Studio.Core.Sharing
 @using SharpMind.Studio.Core.Work
 @using SharpMind.Studio.Services
@@ -22,7 +23,11 @@
             <div class="eyebrow">Account</div>
             <h2>@(Session.IsSignedIn ? Session.Account!.Handle : "Sign in")</h2>
         </div>
-        <span class="faint small mono">@(Session.IsSignedIn ? Session.Plan?.Tier : "signed out")</span>
+        <span class="faint small mono">
+            @(Session.IsSignedIn
+                ? (Session.Plan is { } headerPlan ? StudioPlanCatalog.Name(headerPlan.Tier) : "")
+                : "signed out")
+        </span>
     </summary>
 
     <div class="panel-body stack">
@@ -382,13 +387,17 @@
             }
 
             <div class="row">
-                @if (Session.Plan?.Tier is "paid" or "remote" or "starter" or "standard" or "pro")
+                @if (StudioPlanCatalog.IsPaid(Session.Plan?.Tier))
                 {
                     <a class="button" href="/account">Manage or change plan</a>
                 }
                 else if (Session.Plan?.Tier is "internal")
                 {
                     <span class="small faint">Internal plan, billed by Integral2u.</span>
+                }
+                else if (StudioPlanCatalog.IsGuest(Session.Plan?.Tier, Session.Account?.OwnerHandle))
+                {
+                    <span class="small faint">Guest access: the account owner manages the plan.</span>
                 }
                 else
                 {
@@ -821,17 +830,8 @@
             : $"{plan.GuestsUsed} of {plan.MaxGuests}";
     }
 
-    private string PlanLabel() => Session.Plan?.Tier switch
-    {
-        "paid" or "remote" => "Studio Remote",
-        "starter" => "Studio Starter",
-        "standard" => "Studio Standard",
-        "pro" => "Studio Pro",
-        "internal" => "Internal",
-        "free" => "Free",
-        null => "-",
-        { } other => other,
-    };
+    private string PlanLabel() =>
+        Session.Plan is { } plan ? StudioPlanCatalog.Name(plan.Tier) : "-";
 
     private string SessionsText()
     {
