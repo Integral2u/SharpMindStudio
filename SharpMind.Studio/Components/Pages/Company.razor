@@ -218,7 +218,7 @@ else
                 @company.Units.Count unit(s) · @company.Roles.Count role(s)
             </p>
         </div>
-        <div class="row">
+        <div class="row company-head-actions">
             <a class="button" href="/company">All companies</a>
             <button type="button" class="button" @onclick="ToggleEdit" disabled="@_busy">
                 @(_editing ? "Close editor" : "Edit")

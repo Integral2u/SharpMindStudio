@@ -1445,6 +1445,24 @@ details.panel.settings-collapsible > summary.panel-head:hover {
 }
 
 /* Company console */
+.company-head-actions {
+    flex: 0 0 auto;
+    flex-wrap: nowrap;
+    justify-content: flex-end;
+    align-items: center;
+    gap: .5rem;
+}
+
+.company-head-actions .button {
+    white-space: nowrap;
+}
+
+@media (max-width: 700px) {
+    .company-head-actions {
+        flex-wrap: wrap;
+    }
+}
+
 .company-grid {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);

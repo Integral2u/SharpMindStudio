@@ -97,17 +97,19 @@
         else
         {
             <div class="kv-list">
-                <div class="kv">
-                    <span class="faint">Email</span>
-                    <span class="mono">@Session.Account!.Email</span>
-                </div>
-                <div class="kv">
-                    <span class="faint">Confirmed</span>
-                    <span class="mono">@(Session.Plan?.EmailVerified == true ? "yes" : "no")</span>
-                </div>
-                <div class="kv">
-                    <span class="faint">Plan</span>
-                    <span class="mono">@PlanLabel()</span>
+                <div class="kv kv-inline">
+                    <span class="kv-item">
+                        <span class="faint">Email</span>
+                        <span class="mono">@Session.Account!.Email</span>
+                    </span>
+                    <span class="kv-item">
+                        <span class="faint">Confirmed</span>
+                        <span class="mono">@(Session.Plan?.EmailVerified == true ? "yes" : "no")</span>
+                    </span>
+                    <span class="kv-item">
+                        <span class="faint">Plan</span>
+                        <span class="mono">@PlanLabel()</span>
+                    </span>
                 </div>
                 @if (Session.Plan?.CancelAtPeriodEnd == true && Session.Plan.CurrentPeriodEnd is { } cancelAt)
                 {

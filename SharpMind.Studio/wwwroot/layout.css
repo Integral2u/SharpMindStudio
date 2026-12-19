@@ -727,6 +727,26 @@ button.nav-chat-link {
     min-width: 0;
     overflow-wrap: anywhere;
 }
+
+.kv-list .kv.kv-inline {
+    flex-wrap: wrap;
+    gap: .25rem 1rem;
+}
+
+.kv-inline .kv-item {
+    display: inline-flex;
+    align-items: baseline;
+    gap: .35rem;
+    min-width: 0;
+}
+
+.kv-inline .kv-item .faint {
+    white-space: nowrap;
+}
+
+.kv-inline .kv-item .mono {
+    overflow-wrap: anywhere;
+}
 .instance-row {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto auto auto;
