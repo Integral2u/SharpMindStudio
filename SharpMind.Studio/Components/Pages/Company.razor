@@ -6,6 +6,7 @@
 @using SharpMind.Studio.Core.Work
 @using SharpMind.Studio.Services
 @using SharpMind.Studio.Services.Company
+@using SharpMind.Studio.Services.HostedInference
 @inject CompanyRunService Runs
 @inject CompanyEntitlementService Entitlements
 @inject CompanyRepositoryService Repositories
@@ -13,6 +14,7 @@
 @inject StudioAgentService ProjectAgents
 @inject ModelCatalogService Catalog
 @inject OpenRouterSettingsService Remotes
+@inject HostedInferenceService Hosted
 @inject ThemeService Theme
 @inject ICompanyAgentInvoker BuilderInvoker
 @inject NavigationManager Nav
@@ -346,27 +348,35 @@ else
                         <span class="small faint">Mission, directive, handbook and agents</span>
                     </summary>
                     <div class="panel-body stack">
-                        <div class="field">
-                            <label class="field-label" for="company-builder-model">Model</label>
-                            <div class="row" style="align-items:center; gap:.5rem; flex-wrap:wrap;">
-                                <select id="company-builder-model" class="input" style="max-width:24rem;"
-                                        @bind="_builderModel" disabled="@_builderBusy">
-                                    @if (_builderModels.Count == 0)
-                                    {
-                                        <option value="">No models available</option>
-                                    }
-                                    @foreach (BuilderModelChoice choice in _builderModels)
-                                    {
-                                        <option value="@choice.Key">@choice.Label</option>
-                                    }
-                                </select>
-                                <a class="small faint" href="/settings?tab=openrouter">Models</a>
-                            </div>
-                            <span class="small faint">
-                                The selected model runs this chat. If the company has no agents yet,
-                                it also becomes the default model for the agents the Builder creates.
-                            </span>
+                        <div class="row" style="gap:.5rem; flex-wrap:wrap; align-items:center;">
+                            <select id="company-builder-provider" class="input chat-source-select"
+                                    value="@_builderProvider" @onchange="SetBuilderProvider"
+                                    disabled="@_builderBusy"
+                                    title="Change the Builder chat provider source."
+                                    aria-label="Builder provider">
+                                @foreach (BuilderProviderChoice provider in _builderProviders)
+                                {
+                                    <option value="@provider.Id">@provider.Label</option>
+                                }
+                            </select>
+                            <select id="company-builder-model" class="input chat-model-select"
+                                    @bind="_builderModel" disabled="@(_builderBusy || BuilderModelsForSelectedProvider.Count == 0)"
+                                    title="Model used for the Builder chat."
+                                    aria-label="Builder model">
+                                @if (BuilderModelsForSelectedProvider.Count == 0)
+                                {
+                                    <option value="">No models</option>
+                                }
+                                @foreach (BuilderModelChoice choice in BuilderModelsForSelectedProvider)
+                                {
+                                    <option value="@choice.Value">@choice.Label</option>
+                                }
+                            </select>
                         </div>
+                        <span class="small faint">
+                            The selected model runs this chat. If the company has no agents yet,
+                            it also becomes the default model for the agents the Builder creates.
+                        </span>
 
                         @if (_builderMessages.Count > 0)
                         {
@@ -387,7 +397,7 @@ else
                         </div>
                         <div class="row" style="gap:.5rem; flex-wrap:wrap; align-items:center;">
                             <button type="button" class="button primary" @onclick="SendBuilderAsync"
-                                    disabled="@(_builderBusy || _builderModels.Count == 0 || string.IsNullOrWhiteSpace(_builderPrompt))">
+                                    disabled="@(_builderBusy || BuilderModelsForSelectedProvider.Count == 0 || string.IsNullOrWhiteSpace(_builderPrompt))">
                                 @(_builderBusy ? "Thinking..." : "Send to Builder")
                             </button>
                             @if (_builderBusy)
@@ -1711,18 +1721,30 @@ else
     private string _newAgentUnit = "";
     private string _importAgentId = "";
     private string? _loadedId;
+    private string _builderProvider = "local";
     private string _builderModel = "";
     private string _builderPrompt = "";
     private string _builderStatus = "";
     private string? _builderError;
     private bool _builderBusy;
     private CancellationTokenSource? _builderCts;
-    private List<BuilderModelChoice> _builderModels = [];
+    private List<BuilderProviderChoice> _builderProviders = [];
     private readonly List<BuilderMessage> _builderMessages = [];
 
     private sealed record BuilderMessage(bool IsUser, string Text);
 
-    private sealed record BuilderModelChoice(string Key, string Label, AgentModelChoice Choice);
+    private sealed record BuilderProviderChoice(
+        string Id,
+        string Label,
+        IReadOnlyList<BuilderModelChoice> Models);
+
+    private sealed record BuilderModelChoice(
+        string Value,
+        string Label,
+        AgentModelChoice Choice);
+
+    private IReadOnlyList<BuilderModelChoice> BuilderModelsForSelectedProvider =>
+        _builderProviders.FirstOrDefault(provider => provider.Id == _builderProvider)?.Models ?? [];
 
     private IReadOnlyList<CompanyMessage> VisibleMessages =>
         _run is null
@@ -1916,36 +1938,43 @@ else
             models = Catalog.Models;
         }
 
-        var choices = new List<BuilderModelChoice>();
-        foreach (ModelDescriptor model in models)
+        var localChoices = models
+            .Select(model => new BuilderModelChoice(
+                model.Path,
+                $"{model.DisplayName} ({model.FileName})",
+                new AgentModelChoice { Kind = AgentModelKind.Local, Model = model.Path }))
+            .ToList();
+        var providers = new List<BuilderProviderChoice>
         {
-            choices.Add(new BuilderModelChoice(
-                "local:" + model.Path,
-                $"Local · {model.FileName} ({model.Family.DisplayName})",
-                new AgentModelChoice { Kind = AgentModelKind.Local, Model = model.Path }));
-        }
+            new("local", "Local model", localChoices),
+        };
 
-        foreach (RemoteProviderPreset provider in Remotes.Providers)
+        var remoteProviders = new List<RemoteProviderPreset>();
+        if (Hosted.IsEnabled)
+            remoteProviders.Add(RemoteProviders.SharpMindPreset);
+        remoteProviders.AddRange(RemoteProviders.KeyBased);
+
+        foreach (RemoteProviderPreset provider in remoteProviders)
         {
             try
             {
-                if (!Remotes.ConnectionFor(provider.Id).IsUsable)
-                    continue;
-
-                foreach (string model in Remotes.ActiveModelsFor(provider.Id)
+                List<BuilderModelChoice> providerModels = Remotes.ActiveModelsFor(provider.Id)
                     .Where(model => !string.IsNullOrWhiteSpace(model))
-                    .Distinct(StringComparer.OrdinalIgnoreCase))
-                {
-                    choices.Add(new BuilderModelChoice(
-                        $"remote:{provider.Id}:{model}",
-                        $"{provider.Name} · {model}",
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .Select(model => new BuilderModelChoice(
+                        model,
+                        model,
                         new AgentModelChoice
                         {
                             Kind = AgentModelKind.Remote,
                             ProviderId = provider.Id,
                             Model = model,
-                        }));
-                }
+                        }))
+                    .ToList();
+                providers.Add(new BuilderProviderChoice(
+                    provider.Id,
+                    provider.Name,
+                    providerModels));
             }
             catch
             {
@@ -1953,13 +1982,13 @@ else
             }
         }
 
-        _builderModels = choices;
+        _builderProviders = providers;
         EnsureBuilderModelSelected();
     }
 
     private void EnsureBuilderModelSelected()
     {
-        if (_builderModels.Any(choice => choice.Key == _builderModel))
+        if (BuilderModelsForSelectedProvider.Any(choice => choice.Value == _builderModel))
             return;
 
         AgentModelChoice? existing = _draftAgents.Agents
@@ -1969,34 +1998,49 @@ else
                 && !string.IsNullOrWhiteSpace(choice.Model));
         if (existing is not null)
         {
-            BuilderModelChoice? match = existing.Kind == AgentModelKind.Local
-                ? _builderModels.FirstOrDefault(choice =>
-                    choice.Choice.Kind == AgentModelKind.Local
-                    && string.Equals(choice.Choice.Model, existing.Model, StringComparison.OrdinalIgnoreCase))
-                : _builderModels.FirstOrDefault(choice =>
-                    choice.Choice.Kind == AgentModelKind.Remote
-                    && string.Equals(choice.Choice.ProviderId, existing.ProviderId, StringComparison.OrdinalIgnoreCase)
-                    && string.Equals(choice.Choice.Model, existing.Model, StringComparison.OrdinalIgnoreCase));
-            if (match is not null)
+            string providerId = existing.Kind == AgentModelKind.Local
+                ? "local"
+                : RemoteProviders.NormalizeId(existing.ProviderId);
+            BuilderProviderChoice? provider = _builderProviders.FirstOrDefault(candidate =>
+                candidate.Id == providerId);
+            if (provider is not null
+                && provider.Models.Any(choice =>
+                    string.Equals(choice.Value, existing.Model, StringComparison.OrdinalIgnoreCase)))
             {
-                _builderModel = match.Key;
+                _builderProvider = provider.Id;
+                _builderModel = existing.Model!;
                 return;
             }
         }
 
         if (!string.IsNullOrWhiteSpace(Theme.LastChatModel))
         {
-            BuilderModelChoice? last = _builderModels.FirstOrDefault(choice =>
-                choice.Choice.Kind == AgentModelKind.Local
-                && string.Equals(choice.Choice.Model, Theme.LastChatModel, StringComparison.OrdinalIgnoreCase));
-            if (last is not null)
+            BuilderProviderChoice? local = _builderProviders.FirstOrDefault(provider => provider.Id == "local");
+            if (local is not null
+                && local.Models.Any(choice =>
+                    string.Equals(choice.Value, Theme.LastChatModel, StringComparison.OrdinalIgnoreCase)))
             {
-                _builderModel = last.Key;
+                _builderProvider = "local";
+                _builderModel = Theme.LastChatModel;
                 return;
             }
         }
 
-        _builderModel = _builderModels.FirstOrDefault()?.Key ?? "";
+        BuilderProviderChoice? first = _builderProviders.FirstOrDefault(provider => provider.Models.Count > 0)
+            ?? _builderProviders.FirstOrDefault();
+        _builderProvider = first?.Id ?? "local";
+        _builderModel = first?.Models.FirstOrDefault()?.Value ?? "";
+    }
+
+    private void SetBuilderProvider(ChangeEventArgs args)
+    {
+        string providerId = args.Value?.ToString() ?? "local";
+        if (_builderProviders.All(provider => provider.Id != providerId))
+            return;
+
+        _builderProvider = providerId;
+        if (!BuilderModelsForSelectedProvider.Any(choice => choice.Value == _builderModel))
+            _builderModel = BuilderModelsForSelectedProvider.FirstOrDefault()?.Value ?? "";
     }
 
     private async Task SendBuilderAsync()
@@ -2008,7 +2052,8 @@ else
         if (request.Length == 0)
             return;
 
-        BuilderModelChoice? model = _builderModels.FirstOrDefault(choice => choice.Key == _builderModel);
+        BuilderModelChoice? model = BuilderModelsForSelectedProvider
+            .FirstOrDefault(choice => choice.Value == _builderModel);
         if (model is null)
         {
             _builderError = "Choose a model for the Builder chat first.";
