@@ -135,7 +135,8 @@ public sealed class ModelConverterTests
             Assert.True(ggufConfig!.IsLooped);
             Assert.Equal(4, ggufConfig.NumLoops);
             Assert.Equal(4, ggufConfig.NumLogicalLayers);
-            Assert.False(ModelConverter.IsConversionUnsupported(ggufConfig));
+            Assert.False(ModelConverter.IsConversionUnsupported(ggufConfig, ModelConversionDirection.GgufToSmm));
+            Assert.False(ModelConverter.IsConversionUnsupported(ggufConfig, ModelConversionDirection.SmmToGguf));
 
             string back = Path.Combine(dir, "looped-back.smm");
             ModelConversionResult toSmm = ModelConverter.Convert(gguf, back);
@@ -150,7 +151,7 @@ public sealed class ModelConverterTests
     }
 
     [Fact]
-    public void LoopedConversionGate_AllowsWholeStackAndRefusesPartialLoopOrMhc()
+    public void LoopedConversionGate_AllowsGgufToSmmForAllAndOnlyRefusesPartialSmmExport()
     {
         var wholeStack = new ModelConfig { Architecture = "ouro", NumLayers = 24, NumLoops = 4 };
         var nanbeige = new ModelConfig { Architecture = "nanbeige", NumLayers = 22, NumLoops = 2 };
@@ -168,14 +169,17 @@ public sealed class ModelConverterTests
         var plain = new ModelConfig { Architecture = "llama", NumLayers = 24 };
 
         Assert.True(wholeStack.IsWholeStackLoop);
-        Assert.False(ModelConverter.IsConversionUnsupported(wholeStack));
-        Assert.True(nanbeige.IsWholeStackLoop);
-        Assert.False(ModelConverter.IsConversionUnsupported(nanbeige));
+        Assert.False(ModelConverter.IsConversionUnsupported(wholeStack, ModelConversionDirection.GgufToSmm));
+        Assert.False(ModelConverter.IsConversionUnsupported(wholeStack, ModelConversionDirection.SmmToGguf));
+        Assert.False(ModelConverter.IsConversionUnsupported(nanbeige, ModelConversionDirection.SmmToGguf));
+        // 1.1.4.0: GGUF -> SMM is verified for SenseNova-Loop too; only the
+        // partial-loop / mHC SMM -> GGUF export is refused.
         Assert.True(senseNova.HasPartialLoop);
         Assert.True(senseNova.HasMhc);
-        Assert.True(ModelConverter.IsConversionUnsupported(senseNova));
-        Assert.False(ModelConverter.IsConversionUnsupported(plain));
-        Assert.False(ModelConverter.IsConversionUnsupported(null));
+        Assert.False(ModelConverter.IsConversionUnsupported(senseNova, ModelConversionDirection.GgufToSmm));
+        Assert.True(ModelConverter.IsConversionUnsupported(senseNova, ModelConversionDirection.SmmToGguf));
+        Assert.False(ModelConverter.IsConversionUnsupported(plain, ModelConversionDirection.SmmToGguf));
+        Assert.False(ModelConverter.IsConversionUnsupported(null, ModelConversionDirection.SmmToGguf));
         Assert.Contains("SenseNova", ModelConverter.PartialLoopConversionMessage);
     }
 

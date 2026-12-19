@@ -89,7 +89,7 @@ public static class ModelConverter
                 throw new IOException($"Destination already exists: {destinationPath}");
 
             ModelConfig? sourceConfig = TryReadConfig(sourcePath, direction.Value);
-            if (IsConversionUnsupported(sourceConfig))
+            if (IsConversionUnsupported(sourceConfig, direction.Value))
                 throw new NotSupportedException(PartialLoopConversionMessage);
 
             string? folder = Path.GetDirectoryName(destinationPath);
@@ -142,17 +142,19 @@ public static class ModelConverter
     }
 
     /// <summary>
-    /// Refusal for conversions of partial-loop / mHC looped models
-    /// (SenseNova-Loop). Whole-stack loops (Ouro / Nanbeige) convert in both
-    /// directions in 1.1.4; only partial loops are refused, matching the
-    /// engine's SmmToGufConverter.
+    /// Refusal for SMM -&gt; GGUF export of partial-loop / mHC looped models
+    /// (SenseNova-Loop). GGUF -&gt; SMM conversion is supported for every looped
+    /// model (Ouro, Nanbeige and SenseNova-Loop), and whole-stack Ouro/Nanbeige
+    /// also round-trip SMM -&gt; GGUF; only the SenseNova SMM -&gt; GGUF export is
+    /// refused, matching the engine's SmmToGufConverter.
     /// </summary>
     public const string PartialLoopConversionMessage =
-        "Partial-loop / mHC looped models (SenseNova-Loop) cannot be converted between GGUF and SMM in 1.1.4; keep the source GGUF and load it directly.";
+        "Partial-loop / mHC looped models (SenseNova-Loop) cannot be exported from SMM to GGUF in 1.1.4; keep the source GGUF for export - GGUF to SMM conversion is supported.";
 
-    /// <summary>True when the config is a looped model that cannot be converted (partial loop or mHC).</summary>
-    public static bool IsConversionUnsupported(ModelConfig? config)
-        => config is { IsLooped: true } && (config.HasPartialLoop || config.HasMhc);
+    /// <summary>True when this source config cannot be converted in this direction.</summary>
+    public static bool IsConversionUnsupported(ModelConfig? config, ModelConversionDirection direction)
+        => direction == ModelConversionDirection.SmmToGguf
+            && config is { IsLooped: true } && (config.HasPartialLoop || config.HasMhc);
 
     private static ModelConfig? TryReadConfig(string path, ModelConversionDirection direction)
     {

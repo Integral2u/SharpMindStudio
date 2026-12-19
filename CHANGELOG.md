@@ -29,8 +29,9 @@ _Planned for 1.1.4._
   (CPU-only, Full load, no training/LoRA/MTP). Tune estimates count only the
   full-attention logical slots as KV cache and add the fixed DeltaNet state for
   the other slots (SenseNova-Loop: 14 KV slots + 42 DeltaNet state slots).
-  Whole-stack looped models (Ouro / Nanbeige) round-trip between GGUF and SMM
-  with their loop metadata; only partial-loop/mHC configs are refused. The
+  GGUF-to-SMM conversion is enabled for every looped model (Ouro, Nanbeige and
+  SenseNova-Loop); SMM-to-GGUF export works for whole-stack Ouro/Nanbeige and
+  is refused for partial-loop/mHC SenseNova-Loop. The
   Quantize target list adds the practical `IQ4_NL`, `IQ4_XS`, `IQ3_S` and
   `IQ3_XXS` encoders. The seven 1-bit/ternary formats now stay on the GPU for
   non-looped models, so no CPU-fallback notice is shown for them.
