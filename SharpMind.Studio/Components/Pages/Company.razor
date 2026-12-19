@@ -207,32 +207,34 @@
 else
 {
     CompanyDocument company = _draftCompany!;
-    <div class="spread" style="align-items:flex-start; margin-bottom:.5rem;">
+    <div class="company-header">
         <div class="hero-copy">
             <div class="eyebrow">Company · @company.Name</div>
             @if (!string.IsNullOrWhiteSpace(company.Mission))
             {
                 <h1>@company.Mission</h1>
             }
+        </div>
+        <div class="company-header-foot">
             <p class="small faint">
                 @company.Units.Count unit(s) · @company.Roles.Count role(s)
             </p>
-        </div>
-        <div class="row company-head-actions">
-            <a class="button" href="/company">All companies</a>
-            <button type="button" class="button" @onclick="ToggleEdit" disabled="@_busy">
-                @(_editing ? "Close editor" : "Edit")
-            </button>
-            @if (_companyAccess.CanUsePersonalTemplates)
-            {
-                <button type="button" class="button" @onclick="() => _showSaveTemplate = !_showSaveTemplate" disabled="@_busy">
-                    Save as template
+            <div class="row company-head-actions">
+                <a class="button" href="/company">All companies</a>
+                <button type="button" class="button" @onclick="ToggleEdit" disabled="@_busy">
+                    @(_editing ? "Close editor" : "Edit")
                 </button>
-            }
-            <button type="button" class="button danger" @onclick="DeleteCompanyAsync"
-                    disabled="@(_busy || Runs.IsRunning(company.Id))">
-                Delete company
-            </button>
+                @if (_companyAccess.CanUsePersonalTemplates)
+                {
+                    <button type="button" class="button" @onclick="() => _showSaveTemplate = !_showSaveTemplate" disabled="@_busy">
+                        Save as template
+                    </button>
+                }
+                <button type="button" class="button danger" @onclick="DeleteCompanyAsync"
+                        disabled="@(_busy || Runs.IsRunning(company.Id))">
+                    Delete company
+                </button>
+            </div>
         </div>
     </div>
 

@@ -1445,12 +1445,36 @@ details.panel.settings-collapsible > summary.panel-head:hover {
 }
 
 /* Company console */
+.company-header {
+    display: flex;
+    flex-direction: column;
+    gap: .65rem;
+    margin-bottom: .5rem;
+}
+
+.company-header .hero-copy {
+    gap: .55rem;
+}
+
+.company-header-foot {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: .75rem 1rem;
+}
+
+.company-header-foot p {
+    margin: 0;
+}
+
 .company-head-actions {
     flex: 0 0 auto;
     flex-wrap: nowrap;
     justify-content: flex-end;
     align-items: center;
     gap: .5rem;
+    margin-left: auto;
 }
 
 .company-head-actions .button {
