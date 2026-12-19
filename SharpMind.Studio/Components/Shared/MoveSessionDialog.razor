@@ -1,6 +1,7 @@
 @using SharpMind.Studio.Services
 @inject StudioWorkspaceService Workspace
 @inject StudioChatService ChatService
+@inject WorkChatEntitlementService WorkChatLimits
 @inject NavigationManager Nav
 
 <div class="studio-dialog-backdrop">
@@ -81,6 +82,16 @@
         if (string.IsNullOrWhiteSpace(_targetPath)) return;
         try
         {
+            if (SourceIsChat)
+            {
+                var entitlement = WorkChatLimits.Get();
+                if (!entitlement.CanCreate)
+                {
+                    _status = entitlement.LimitMessage;
+                    return;
+                }
+            }
+
             Workspace.MoveSession(SourceRoot, _targetPath, SessionId);
             if (IsOpen)
             {

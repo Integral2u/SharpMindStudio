@@ -372,6 +372,7 @@ public sealed class OpenRouterSettingsStore
         document.Providers ??= [];
         foreach (RemoteProviderPreset preset in RemoteProviders.All)
         {
+            if (preset.Id == RemoteProviders.SharpMind) continue;
             if (document.Providers.ContainsKey(preset.Id)) continue;
             document.Providers[preset.Id] = new RemoteProviderProfile
             {

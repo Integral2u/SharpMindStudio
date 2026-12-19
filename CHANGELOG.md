@@ -6,6 +6,208 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.1.4.0] - 2026-12-19
+
+### Added
+
+- **1.1.4 engine handoff support.** Studio shows canonical `Q1_0`, `Q2_0` and
+  `PTQ1_0` plus the other 1-bit/ternary read formats and mixed-quant summaries.
+  Ouro and Nanbeige looped models report physical/logical layers, budget KV cache
+  by logical layers, and gate unsupported actions: CPU-only inference, Full load
+  (Streaming disabled), no training/fine-tuning/LoRA or MTP draft, and looped
+  GGUF-to-SMM conversion is refused as unverified. Speech routes through
+  `SpeechModel.Inspect`/`Open` with structured `TranscriptionResult`, model
+  capability-driven audio/TTS support, voices, language/context/VAD options and
+  a missing-VAD diagnostic. Plugin `[ToolSecret]` parameters are discovered,
+  surfaced with invalid-declaration warnings, mapped to Vault entries in Settings
+  and supplied only at call time through `IAgentBuilder.ToolSecretResolver`.
+
+- **Updated 1.1.4 handoff: SenseNova-Loop, on-device 1-bit GPU and practical IQ
+  targets.** `sensenova_loop` models show the **SenseNova Loop** family, the
+  partial-loop badge (`32 stored layers, interval [4,28) x2 (56 logical
+  executions), 2-stream mHC`) and layer details, and inherit the looped gates
+  (CPU-only, Full load, no training/LoRA/MTP). Tune estimates count only the
+  full-attention logical slots as KV cache and add the fixed DeltaNet state for
+  the other slots (SenseNova-Loop: 14 KV slots + 42 DeltaNet state slots).
+  GGUF-to-SMM conversion is enabled for every looped model (Ouro, Nanbeige and
+  SenseNova-Loop); SMM-to-GGUF export works for whole-stack Ouro/Nanbeige and
+  is refused for partial-loop/mHC SenseNova-Loop. The
+  Quantize target list adds the practical `IQ4_NL`, `IQ4_XS`, `IQ3_S` and
+  `IQ3_XXS` encoders. The seven 1-bit/ternary formats now stay on the GPU for
+  non-looped models, so no CPU-fallback notice is shown for them.
+
+- **Studio cleanup for local models and the composer.** Local model names no
+  longer fall back to GUID hashes, `models` folder names or short unusable
+  metadata: unhelpful names are replaced with the clean file stem minus the
+  quantization suffix. Architecture templates and training jobs now have a
+  settable **Loops** parameter (physical layers x loops) with the explicit
+  looped-training refusal; templates seeded from Ouro/Nanbeige keep their real
+  loop count. Chat's attach and mic buttons use icons, and the working spinner
+  sits at the end of the composer instead of between buttons.
+
+- **Paid Studio plans, session counts and Work chat limits.** Studio reads the
+  account plan summary (active sessions, Work chats, concurrent requests and
+  guest seats) and enforces the Work chat limit per plan before creating a Work
+  chat or promoting a Chat to Work: Local 3, Free 3, Studio Remote 5, Starter 10,
+  Standard 25, Pro 50, Internal unlimited. Existing Work chats stay readable
+  after a downgrade. Plan actions open the web account page with the Studio
+  Remote / Starter / Standard / Pro labels, and the hosted inference catalog,
+  balance and top-up panels appear when the server enables the `inference`
+  feature.
+
+- **Company mode.** A third workspace beside Chat and Work, with its own mission,
+  org chart and agent roster. Units nest to arbitrary depth, roles reference
+  existing agents, and each company has its own handbook, decisions, artifacts
+  and runs. Managers prepare plan drafts, the Executive Assistant consolidates,
+  and the CEO approves the first plan before execution. Work runs sequentially;
+  reports and escalations are the default timeline, with a per-company **Show all
+  activity** toggle. External access is off by default and HTML artifacts open in
+  a sandboxed preview. Offline gets one company;
+  a signed-in free account gets three and can use samples; Studio Remote gets ten
+  and personal templates; internal accounts are unlimited.
+
+- **Company templates.** A company can be saved as a local JSON template and used
+  again later. Personal templates keep the owner's model choices, include the
+  editable handbook, and remap every unit, role and agent id on import. The
+  Entertainment sample defaults every agent to Inherit and is available to
+  signed-in free accounts. No runs, decisions, artifacts or model binaries are
+  stored in a template. The wiki has a new Company guide and a playable game
+  example from the first Entertainment run.
+
+- **Company git repositories.** A company can be connected to a git repository
+  and publish its deliverables. The working copy lives in the company workspace
+  at `Repository`, so agents can write into it with relative paths. Connect
+  clones or pulls. When a run finishes, the CEO gets a **publish decision**;
+  approving it commits and pushes, and the Executive Assistant can decide when
+  autonomy allows. Each cycle gets its own folder and appends a line to the
+  repository README, so the repository becomes a catalogue. The branch is
+  optional and blank uses the repository default. The repository structure is
+  left to the company and its mission; if the units write nothing, the app stages
+  the prototype and executive report under `deliverables/<name>/`. Authentication
+  uses the machine's git credentials or SSH agent; no token is stored. The
+  Entertainment sample is now **Entertainment — Retro Arcade**, starting as
+  **SharpMind Entertainment**, with a Release unit that publishes free games.
+  Every company has its own **Use example** directive, and companies can be
+  renamed in the editor. SharpMind's own games publish to
+  [SharpMindEntertainment](https://github.com/Integral2u/SharpMindEntertainment).
+
+- **Company showcase page.** SharpMind Entertainment's GitHub Pages home is an
+  80s-style arcade with one cabinet per published game, a play link and a report
+  link, plus a link back to the SharpMind Studio wiki. A new **Showcase Curator**
+  role in the company owns the page; the CEO's publish decision commits it with
+  the game, so the showcase grows without replacing earlier entries. The Company
+  wiki now links to the live arcade.
+
+- **Post updates for a completed cycle.** The Final product panel now has a
+  **Post update to this cycle** box. It creates a focused update run with
+  Engineering, QA and the Showcase Curator, reuses the existing
+  `deliverables/<game>` folder, replaces the game and report, keeps a single
+  README entry and updates the existing showcase card in place. It does not
+  create a new game folder.
+
+- **Company console layout.** The company page now has a pinned CEO and Executive
+  office strip with a horizontal team carousel. Clicking a team opens its task,
+  artifacts and a team-specific guidance box; the Executive office box sends
+  guidance to the remaining units or opens the company editor. Pending decisions
+  sit directly under the run status. Timeline and artifacts are collapsible. The
+  Welcome page mode cards fit on one row and are taller. A role call that times
+  out becomes a CEO retry/skip/stop decision instead of failing the whole run.
+  The Executive office also has a **standing instruction** box that appends a
+  permanent rule to the handbook; the Executive Assistant and every unit apply it
+  on every task. Next-cycle planning automatically includes the previous QA
+  report. Each team detail has a collapsible activity feed and a live line for the
+  role currently working.
+
+- **Company autonomy and alignment.** Every run now starts at a CEO gate by
+  default, and a company can opt into Executive Assistant autonomy for run starts
+  and failed units. Autonomy only applies when the Executive Assistant's authority
+  is **Decide**; external access and spend still go to the CEO. Any unit can pause
+  for a CEO checkpoint; approving it locks the concept for later units. Later
+  units receive earlier summaries, artifact paths, short excerpts, the locked
+  concept and CEO guidance, and are told not to invent a divergent concept. Empty
+  answers are failures. A failed unit produces a decision: retry once, skip, stop,
+  or ask the CEO. The CEO can interrupt after the current unit, send guidance,
+  edit the company while paused, and resume. Units carry free-text acceptance
+  criteria plus an optional checklist, and the timeline and unit cards show
+  delivered, retried, skipped and failed quality states.
+
+- **The assistant knows the date and time.** Every Chat and Work turn now carries
+  the current local date, time and time zone, plus UTC, in the system prompt.
+  `GetCurrentDateTime` is available in Chat as well as Work for an exact time
+  later in a long conversation, and is allowed by default because it is
+  read-only.
+
+- **Company agent chat.** Each team detail now has an **Agent chat** log beside the
+  activity feed. It shows the task, each finished assistant turn, the provider's
+  reasoning when it streams separately, every tool call with its arguments, and
+  every tool result. While a role is still streaming, a **Live** card shows the
+  text and reasoning being written. The log is stored per run and unit under
+  `Artifacts`, so it survives a reload; the raw system prompt is never stored.
+  The Executive office shows the same log for the Executive Assistant.
+
+- **SharpMind Arcade desktop app.** A new WPF + WebView2 shell in the solution
+  opens the live Retro Arcade showcase and shows the cabinet selection, with a
+  permanent header (back to cabinets, controller mapping, Support, Open on web).
+  On the cabinet selection the D-pad/left stick moves a lime highlight and A or
+  Start launches the selected game; Back/View returns to the cabinet selection
+  from any game. **Controls** maps standard controller buttons to keyboard keys
+  (Space, Enter, R, P, Esc or None), while the clickable **PAD / NO PAD** status
+  opens the separate **Pad** mapping window that assigns physical XInput
+  buttons (A, B, X, Y, Start/Menu, Back/Select, LB or RB) to the logical A, B,
+  X, Y, Start and Back actions. Directions stay fixed as D-pad/left stick to
+  arrow keys. Both mappings are remembered in
+  `%LOCALAPPDATA%\SharpMind\Arcade\controls.json`. Keyboard and pad stay usable together:
+  header buttons do not take keyboard focus and focus returns to the game after
+  navigation, closing the mapping window and window activation. App-mode styling
+  is injected before the home page's first paint and the loading overlay waits
+  until the cabinet script has run, so the full showcase never flashes; a slim
+  one-line `THE ARCADE THAT BUILDS ITSELF.` banner heads the cabinet view. The
+  app has its own neon joystick icon (`SharpMind.Arcade.ico`, generated by
+  `scripts\ArcadeMark.ps1`) for the executable and Store tiles. Includes a Store
+  MSIX build script (`scripts\build-arcade-msix.ps1`).
+
+### Changed
+
+- **The unenforced spend limit is hidden.** The company header no longer shows a
+  spend limit. The budget fields stay in the company data for a later release,
+  when enforcement lands.
+- **The untested Software team sample was removed.** The Entertainment sample now
+  ends at QA and the CEO publish decision, and it no longer carries a
+  repository-specific Release Manager. A sample has no repository, and a
+  showcase/release agent cannot work without one; connect a repository and add a
+  showcase agent if you want automated updates. The sample now uses the same
+  40-call review budget as the default.
+
+### Fixed
+
+- **Company role runs no longer fail while another part of the run is saving.**
+  Status snapshots and the run loop could write the same JSON file at once, and
+  both used one `run.json.tmp` path, so the slower move raised `Access to the
+  path is denied`. Writes now use a unique temp file, hold a process lock, retry
+  a transient lock, and a failed activity snapshot no longer aborts the agent
+  turn. Each role also honours a tool-call budget, then finishes as text instead
+  of looping until the timeout.
+- **Large company builds are no longer cut off at ten minutes.** A single-file game
+  can stream for longer than the old cap, and the Engineering role was killed
+  while it was still writing. A role now gets 25 minutes, every timeout is written
+  to the company error log, and the live chat shows what the role was doing before
+  the timeout.
+- **Review roles no longer run out of tool calls before writing.** QA spent its
+  twenty calls reading the build and then could not save the report. The default
+  per-role cap and new seeded company agents now allow forty calls; an existing
+  agent's **Max tool calls** can be raised in the company editor.
+- **A locked unit concept starts at the recommendation.** An ideation report often
+  opens with a note about a missing artifact or a prior-work conflict, and the
+  old extraction locked that note as the concept. It now starts at the
+  recommendation or selected-concept section, so every later unit sees the
+  chosen game first.
+- **Delete needs a deliberate yes.** Deleting a company or a run now opens a red
+  confirmation with **Yes, delete** and **No, keep it**. Enter does not confirm a
+  destructive dialog, and **No, keep it** is focused first.
+- **The company console stays live during a run.** Approving a plan or a
+  checkpoint no longer blocks the page, so guidance, pause and stop remain usable
+  while the units work.
+
 ## [1.1.3.0] - 2026-12-05
 
 ### Added

@@ -2,6 +2,7 @@ using SharpMind.Studio.Contracts.Auth;
 using SharpMind.Studio.Contracts.Billing;
 using SharpMind.Studio.Contracts.Contexts;
 using SharpMind.Studio.Contracts.Guests;
+using SharpMind.Studio.Contracts.Inference;
 using SharpMind.Studio.Contracts.Instances;
 using SharpMind.Studio.Contracts.Invitations;
 
@@ -100,6 +101,55 @@ public sealed class RegistrySession
     /// <summary>Start a checkout and return the URL to open.</summary>
     public Task<string?> CreateCheckoutUrlAsync(CancellationToken cancellationToken = default) =>
         _client.CreateCheckoutAsync(cancellationToken);
+
+    /// <summary>Start a checkout for a specific plan and return the URL to open.</summary>
+    public Task<string?> CreateCheckoutUrlAsync(string plan, CancellationToken cancellationToken = default) =>
+        _client.CreateCheckoutAsync(plan, cancellationToken);
+
+    /// <summary>Change the subscription plan without going through the portal.</summary>
+    public Task<BillingChangeResponse?> ChangePlanAsync(
+        string plan,
+        CancellationToken cancellationToken = default) =>
+        _client.ChangePlanAsync(plan, cancellationToken);
+
+    /// <summary>Schedule or resume cancellation at period end.</summary>
+    public Task<BillingChangeResponse?> CancelPlanAsync(
+        bool cancel = true,
+        CancellationToken cancellationToken = default) =>
+        _client.CancelPlanAsync(cancel, cancellationToken);
+
+    /// <summary>Hosted inference credit, or null when it is unavailable.</summary>
+    public Task<decimal?> GetInferenceBalanceAsync(CancellationToken cancellationToken = default) =>
+        _client.GetInferenceBalanceAsync(cancellationToken);
+
+    /// <summary>Hosted inference credit and tier, or null when it is unavailable.</summary>
+    public Task<HostedBalance?> GetInferenceBalanceInfoAsync(
+        CancellationToken cancellationToken = default) =>
+        _client.GetInferenceBalanceInfoAsync(cancellationToken);
+
+    /// <summary>Recent hosted inference usage, or null when it is unavailable.</summary>
+    public Task<HostedUsageResponse?> GetInferenceUsageAsync(
+        int limit = 50,
+        CancellationToken cancellationToken = default) =>
+        _client.GetInferenceUsageAsync(limit, cancellationToken);
+
+    /// <summary>Monthly hosted inference usage, or null when it is unavailable.</summary>
+    public Task<HostedMonthlyUsageResponse?> GetInferenceMonthlyUsageAsync(
+        int months = 6,
+        CancellationToken cancellationToken = default) =>
+        _client.GetInferenceMonthlyUsageAsync(months, cancellationToken);
+
+    /// <summary>Start a Stripe top-up for inference credit and return the URL to open.</summary>
+    public Task<string?> CreateInferenceTopUpAsync(
+        decimal amount,
+        CancellationToken cancellationToken = default) =>
+        _client.CreateInferenceTopUpAsync(amount, cancellationToken);
+
+    /// <summary>Start a top-up and report whether it was a simulated test credit.</summary>
+    public Task<HostedTopUpResult?> CreateInferenceTopUpResultAsync(
+        decimal amount,
+        CancellationToken cancellationToken = default) =>
+        _client.CreateInferenceTopUpResultAsync(amount, cancellationToken);
 
     /// <summary>Open the billing portal and return the URL to open.</summary>
     public Task<string?> CreatePortalUrlAsync(CancellationToken cancellationToken = default) =>

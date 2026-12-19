@@ -179,7 +179,12 @@ public partial class MainWindow : Window
         menu.Items.Add(new WinForms.ToolStripSeparator());
         menu.Items.Add("Exit", null, (_, _) => BeginExit());
         _tray.ContextMenuStrip = menu;
-        _tray.DoubleClick += (_, _) => ShowFromTray();
+
+        // Left-click opens the window. Right-click stays with the context menu.
+        _tray.MouseClick += (_, e) =>
+        {
+            if (e.Button == WinForms.MouseButtons.Left) ShowFromTray();
+        };
     }
 
     private static Drawing.Icon LoadTrayIcon()

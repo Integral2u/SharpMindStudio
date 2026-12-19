@@ -7,6 +7,7 @@ using SharpMind.Studio.Contracts.Billing;
 using SharpMind.Studio.Contracts.Contexts;
 using SharpMind.Studio.Contracts.Errors;
 using SharpMind.Studio.Contracts.Guests;
+using SharpMind.Studio.Contracts.Inference;
 using SharpMind.Studio.Contracts.Instances;
 using SharpMind.Studio.Contracts.Invitations;
 
@@ -19,6 +20,8 @@ public sealed class RegistryClient
 
     private readonly HttpClient _http;
     private readonly ITokenStore _tokens;
+    private readonly SemaphoreSlim _refreshGate = new(1, 1);
+    private DateTimeOffset? _accessExpiresAt;
 
     /// <summary>Create the client.</summary>
     public RegistryClient(HttpClient http, RegistryOptions options, ITokenStore tokens)
@@ -37,30 +40,63 @@ public sealed class RegistryClient
             .ConfigureAwait(false);
 
         TokenResponse tokens = await ReadAsync<TokenResponse>(response, cancellationToken).ConfigureAwait(false);
-        _tokens.Save(tokens.AccessToken, tokens.RefreshToken);
+        SaveTokens(tokens);
         return tokens;
     }
 
-    /// <summary>Exchange the refresh token. Returns false when the session is over.</summary>
+    /// <summary>
+    /// Exchange the refresh token. Returns false when the session is over.
+    /// Refreshes are serialized so a rotated refresh token is never replayed by
+    /// two overlapping calls.
+    /// </summary>
     public async Task<bool> TryRefreshAsync(CancellationToken cancellationToken = default)
     {
-        string? refresh = _tokens.RefreshToken;
-        if (string.IsNullOrEmpty(refresh))
-            return false;
-
-        using HttpResponseMessage response = await _http
-            .PostAsJsonAsync("v1/auth/refresh", new RefreshRequest(refresh), Json, cancellationToken)
-            .ConfigureAwait(false);
-
-        if (!response.IsSuccessStatusCode)
+        await _refreshGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
         {
-            _tokens.Clear();
+            string? refresh = _tokens.RefreshToken;
+            if (string.IsNullOrEmpty(refresh))
+                return false;
+
+            using HttpResponseMessage response = await _http
+                .PostAsJsonAsync("v1/auth/refresh", new RefreshRequest(refresh), Json, cancellationToken)
+                .ConfigureAwait(false);
+
+            if (!response.IsSuccessStatusCode)
+            {
+                _tokens.Clear();
+                _accessExpiresAt = null;
+                return false;
+            }
+
+            TokenResponse tokens = (await ReadAsync<TokenResponse>(response, cancellationToken).ConfigureAwait(false))!;
+            SaveTokens(tokens);
+            return true;
+        }
+        finally
+        {
+            _refreshGate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Ensure the access token will outlive the next few minutes. Hosted
+    /// inference sends this token directly, so a chat turn must not start on a
+    /// token that is about to expire. On first use in a process the expiry is
+    /// unknown, so the token is refreshed once.
+    /// </summary>
+    public async Task<bool> EnsureFreshAccessTokenAsync(CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(_tokens.AccessToken))
             return false;
+
+        if (_accessExpiresAt is { } expires
+            && expires - DateTimeOffset.UtcNow > TimeSpan.FromMinutes(2))
+        {
+            return true;
         }
 
-        TokenResponse tokens = (await ReadAsync<TokenResponse>(response, cancellationToken).ConfigureAwait(false))!;
-        _tokens.Save(tokens.AccessToken, tokens.RefreshToken);
-        return true;
+        return await TryRefreshAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Sign out on the server and forget the tokens locally.</summary>
@@ -208,9 +244,124 @@ public sealed class RegistryClient
             : new Dictionary<string, Contracts.Features.FeatureState>(payload.Features, StringComparer.Ordinal);
     }
 
+    /// <summary>Hosted inference balance, or null when unavailable.</summary>
+    public async Task<decimal?> GetInferenceBalanceAsync(CancellationToken cancellationToken = default) =>
+        (await GetInferenceBalanceInfoAsync(cancellationToken).ConfigureAwait(false))?.Balance;
+
+    /// <summary>Hosted inference credit and tier, or null when unavailable.</summary>
+    public async Task<HostedBalance?> GetInferenceBalanceInfoAsync(
+        CancellationToken cancellationToken = default)
+    {
+        using HttpResponseMessage response = await SendAsync(
+            HttpMethod.Get, "inference/v1/me/balance", null, cancellationToken).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode)
+            return null;
+
+        return await response.Content
+            .ReadFromJsonAsync<HostedBalance>(Json, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Recent hosted inference usage, or null when unavailable.</summary>
+    public async Task<HostedUsageResponse?> GetInferenceUsageAsync(
+        int limit = 50,
+        CancellationToken cancellationToken = default)
+    {
+        int safeLimit = Math.Clamp(limit, 1, 500);
+        using HttpResponseMessage response = await SendAsync(
+            HttpMethod.Get,
+            $"inference/v1/me/usage?limit={safeLimit}",
+            null,
+            cancellationToken).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode)
+            return null;
+
+        return await response.Content
+            .ReadFromJsonAsync<HostedUsageResponse>(Json, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Monthly hosted inference usage, or null when unavailable.</summary>
+    public async Task<HostedMonthlyUsageResponse?> GetInferenceMonthlyUsageAsync(
+        int months = 6,
+        CancellationToken cancellationToken = default)
+    {
+        int safeMonths = Math.Clamp(months, 1, 24);
+        using HttpResponseMessage response = await SendAsync(
+            HttpMethod.Get,
+            $"inference/v1/me/usage/monthly?months={safeMonths}",
+            null,
+            cancellationToken).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode)
+            return null;
+
+        return await response.Content
+            .ReadFromJsonAsync<HostedMonthlyUsageResponse>(Json, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Start a Stripe checkout for inference credit and return the URL.</summary>
+    public async Task<string?> CreateInferenceTopUpAsync(
+        decimal amount,
+        CancellationToken cancellationToken = default) =>
+        (await CreateInferenceTopUpResultAsync(amount, cancellationToken).ConfigureAwait(false))?.Url;
+
+    /// <summary>Start a top-up and report whether it was a simulated test credit.</summary>
+    public async Task<HostedTopUpResult?> CreateInferenceTopUpResultAsync(
+        decimal amount,
+        CancellationToken cancellationToken = default)
+    {
+        using HttpResponseMessage response = await SendAsync(
+            HttpMethod.Post, "inference/v1/me/topup", new { amount }, cancellationToken).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode)
+            return null;
+
+        return await response.Content
+            .ReadFromJsonAsync<HostedTopUpResult>(Json, cancellationToken).ConfigureAwait(false);
+    }
+
+    private sealed record TopUpResponse(string Url);
+
     /// <summary>Start a Stripe checkout; returns the URL to open.</summary>
     public Task<string?> CreateCheckoutAsync(CancellationToken cancellationToken = default) =>
-        PostForUrlAsync("v1/billing/checkout", cancellationToken);
+        CreateCheckoutAsync(null, cancellationToken);
+
+    /// <summary>Start a Stripe checkout for a plan (remote, starter, standard or pro).</summary>
+    public Task<string?> CreateCheckoutAsync(string? plan, CancellationToken cancellationToken = default) =>
+        PostForUrlAsync(
+            string.IsNullOrWhiteSpace(plan)
+                ? "v1/billing/checkout"
+                : $"v1/billing/checkout?plan={Uri.EscapeDataString(plan.Trim().ToLowerInvariant())}",
+            cancellationToken);
+
+    /// <summary>Change the subscription to another plan; null on failure.</summary>
+    public async Task<BillingChangeResponse?> ChangePlanAsync(
+        string plan,
+        CancellationToken cancellationToken = default)
+    {
+        using HttpResponseMessage response = await SendAsync(
+            HttpMethod.Post,
+            "v1/billing/change-plan",
+            new ChangePlanRequest(plan),
+            cancellationToken).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode)
+            return null;
+        return await response.Content.ReadFromJsonAsync<BillingChangeResponse>(Json, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>Schedule or resume cancellation at period end; null on failure.</summary>
+    public async Task<BillingChangeResponse?> CancelPlanAsync(
+        bool cancel = true,
+        CancellationToken cancellationToken = default)
+    {
+        using HttpResponseMessage response = await SendAsync(
+            HttpMethod.Post,
+            "v1/billing/cancel",
+            new CancelPlanRequest(cancel),
+            cancellationToken).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode)
+            return null;
+        return await response.Content.ReadFromJsonAsync<BillingChangeResponse>(Json, cancellationToken)
+            .ConfigureAwait(false);
+    }
 
     /// <summary>Open the billing portal; returns the URL to open.</summary>
     public Task<string?> CreatePortalAsync(CancellationToken cancellationToken = default) =>
@@ -291,6 +442,13 @@ public sealed class RegistryClient
         }
 
         return response;
+    }
+
+    private void SaveTokens(TokenResponse tokens)
+    {
+        _tokens.Save(tokens.AccessToken, tokens.RefreshToken);
+        _accessExpiresAt = DateTimeOffset.UtcNow.AddSeconds(
+            Math.Max(tokens.ExpiresIn, 60));
     }
 
     private static async Task<T> ReadAsync<T>(HttpResponseMessage response, CancellationToken cancellationToken)

@@ -49,7 +49,11 @@
         </div>
         <div class="field">
             <label class="field-label" for="job-layers">Layers</label>
-            <input id="job-layers" title="Number of transformer blocks. More layers add capacity and slow every step." class="input" type="number" min="1" @bind="Job.NumLayers" />
+            <input id="job-layers" title="Number of physical transformer blocks. More layers add capacity and slow every step." class="input" type="number" min="1" @bind="Job.NumLayers" />
+        </div>
+        <div class="field">
+            <label class="field-label" for="job-loops">Loops</label>
+            <input id="job-loops" title="Repeat count of the physical decoder stack (num_loops). 1 is a standard transformer; looped-training is not supported in 1.1.4." class="input" type="number" min="1" max="64" @bind="Job.NumLoops" />
         </div>
         <div class="field">
             <label class="field-label" for="job-heads">Heads</label>
@@ -456,7 +460,7 @@
     <div>
         <span class="eyebrow">Architecture</span>
         <strong>@(Job.ArchitecturePreset ?? "custom")</strong>
-        <span class="small faint mono">H@(Job.HiddenDim) - L@(Job.NumLayers)</span>
+        <span class="small faint mono">H@(Job.HiddenDim) - L@(Job.NumLayers)@(Job.NumLoops > 1 ? $" x{Job.NumLoops} loops ({Job.NumLayers * Job.NumLoops} logical)" : "")</span>
     </div>
     <div>
         <span class="eyebrow">Parameters</span>

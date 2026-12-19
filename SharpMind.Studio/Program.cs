@@ -4,6 +4,7 @@ using SharpMind.Studio.Components;
 using SharpMind.Studio.Registry;
 using SharpMind.Studio.Services;
 using SharpMind.Studio.Services.Chat;
+using SharpMind.Studio.Services.Company;
 using SharpMind.Studio.Core.Storage;
 using SharpMind.Studio.Core.Sharing;
 using SharpMind.Studio.Core.Compute;
@@ -11,6 +12,7 @@ using SharpMind.Studio.Core.A2ui;
 using SharpMind.Studio.Core.Gateway;
 using SharpMind.Studio.Core.HuggingFace;
 using SharpMind.Studio.Core.OpenRouter;
+using SharpMind.Studio.Services.HostedInference;
 using Yarp.ReverseProxy.Forwarder;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -61,6 +63,14 @@ builder.Services.AddSingleton(sp => new RegistryClient(
     sp.GetRequiredService<RegistryOptions>(),
     sp.GetRequiredService<ITokenStore>()));
 builder.Services.AddSingleton<RegistrySession>();
+builder.Services.Configure<HostedInferenceOptions>(
+    builder.Configuration.GetSection("Studio:HostedInference"));
+builder.Services.AddHttpClient(HostedInferenceService.HttpClientName, client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(30);
+});
+builder.Services.AddSingleton<HostedInferenceService>();
+builder.Services.AddHostedService<HostedInferenceRefreshService>();
 builder.Services.AddSingleton<InstanceKeyStore>();
 builder.Services.AddSingleton<InstancePresenceService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<InstancePresenceService>());
@@ -105,6 +115,15 @@ builder.Services.AddSingleton<MarkdownService>();
 builder.Services.AddSingleton<SystemWorkSkillsService>();
 builder.Services.AddScoped<StudioAgentService>();
 builder.Services.AddScoped<StudioAgentRunner>();
+builder.Services.AddScoped<SharpMind.Studio.Services.Company.CompanyAgentInvoker>();
+builder.Services.AddScoped<SharpMind.Studio.Services.Company.ICompanyAgentInvoker>(services =>
+    services.GetRequiredService<SharpMind.Studio.Services.Company.CompanyAgentInvoker>());
+builder.Services.AddSingleton<SharpMind.Studio.Services.Company.CompanyRunService>();
+builder.Services.AddSingleton<SharpMind.Studio.Services.Company.CompanyEntitlementService>();
+builder.Services.AddScoped<SharpMind.Studio.Services.WorkChatEntitlementService>();
+builder.Services.AddSingleton<SharpMind.Studio.Services.Company.CompanyRepositoryService>();
+builder.Services.AddSingleton<SharpMind.Studio.Services.Company.ICompanyRepositoryPublisher>(services =>
+    services.GetRequiredService<SharpMind.Studio.Services.Company.CompanyRepositoryService>());
 builder.Services.AddSingleton<GatewayService>();
 builder.Services.AddSingleton<GatewayRateLimiter>();
 builder.Services.AddHttpForwarder();
@@ -124,6 +143,9 @@ builder.Services.AddSingleton(_ =>
         SharpMind.Studio.Core.Storage.StudioPaths.VaultKeyFile));
 builder.Services.AddSingleton<SharpMind.Studio.Core.Vault.ISecretResolver>(services =>
     services.GetRequiredService<SharpMind.Studio.Core.Vault.VaultStore>());
+builder.Services.AddSingleton(_ =>
+    new SharpMind.Studio.Core.Vault.ToolSecretGrantStore(
+        SharpMind.Studio.Core.Storage.StudioPaths.ToolSecretsFile));
 builder.Services.AddScoped<VaultUsageService>();
 builder.Services.AddSingleton<McpRuntimeCheckService>();
 builder.Services.AddSingleton(_ =>
@@ -212,6 +234,7 @@ app.UseAntiforgery();
 app.MapStaticAssets();
 app.MapGatewayEndpoints();
 app.MapComputeEndpoints();
+app.MapCompanyEndpoints();
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
 

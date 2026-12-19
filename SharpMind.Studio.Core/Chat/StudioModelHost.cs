@@ -210,9 +210,10 @@ public sealed class StudioModelHost : IDisposable
         if (tokenizer is null)
             throw new NotSupportedException("The model has no embedded tokenizer; Chat needs one.");
 
-        LoadMode loadMode = profile.LoadMode.Equals("Streaming", StringComparison.OrdinalIgnoreCase)
-            ? LoadMode.Streaming
-            : LoadMode.Full;
+        bool wantsStreaming = profile.LoadMode.Equals("Streaming", StringComparison.OrdinalIgnoreCase);
+        LoopedModelPolicy.EnsureStreamingSupported(config, wantsStreaming);
+        LoopedModelPolicy.EnsureMtpSupported(config);
+        LoadMode loadMode = wantsStreaming ? LoadMode.Streaming : LoadMode.Full;
         HardwareTier hardware = Enum.TryParse(profile.HardwareTier, ignoreCase: true, out HardwareTier tier)
             ? tier
             : HardwareTier.Auto;

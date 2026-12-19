@@ -1,9 +1,13 @@
 @using SharpMind.Studio.Registry
+@using SharpMind.Studio.Services.HostedInference
 @using Microsoft.AspNetCore.Components.Web
 @implements IDisposable
 @inject RegistrySession Session
+@inject RegistryOptions Options
 @inject InstancePresenceService Presence
+@inject HostedInferenceService Hosted
 @inject NavigationManager Navigation
+@inject IJSRuntime JS
 
 <span class="presence-chip"
       tabindex="-1"
@@ -26,13 +30,17 @@
                 </span>
 
                 <button type="button" class="presence-menu-item" @onmousedown="OpenAccount">Account settings</button>
-                @if (Session.Plan?.Tier is "paid")
+                @if (Hosted.IsEnabled)
                 {
-                    <button type="button" class="presence-menu-item" @onmousedown="ManageBillingAsync">Manage or cancel plan</button>
+                    <button type="button" class="presence-menu-item" @onmousedown="OpenUsage">Usage &amp; credit</button>
+                }
+                @if (Session.Plan?.Tier is "paid" or "remote" or "starter" or "standard" or "pro")
+                {
+                    <button type="button" class="presence-menu-item" @onmousedown="ManageBillingAsync">Manage or change plan</button>
                 }
                 else if (Session.Plan?.Tier is "free")
                 {
-                    <button type="button" class="presence-menu-item" @onmousedown="ManageBillingAsync">Upgrade plan</button>
+                    <button type="button" class="presence-menu-item" @onmousedown="ManageBillingAsync">Choose a plan</button>
                 }
                 <button type="button" class="presence-menu-item" @onmousedown="SignOutAsync">Sign out</button>
             }
@@ -127,25 +135,24 @@
         Navigation.NavigateTo("/settings?tab=account");
     }
 
+    private void OpenUsage()
+    {
+        _menuOpen = false;
+        Navigation.NavigateTo("/account");
+    }
+
     private async Task ManageBillingAsync()
     {
         _menuOpen = false;
 
         try
         {
-            string? url = Session.Plan?.Tier is "paid"
-                ? await Session.CreatePortalUrlAsync()
-                : await Session.CreateCheckoutUrlAsync();
-
-            if (string.IsNullOrWhiteSpace(url))
-            {
-                Navigation.NavigateTo("/settings?tab=account");
-                return;
-            }
-
-            Navigation.NavigateTo(url, forceLoad: true);
+            await JS.InvokeVoidAsync(
+                "open",
+                $"{Options.BaseUrl.TrimEnd('/')}/account?web=1",
+                "_blank");
         }
-        catch
+        catch (Exception)
         {
             Navigation.NavigateTo("/settings?tab=account");
         }

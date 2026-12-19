@@ -52,3 +52,16 @@ public sealed record AccountSummary(
     string Tier,
     string Role,
     string? OwnerHandle = null);
+
+/// <summary>One signed-in account session (one deterministic client family).</summary>
+public sealed record ActiveSessionSummary(
+    string Id,
+    string? Ip,
+    DateTimeOffset IssuedAt,
+    bool Current);
+
+/// <summary>Active signed-in sessions and the account's plan allowance.</summary>
+public sealed record SessionsResponse(
+    int MaxSessions,
+    int Used,
+    IReadOnlyList<ActiveSessionSummary> Sessions);

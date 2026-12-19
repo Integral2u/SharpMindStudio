@@ -14,10 +14,12 @@ public sealed record VaultUsage(string SecretName, string Where);
 public sealed class VaultUsageService
 {
     private readonly McpSettingsStore _mcp;
+    private readonly ToolSecretGrantStore? _toolSecrets;
 
-    public VaultUsageService(McpSettingsStore mcp)
+    public VaultUsageService(McpSettingsStore mcp, ToolSecretGrantStore? toolSecrets = null)
     {
         _mcp = mcp;
+        _toolSecrets = toolSecrets;
     }
 
     public IReadOnlyList<VaultUsage> Find(string name)
@@ -46,6 +48,15 @@ public sealed class VaultUsageService
             {
                 if (Uses(value, name))
                     uses.Add(new VaultUsage(name, $"MCP {server.Name} (header {header})"));
+            }
+        }
+
+        if (_toolSecrets is not null)
+        {
+            foreach (ToolSecretGrant grant in _toolSecrets.Grants)
+            {
+                if (string.Equals(grant.VaultEntry, name, StringComparison.OrdinalIgnoreCase))
+                    uses.Add(new VaultUsage(name, $"Tool secret '{grant.KeyName}' (plugin grant)"));
             }
         }
 

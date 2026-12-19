@@ -13,6 +13,11 @@
         <span class="faint small mono">@Model.FileName</span>
     </div>
     <div class="panel-body stack">
+        <span class="faint small mono" title="@Model.QuantizationTooltip">@Model.QuantizationSummary</span>
+        @if (Model.IsLooped)
+        {
+            <div class="small" style="color: var(--warn);">@Model.LoopedSummary</div>
+        }
         <p class="small faint">Tune is measured: it loads the model, runs each preset briefly, and records generator/cache speed. Work also runs a tool probe.</p>
 
         <div class="row">

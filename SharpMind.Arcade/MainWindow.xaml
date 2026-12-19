@@ -1,0 +1,265 @@
+<Window x:Class="SharpMind.Arcade.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+        xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
+        Title="SharpMind Arcade"
+        Width="900"
+        Height="600"
+        MinWidth="900"
+        MinHeight="600"
+        WindowStyle="SingleBorderWindow"
+        ResizeMode="CanResize"
+        WindowStartupLocation="CenterScreen"
+        Background="#08080B"
+        Closing="OnClosing"
+        StateChanged="OnStateChanged">
+    <shell:WindowChrome.WindowChrome>
+        <shell:WindowChrome CaptionHeight="0"
+                            ResizeBorderThickness="6"
+                            GlassFrameThickness="0"
+                            CornerRadius="0"
+                            UseAeroCaptionButtons="False" />
+    </shell:WindowChrome.WindowChrome>
+    <Window.Resources>
+        <SolidColorBrush x:Key="ArcadeBg" Color="#08080B" />
+        <SolidColorBrush x:Key="HeaderBg" Color="#0B0C11" />
+        <SolidColorBrush x:Key="PanelBg" Color="#141822" />
+        <SolidColorBrush x:Key="LineBrush" Color="#2A2F3D" />
+        <SolidColorBrush x:Key="BoneBrush" Color="#EDE6D6" />
+        <SolidColorBrush x:Key="AshBrush" Color="#8A8194" />
+        <SolidColorBrush x:Key="AmberBrush" Color="#FFB020" />
+        <SolidColorBrush x:Key="LimeBrush" Color="#86E63C" />
+        <SolidColorBrush x:Key="CoralBrush" Color="#FF5C6B" />
+        <SolidColorBrush x:Key="CyanBrush" Color="#00E5FF" />
+
+        <Style x:Key="ArcadeButton" TargetType="Button">
+            <Setter Property="Foreground" Value="{StaticResource BoneBrush}" />
+            <Setter Property="BorderBrush" Value="{StaticResource LineBrush}" />
+            <Setter Property="Background" Value="{StaticResource HeaderBg}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="10,0" />
+            <Setter Property="Height" Value="28" />
+            <Setter Property="Margin" Value="6,0,0,0" />
+            <Setter Property="FontFamily" Value="Consolas" />
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="FontWeight" Value="Bold" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Chrome"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="2"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center"
+                                              VerticalAlignment="Center"
+                                              RecognizesAccessKey="False" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Chrome" Property="Background" Value="{StaticResource PanelBg}" />
+                                <Setter Property="Foreground" Value="{StaticResource BoneBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Chrome" Property="Background" Value="#1E2430" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.4" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="CaptionButton" TargetType="Button">
+            <Setter Property="Width" Value="44" />
+            <Setter Property="Height" Value="46" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="{StaticResource AshBrush}" />
+            <Setter Property="FontFamily" Value="Consolas" />
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Chrome" Background="{TemplateBinding Background}">
+                            <ContentPresenter HorizontalAlignment="Center"
+                                              VerticalAlignment="Center"
+                                              RecognizesAccessKey="False" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Chrome" Property="Background" Value="{StaticResource PanelBg}" />
+                                <Setter Property="Foreground" Value="{StaticResource BoneBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="46" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <Border Grid.Row="0"
+                Background="{StaticResource HeaderBg}"
+                BorderBrush="{StaticResource LineBrush}"
+                BorderThickness="0,0,0,1"
+                MouseLeftButtonDown="OnHeaderMouseDown">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Grid.Column="0"
+                            Orientation="Horizontal"
+                            VerticalAlignment="Center"
+                            Margin="8,0,0,0">
+                    <Button x:Name="BackButton"
+                            Content="&#x2039; CABINETS"
+                            Click="OnBackClick"
+                            Style="{StaticResource ArcadeButton}"
+                            Foreground="{StaticResource LimeBrush}"
+                            BorderBrush="{StaticResource LimeBrush}"
+                            Focusable="False"
+                            ToolTip="Back to cabinet selection" />
+                    <StackPanel Orientation="Horizontal"
+                                VerticalAlignment="Center"
+                                Margin="16,0,0,0">
+                        <TextBlock Text="SHARPMIND"
+                                   Foreground="{StaticResource AmberBrush}"
+                                   FontFamily="Consolas"
+                                   FontSize="16"
+                                   FontWeight="Bold"
+                                   VerticalAlignment="Center" />
+                        <TextBlock Text="ARCADE"
+                                   Foreground="{StaticResource BoneBrush}"
+                                   FontFamily="Consolas"
+                                   FontSize="11"
+                                   FontWeight="Bold"
+                                   Margin="8,4,0,0"
+                                   VerticalAlignment="Center" />
+                    </StackPanel>
+                </StackPanel>
+
+                <StackPanel Grid.Column="2"
+                            Orientation="Horizontal"
+                            VerticalAlignment="Center"
+                            Margin="0,0,8,0">
+                    <Button x:Name="PadButton"
+                            Click="OnPadClick"
+                            Style="{StaticResource ArcadeButton}"
+                            Background="Transparent"
+                            BorderBrush="Transparent"
+                            Padding="8,0"
+                            Margin="0,0,4,0"
+                            Focusable="False"
+                            ToolTip="Controller status - open pad button mapping">
+                        <TextBlock x:Name="PadStatus"
+                                   Text="NO PAD"
+                                   Foreground="{StaticResource AshBrush}"
+                                   FontFamily="Consolas"
+                                   FontSize="10"
+                                   FontWeight="Bold"
+                                   VerticalAlignment="Center" />
+                    </Button>
+                    <Button x:Name="ControlsButton"
+                            Content="CONTROLS"
+                            Click="OnControlsClick"
+                            Style="{StaticResource ArcadeButton}"
+                            Foreground="{StaticResource CyanBrush}"
+                            BorderBrush="#1F6F78"
+                            Focusable="False"
+                            ToolTip="Map controller buttons to keyboard keys" />
+                    <Button x:Name="SupportButton"
+                            Content="&#x2665; SUPPORT"
+                            Click="OnSupportClick"
+                            Style="{StaticResource ArcadeButton}"
+                            Foreground="{StaticResource CoralBrush}"
+                            BorderBrush="{StaticResource CoralBrush}"
+                            Focusable="False"
+                            ToolTip="Sponsor SharpMind" />
+                    <Button x:Name="OpenWebButton"
+                            Content="OPEN ON WEB &#x2197;"
+                            Click="OnOpenWebClick"
+                            Style="{StaticResource ArcadeButton}"
+                            Focusable="False"
+                            ToolTip="Open the current page in your browser" />
+                </StackPanel>
+
+                <StackPanel Grid.Column="3" Orientation="Horizontal">
+                    <Button Content="&#x2013;"
+                            Style="{StaticResource CaptionButton}"
+                            Click="OnMinimizeClick"
+                            Focusable="False"
+                            ToolTip="Minimize" />
+                    <Button Content="&#x25A1;"
+                            Style="{StaticResource CaptionButton}"
+                            Click="OnMaximizeClick"
+                            Focusable="False"
+                            ToolTip="Maximize" />
+                    <Button Content="&#x2715;"
+                            Style="{StaticResource CaptionButton}"
+                            Click="OnCloseClick"
+                            Focusable="False"
+                            ToolTip="Close" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <Grid Grid.Row="1">
+            <wv2:WebView2 x:Name="Browser"
+                          HorizontalAlignment="Stretch"
+                          VerticalAlignment="Stretch" />
+
+            <Grid x:Name="Overlay" Background="{StaticResource ArcadeBg}">
+                <StackPanel HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            MaxWidth="560"
+                            Margin="24">
+                    <TextBlock Text="SHARPMIND"
+                               Foreground="{StaticResource AmberBrush}"
+                               FontFamily="Consolas"
+                               FontSize="34"
+                               FontWeight="Bold"
+                               HorizontalAlignment="Center" />
+                    <TextBlock Text="ARCADE"
+                               Foreground="{StaticResource BoneBrush}"
+                               FontFamily="Consolas"
+                               FontSize="12"
+                               FontWeight="Bold"
+                               HorizontalAlignment="Center"
+                               Margin="0,2,0,26" />
+                    <TextBlock x:Name="OverlayText"
+                               Text="Opening the arcade..."
+                               Foreground="{StaticResource AshBrush}"
+                               FontFamily="Consolas"
+                               FontSize="12"
+                               TextAlignment="Center"
+                               TextWrapping="Wrap" />
+                    <Button x:Name="RetryButton"
+                            Content="RETRY"
+                            Click="OnRetryClick"
+                            Style="{StaticResource ArcadeButton}"
+                            Foreground="{StaticResource LimeBrush}"
+                            BorderBrush="{StaticResource LimeBrush}"
+                            Visibility="Collapsed"
+                            HorizontalAlignment="Center"
+                            Margin="0,18,0,0"
+                            Padding="22,0" />
+                </StackPanel>
+            </Grid>
+        </Grid>
+    </Grid>
+</Window>

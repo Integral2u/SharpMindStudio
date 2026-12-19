@@ -18,6 +18,10 @@ public sealed record OpenRouterToolCallDelta(
 public sealed record OpenRouterStreamEvent
 {
     public string? Delta { get; init; }
+
+    /// <summary>Reasoning text when the provider streams it separately.</summary>
+    public string? Reasoning { get; init; }
+
     public IReadOnlyList<OpenRouterToolCallDelta>? ToolCalls { get; init; }
     public string? FinishReason { get; init; }
     public int? PromptTokens { get; init; }
@@ -334,6 +338,7 @@ public sealed class OpenRouterClient
             }
 
             string? delta = null;
+            string? reasoning = null;
             string? finishReason = null;
             List<OpenRouterToolCallDelta>? toolCalls = null;
 
@@ -357,6 +362,15 @@ public sealed class OpenRouterClient
                     if (deltaElement.TryGetProperty("content", out JsonElement content)
                         && content.ValueKind == JsonValueKind.String)
                         delta = content.GetString();
+
+                    // OpenRouter normalises some providers to "reasoning"; DeepSeek
+                    // and other OpenAI-compatible gateways use "reasoning_content".
+                    if (deltaElement.TryGetProperty("reasoning", out JsonElement reasoningElement)
+                        && reasoningElement.ValueKind == JsonValueKind.String)
+                        reasoning = reasoningElement.GetString();
+                    else if (deltaElement.TryGetProperty("reasoning_content", out JsonElement reasoningContent)
+                        && reasoningContent.ValueKind == JsonValueKind.String)
+                        reasoning = reasoningContent.GetString();
 
                     if (deltaElement.TryGetProperty("tool_calls", out JsonElement calls)
                         && calls.ValueKind == JsonValueKind.Array)
@@ -382,13 +396,14 @@ public sealed class OpenRouterClient
                 }
             }
 
-            if (delta is null && toolCalls is null && finishReason is null
+            if (delta is null && reasoning is null && toolCalls is null && finishReason is null
                 && promptTokens is null && completionTokens is null && cost is null)
                 return null;
 
             return new OpenRouterStreamEvent
             {
                 Delta = delta,
+                Reasoning = reasoning,
                 ToolCalls = toolCalls,
                 FinishReason = finishReason,
                 PromptTokens = promptTokens,

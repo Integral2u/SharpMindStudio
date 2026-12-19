@@ -1,7 +1,14 @@
 @using SharpMind.Studio.Core.OpenRouter
 @using SharpMind.Studio.Core.Storage
+@using SharpMind.Studio.Contracts.Inference
+@using SharpMind.Studio.Registry
 @using SharpMind.Studio.Services
+@using SharpMind.Studio.Services.HostedInference
+@implements IDisposable
 @inject OpenRouterSettingsService OpenRouter
+@inject HostedInferenceService Hosted
+@inject RegistrySession Session
+@inject NavigationManager Nav
 @inject IJSRuntime JS
 
 <details class="settings-subgroup">
@@ -16,6 +23,65 @@
         </div>
     </summary>
     <div class="settings-subgroup-body stack">
+        <div class="training-subsection">
+            <div class="training-subsection-head">
+                <label class="field-label">SharpMind hosted</label>
+                <button type="button" class="button" @onclick="RefreshHostedAsync">Refresh</button>
+            </div>
+            @if (Hosted.State == "available")
+            {
+                <div class="small faint">
+                    Available for this account. No key is needed; the signed-in session is used.
+                </div>
+                <div class="mono small">@Hosted.Endpoint</div>
+                <div class="small faint">
+                    @Hosted.Models.Count model(s): @string.Join(", ", Hosted.Models.Select(model => model.Name))
+                </div>
+            }
+            else if (Hosted.State == "restricted")
+            {
+                <div class="small faint">
+                    Restricted@(Hosted.Reason is { Length: > 0 } reason ? $" ({reason})" : "")
+                    @(Hosted.RequiresTier is { Length: > 0 } tier ? $" - requires {tier}" : "").
+                </div>
+            }
+            else if (Hosted.State == "error")
+            {
+                <div class="small faint">Unavailable right now.</div>
+                <div class="error-line">@Hosted.LastError</div>
+            }
+            else
+            {
+                <div class="small faint">Not configured for this account.</div>
+            }
+            <div class="small faint">
+                Last checked: @(Hosted.LastChecked?.ToLocalTime().ToString("g") ?? "never")
+            </div>
+            <a class="small" href="/account">View usage and credit</a>
+            @if (Hosted.IsEnabled)
+            {
+                <div class="spread">
+                    <span class="small faint">
+                        Credit: @(_balance is { } balance ? $"${balance:F4}" : "unavailable")
+                    </span>
+                    <button type="button" class="button" @onclick="RefreshCreditAsync">Refresh balance</button>
+                </div>
+                <div class="row" style="align-items:center; gap:.5rem;">
+                    <input class="input" type="number" min="10" step="5" @bind="_topUpAmount"
+                           style="max-width:8rem;" aria-label="Top-up amount in US dollars" />
+                    <button type="button" class="button primary" @onclick="BuyCreditAsync"
+                            disabled="@_buying">
+                        @(_buying ? "Opening..." : "Add credit")
+                    </button>
+                    <span class="small faint">Minimum $10. Card checkout; credit lands when Stripe confirms.</span>
+                </div>
+                @if (_creditStatus is { Length: > 0 })
+                {
+                    <div class="status-line">@_creditStatus</div>
+                }
+            }
+        </div>
+
         <p class="small faint">
             Chat and Work can use a remote provider. Each provider keeps its own encrypted
             key, base URL and model list. Leave the key field blank to keep the existing key.
@@ -28,9 +94,9 @@
                         @bind="_providerId" @bind:after="OnProviderChanged">
                     @{
                         List<RemoteProviderPreset> configuredProviders =
-                            [.. RemoteProviders.All.Where(provider => OpenRouter.HasApiKeyFor(provider.Id))];
+                            [.. RemoteProviders.KeyBased.Where(provider => OpenRouter.HasApiKeyFor(provider.Id))];
                         List<RemoteProviderPreset> availableProviders =
-                            [.. RemoteProviders.All.Where(provider => !OpenRouter.HasApiKeyFor(provider.Id))];
+                            [.. RemoteProviders.KeyBased.Where(provider => !OpenRouter.HasApiKeyFor(provider.Id))];
                     }
                     @if (configuredProviders.Count > 0)
                     {
@@ -93,8 +159,7 @@
             </div>
             <div class="field training-form-wide">
                 <label class="field-label" for="remote-base">Base URL</label>
-                <input id="remote-base" class="input" @bind="_baseUrl" />
-                <span class="small faint">
+                <input id="remote-base" class="input" @bind="_baseUrl" />                <span class="small faint">
                     To run tool calls through a local safety proxy, point this at the proxy and
                     start the proxy pointed at @_preset.DefaultBaseUrl. For example, Hugging Face
                     <span class="mono">safeagents start @_preset.DefaultBaseUrl 8787</span>, then
@@ -199,10 +264,105 @@
     private bool _testing;
     private IReadOnlyList<OpenRouterModel> _models = [];
     private string? _fetchedModelChoice;
+    private decimal? _balance;
+    private decimal _topUpAmount = 10m;
+    private bool _buying;
+    private string? _creditStatus;
 
     private RemoteProviderPreset _preset => RemoteProviders.Find(_providerId);
 
-    protected override void OnInitialized() => LoadProfile();
+    protected override async Task OnInitializedAsync()
+    {
+        Hosted.Changed += OnHostedChanged;
+        LoadProfile();
+        await RefreshCreditAsync();
+    }
+
+    public void Dispose() => Hosted.Changed -= OnHostedChanged;
+
+    private void OnHostedChanged() => _ = InvokeAsync(async () =>
+    {
+        await RefreshCreditAsync();
+        StateHasChanged();
+    });
+
+    private async Task RefreshHostedAsync()
+    {
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            await Hosted.RefreshAsync(timeout.Token);
+        }
+        catch
+        {
+            // The read-only block reports the failure through Hosted.LastError.
+        }
+
+        await RefreshCreditAsync();
+    }
+
+    private async Task RefreshCreditAsync()
+    {
+        if (!Session.IsSignedIn)
+        {
+            _balance = null;
+            return;
+        }
+
+        try
+        {
+            _balance = await Session.GetInferenceBalanceAsync();
+        }
+        catch
+        {
+            _balance = null;
+        }
+    }
+
+    private async Task BuyCreditAsync()
+    {
+        _creditStatus = null;
+        if (_topUpAmount < 10m)
+        {
+            _creditStatus = "The minimum top-up is $10.";
+            return;
+        }
+
+        _buying = true;
+        try
+        {
+            HostedTopUpResult? result = await Session.CreateInferenceTopUpResultAsync(_topUpAmount);
+            if (result is null)
+            {
+                _creditStatus = "Checkout could not be started. Try again.";
+                return;
+            }
+
+            if (result.Simulated)
+            {
+                decimal balance = result.Balance ?? 0m;
+                _creditStatus = $"Test credit added. Balance ${balance:F4}.";
+                await RefreshCreditAsync();
+                return;
+            }
+
+            if (string.IsNullOrWhiteSpace(result.Url))
+            {
+                _creditStatus = "Checkout could not be started. Try again.";
+                return;
+            }
+
+            Nav.NavigateTo(result.Url, forceLoad: true);
+        }
+        catch
+        {
+            _creditStatus = "Checkout could not be started. Try again.";
+        }
+        finally
+        {
+            _buying = false;
+        }
+    }
 
     private void LoadProfile()
     {

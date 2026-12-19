@@ -6,6 +6,7 @@
 @inject StudioWorkspaceService Workspace
 @inject StudioWorkService Work
 @inject StudioChatService ChatService
+@inject WorkChatEntitlementService WorkChatLimits
 @inject SystemWorkSkillsService Repo
 @inject WorkToolService ToolCatalog
 @inject StudioDeviceAccess DeviceAccess
@@ -53,6 +54,7 @@
                 @if (!DeviceAccess.IsGuest)
                 {
                     <button type="button" class="button" @onclick="CreateProjectAsync">New project</button>
+                    <span class="small faint" title="Saved Work chats on this account">@WorkChatLimitLabel()</span>
                 }
                 @if (CanStartWorkChat)
                 {
@@ -352,6 +354,8 @@
 
     private bool CanStartWorkChat =>
         !DeviceAccess.IsGuest || (DeviceAccess.AllowWorkCreate && IsCurrentProjectShared);
+
+    private string WorkChatLimitLabel() => WorkChatLimits.Get().UsageLabel;
 
     private string _projectPath = "";
     private bool _showSettings;

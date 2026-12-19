@@ -1,0 +1,129 @@
+<Window x:Class="SharpMind.Arcade.PadWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Pad mapping"
+        Width="470"
+        Height="580"
+        WindowStartupLocation="CenterOwner"
+        ResizeMode="NoResize"
+        ShowInTaskbar="False"
+        Background="#0F1118"
+        Foreground="#EDE6D6"
+        FontFamily="Consolas">
+    <Window.Resources>
+        <Style x:Key="DialogButton" TargetType="Button">
+            <Setter Property="Foreground" Value="#EDE6D6" />
+            <Setter Property="BorderBrush" Value="#2A2F3D" />
+            <Setter Property="Background" Value="#141822" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="16,0" />
+            <Setter Property="Height" Value="32" />
+            <Setter Property="FontFamily" Value="Consolas" />
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="FontWeight" Value="Bold" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Chrome"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="2"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center"
+                                              VerticalAlignment="Center"
+                                              RecognizesAccessKey="False" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Chrome" Property="BorderBrush" Value="#EDE6D6" />
+                                <Setter TargetName="Chrome" Property="Background" Value="#1E2430" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Chrome" Property="Background" Value="#2A3140" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <StackPanel Margin="22">
+        <TextBlock Text="PAD MAPPING"
+                   Foreground="#FFB020"
+                   FontSize="16"
+                   FontWeight="Bold" />
+        <TextBlock Text="Pick the physical controller button that performs each action. D-pad and left stick always send the arrow keys."
+                   Foreground="#8A8194"
+                   FontSize="11"
+                   TextWrapping="Wrap"
+                   Margin="0,6,0,8" />
+        <TextBlock x:Name="PadState"
+                   Foreground="#8A8194"
+                   FontSize="10"
+                   FontWeight="Bold"
+                   TextWrapping="Wrap"
+                   Margin="0,0,0,14" />
+
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="132" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="22" />
+                <RowDefinition Height="34" />
+                <RowDefinition Height="34" />
+                <RowDefinition Height="34" />
+                <RowDefinition Height="34" />
+                <RowDefinition Height="34" />
+                <RowDefinition Height="34" />
+            </Grid.RowDefinitions>
+
+            <TextBlock Grid.Row="0" Grid.Column="0" Text="ACTION"
+                       VerticalAlignment="Center" Foreground="#8A8194"
+                       FontSize="9" FontWeight="Bold" />
+            <TextBlock Grid.Row="0" Grid.Column="1" Text="PHYSICAL BUTTON"
+                       VerticalAlignment="Center" Foreground="#8A8194"
+                       FontSize="9" FontWeight="Bold" />
+
+            <TextBlock Grid.Row="1" Grid.Column="0" Text="A" VerticalAlignment="Center" Foreground="#EDE6D6" />
+            <ComboBox Grid.Row="1" Grid.Column="1" x:Name="BoxA" VerticalAlignment="Center" Height="27" />
+
+            <TextBlock Grid.Row="2" Grid.Column="0" Text="B" VerticalAlignment="Center" Foreground="#EDE6D6" />
+            <ComboBox Grid.Row="2" Grid.Column="1" x:Name="BoxB" VerticalAlignment="Center" Height="27" />
+
+            <TextBlock Grid.Row="3" Grid.Column="0" Text="X" VerticalAlignment="Center" Foreground="#EDE6D6" />
+            <ComboBox Grid.Row="3" Grid.Column="1" x:Name="BoxX" VerticalAlignment="Center" Height="27" />
+
+            <TextBlock Grid.Row="4" Grid.Column="0" Text="Y" VerticalAlignment="Center" Foreground="#EDE6D6" />
+            <ComboBox Grid.Row="4" Grid.Column="1" x:Name="BoxY" VerticalAlignment="Center" Height="27" />
+
+            <TextBlock Grid.Row="5" Grid.Column="0" Text="Start / Menu" VerticalAlignment="Center" Foreground="#EDE6D6" />
+            <ComboBox Grid.Row="5" Grid.Column="1" x:Name="BoxStart" VerticalAlignment="Center" Height="27" />
+
+            <TextBlock Grid.Row="6" Grid.Column="0" Text="Back / Select" VerticalAlignment="Center" Foreground="#EDE6D6" />
+            <ComboBox Grid.Row="6" Grid.Column="1" x:Name="BoxBack" VerticalAlignment="Center" Height="27" />
+        </Grid>
+
+        <TextBlock Text="Defaults match the Xbox layout: each action uses its same-named button. Directions stay fixed: D-pad and left stick send the arrow keys. A sends Space, B sends Enter, X sends R (replay), Y sends P (pause), Start sends Enter; Back / Select returns to the cabinet selection."
+                   Foreground="#8A8194"
+                   FontSize="10"
+                   TextWrapping="Wrap"
+                   Margin="0,14,0,0" />
+
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
+            <Button Content="CANCEL"
+                    Style="{StaticResource DialogButton}"
+                    IsCancel="True"
+                    Click="OnCancelClick"
+                    Margin="0,0,8,0" />
+            <Button Content="SAVE"
+                    Style="{StaticResource DialogButton}"
+                    IsDefault="True"
+                    Click="OnSaveClick" />
+        </StackPanel>
+    </StackPanel>
+</Window>

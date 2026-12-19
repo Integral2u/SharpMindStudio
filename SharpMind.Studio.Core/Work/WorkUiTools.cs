@@ -37,10 +37,6 @@ public sealed class WorkUiTools(
         $"OS: {RuntimeInformation.OSDescription}. Architecture: {RuntimeInformation.OSArchitecture} " +
         $"({(Environment.Is64BitOperatingSystem ? "64-bit" : "32-bit")}). Logical cores: {Environment.ProcessorCount}.";
 
-    [ToolDesc("Returns the current local date and time.")]
-    public static string GetCurrentDateTime() =>
-        DateTimeOffset.Now.ToString("yyyy-MM-dd HH:mm:ss zzz");
-
     [ToolDesc("Repeats the supplied text unchanged. Useful for verifying tool calls.")]
     public static string Echo([ToolDesc("Text to repeat.")] string text) => text;
 }

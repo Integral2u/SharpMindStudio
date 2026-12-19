@@ -76,6 +76,7 @@ public sealed class StudioWorkService : IDisposable
     private readonly SshHostService? _ssh;
     private readonly StudioA2uiService? _a2ui;
     private readonly ISecretResolver _secrets;
+    private readonly ToolSecretGrantStore? _toolSecretGrants;
     private readonly StudioSafetyService? _safety;
     private readonly Lock _gate = new();
     private readonly WorkShellDirectoryStore _shells = new();
@@ -96,7 +97,7 @@ public sealed class StudioWorkService : IDisposable
     /// <summary>The tool-call gate for the running turn, inherited by delegated agents.</summary>
     private IToolCallFilter? _activeFilter;
 
-    public StudioWorkService(StudioWorkspaceService workspace, SystemWorkSkillsService systemSkills, WorkToolService tools, StudioDeviceAccess device, StudioAgentService agents, InferenceSettingsService inference, SharpMind.Studio.Core.Mcp.McpServerHost mcp, ISecretResolver secrets, ComputeProviderService? compute = null, SshHostService? ssh = null, StudioSafetyService? safety = null, StudioA2uiService? a2ui = null)
+    public StudioWorkService(StudioWorkspaceService workspace, SystemWorkSkillsService systemSkills, WorkToolService tools, StudioDeviceAccess device, StudioAgentService agents, InferenceSettingsService inference, SharpMind.Studio.Core.Mcp.McpServerHost mcp, ISecretResolver secrets, ComputeProviderService? compute = null, SshHostService? ssh = null, StudioSafetyService? safety = null, StudioA2uiService? a2ui = null, ToolSecretGrantStore? toolSecretGrants = null)
     {
         _workspace = workspace;
         _systemSkills = systemSkills;
@@ -109,6 +110,7 @@ public sealed class StudioWorkService : IDisposable
         _ssh = ssh;
         _a2ui = a2ui;
         _secrets = secrets ?? NullSecretResolver.Instance;
+        _toolSecretGrants = toolSecretGrants;
         _safety = safety;
         _store = new WorkSettingsStore(workspace.Project.Root);
         _settings = _store.Load();
@@ -266,6 +268,19 @@ public sealed class StudioWorkService : IDisposable
         Notify();
     }
 
+    /// <summary>
+    /// A fresh date and time for this turn. Prompt text is cheaper and more
+    /// reliable than a tool call, while <c>GetCurrentDateTime</c> remains for an
+    /// exact time later in a long conversation.
+    /// </summary>
+    private static string CurrentDateTimePrompt()
+    {
+        DateTimeOffset now = DateTimeOffset.Now;
+        return $"Current local date and time: {now:yyyy-MM-dd HH:mm zzz} "
+            + $"({TimeZoneInfo.Local.Id}); UTC {now.UtcDateTime:yyyy-MM-dd HH:mm}Z. "
+            + "Call GetCurrentDateTime if you need the exact time later in the conversation.";
+    }
+
     private SshAgentTools? CreateSshTools() =>
         _ssh is null ? null : new SshAgentTools(SshProfiles, ResolveSshProfile, _ssh);
 
@@ -320,6 +335,7 @@ public sealed class StudioWorkService : IDisposable
         // Greek tier, and an unset temperature keeps the default, Delta.
         var builder = new AgentBuilder(
             SharpMind.Studio.Core.Agents.StudioAgentNaming.ForTemperature(temperature));
+        ApplyToolSecretResolver(builder);
         builder.DisabledTools = [.. _tools.Tools
             .Where(tool => !effective.For(tool.Name, tool.Group).IsVisible)
             .Select(tool => tool.Name)];
@@ -408,6 +424,9 @@ public sealed class StudioWorkService : IDisposable
                     IsCommandAllowedThisSession)));
             }
         }
+        // Both Chat and Work get the clock; the turn prompt already carries the
+        // date, so the tool is only for an exact time later in the conversation.
+        builder.WithTools(new SystemClockTools());
         if (work)
         {
             builder.WithCustomRule(
@@ -456,6 +475,7 @@ public sealed class StudioWorkService : IDisposable
 
         // The delegation rules belong in the prompt, not only in the tool schema:
         // the model needs to know when to hand off and what the specialist sees.
+        builder.WithAdditionalSystemPrompt(CurrentDateTimePrompt());
         builder.WithAdditionalSystemPrompt(AgentPromptText.Parent(agents));
 
         if (_a2ui?.Enabled == true)
@@ -838,6 +858,12 @@ public sealed class StudioWorkService : IDisposable
     /// allowed set. Defined agents are deliberately not registered here, so a
     /// delegated agent cannot recurse through the delegate tool.
     /// </summary>
+    private void ApplyToolSecretResolver(AgentBuilder builder)
+    {
+        if (builder.ToolSecretResolver is not null || _toolSecretGrants is null) return;
+        builder.ToolSecretResolver = _toolSecretGrants.CreateResolver(_secrets);
+    }
+
     public IAgentBuilder? CreateAgentTools(
         SharpMind.Studio.Core.Agents.StudioAgentDefinition agent,
         ToolPermissionProfile? profile = null,
@@ -905,6 +931,7 @@ public sealed class StudioWorkService : IDisposable
         var toolObjects = new List<object>(wrapperTools)
         {
             new WorkFileTools(_workspace.Project.Root, AllowedRoots(), Permission),
+            new SystemClockTools(),
             new WorkWebTools(Permission),
             new WorkProcessTools(
                 _workspace.Project.Root,
@@ -929,6 +956,7 @@ public sealed class StudioWorkService : IDisposable
                 !effective.For(name, _tools.GroupFor(name)).IsVisible)],
             ToolCallFilter = _activeFilter,
         };
+        ApplyToolSecretResolver(builder);
         builder.WithTools([.. toolObjects]);
         // MCP is a process, so the project's Run permission is the consent gate,
         // the same check Connect uses. The agent's own tool layer and allow list
@@ -942,6 +970,7 @@ public sealed class StudioWorkService : IDisposable
             ? $"You are {agent.Name}. {agent.Description}".Trim()
             : agent.Rules.Trim();
         builder.WithCustomRule(rules);
+        builder.WithAdditionalSystemPrompt(CurrentDateTimePrompt());
         if (commandPolicy is { IsEmpty: false })
         {
             string wrapperHint = availableWrappers.Count > 0

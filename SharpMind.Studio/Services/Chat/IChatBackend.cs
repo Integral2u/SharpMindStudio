@@ -36,7 +36,36 @@ public sealed class ChatBackendContext
     /// </summary>
     public IAgentBuilder? Agent { get; init; }
 
+    /// <summary>
+    /// False for Company runs: their tools are jailed to the company workspace
+    /// and must not be re-checked against the current Work project.
+    /// </summary>
+    public bool UseWorkToolGate { get; init; } = true;
+
+    /// <summary>
+    /// Optional cap on tool calls in a single turn. When reached, the next round
+    /// disables tools and asks the model to produce its final answer.
+    /// </summary>
+    public int? MaxToolCalls { get; init; }
+
     public required Action<string> SetStatus { get; init; }
 
+    /// <summary>
+    /// Optional observer for the visible parts of the agent loop: assistant text,
+    /// reasoning, tool calls and tool results. Chat ignores it; Company stores it.
+    /// </summary>
+    public Action<ChatTranscriptEvent>? Transcript { get; init; }
+
     public required Action Notify { get; init; }
+}
+
+/// <summary>One visible event from the provider tool loop.</summary>
+public sealed record ChatTranscriptEvent
+{
+    public string Kind { get; init; } = "assistant";
+    public string? Name { get; init; }
+    public string? Body { get; init; }
+    public string? Reasoning { get; init; }
+    public int Turn { get; init; }
+    public bool Partial { get; init; }
 }

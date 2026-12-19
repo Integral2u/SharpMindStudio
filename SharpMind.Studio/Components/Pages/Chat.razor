@@ -13,11 +13,13 @@
 @using SharpMind.Studio.Core.Training
 @using SharpMind.Studio.Core.Work
 @using SharpMind.Studio.Services
+@using SharpMind.Studio.Services.HostedInference
 @using System.Text
 @inject StudioChatService ChatService
 @inject StudioA2uiService A2ui
 @inject InferenceSettingsService Inference
 @inject OpenRouterSettingsService OpenRouter
+@inject HostedInferenceService Hosted
 @inject ComputeProviderService Compute
 @inject ModelCatalogService Catalog
 @inject MarkdownService Markdown
@@ -237,8 +239,12 @@
                     <div class="composer-actions">
                         @if (_computeProviderId is null && !ChatService.IsStreaming && !ChatService.IsLoading)
                         {
-                            <label class="button chat-attach-button" title="Attach an image, audio file or document">
-                                Attach
+                            <label class="button chat-attach-button chat-icon-button"
+                                   title="Attach an image, audio file or document" aria-label="Attach">
+                                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
+                                     stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="M21 11.5l-8.5 8.5a5 5 0 0 1-7.1-7.1l8.8-8.8a3.4 3.4 0 0 1 4.8 4.8l-8.8 8.8a1.8 1.8 0 0 1-2.5-2.5l8.1-8.1" />
+                                </svg>
                                 <InputFile OnChange="OnFilesSelected" multiple class="chat-attach-input" />
                             </label>
                         }
@@ -248,6 +254,10 @@
                                             (_workMode && !_remoteChat && _toolState.Capability != ToolCapability.Passed && !_allowUnverifiedTools))">
                             Send
                         </button>
+                        @if (ChatService.IsStreaming || ChatService.IsLoading)
+                        {
+                            <span class="spinner-ring" title="Working..." aria-label="Working"></span>
+                        }
                     </div>
                 </div>
                 }
@@ -268,9 +278,11 @@
                             <option value="local" selected="@(!_remoteChat)">Local model</option>
                             @{
                                 List<RemoteProviderPreset> configuredProviders =
-                                    [.. RemoteProviders.All.Where(provider => OpenRouter.HasApiKeyFor(provider.Id))];
+                                    [.. RemoteProviders.KeyBased.Where(provider => OpenRouter.HasApiKeyFor(provider.Id))];
+                                if (Hosted.IsEnabled)
+                                    configuredProviders.Insert(0, RemoteProviders.SharpMindPreset);
                                 List<RemoteProviderPreset> availableProviders =
-                                    [.. RemoteProviders.All.Where(provider => !OpenRouter.HasApiKeyFor(provider.Id))];
+                                    [.. RemoteProviders.KeyBased.Where(provider => !OpenRouter.HasApiKeyFor(provider.Id))];
                             }
                             @if (configuredProviders.Count > 0)
                             {
@@ -331,7 +343,7 @@
                                 <select id="chat-model" class="input" @bind="_selectedModelPath" @bind:after="SaveModelChoiceAsync">
                                     @foreach (var model in _models)
                                     {
-                                        <option value="@model.Path" title="@model.Path">@model.DisplayName (@model.FileName) - @model.Family.DisplayName (@FileSize(model.SizeBytes))</option>
+                                        <option value="@model.Path" title="@model.QuantizationTooltip">@model.DisplayName (@model.FileName) - @model.Family.DisplayName - @model.QuantizationSummary@(model.IsLooped ? " - Looped" : "") (@FileSize(model.SizeBytes))</option>
                                     }
                                 </select>
                             </div>
@@ -415,24 +427,39 @@
                 {
                     <div class="welcome-model-status">
                         <span class="small faint">
-                            @(RemoteHasApiKey ? $"{RemotePreset.Name} key configured" : $"No {RemotePreset.Name} key")
+                            @(RemoteHasApiKey
+                                ? (_remoteProviderId == RemoteProviders.SharpMind
+                                    ? "SharpMind hosted"
+                                    : $"{RemotePreset.Name} key configured")
+                                : $"No {RemotePreset.Name} access")
                         </span>
                     </div>
                     @if (!RemoteHasApiKey)
                     {
                         <div class="tool-warning">
                             <div>
-                                <strong>@RemotePreset.Name needs an API key.</strong>
-                                <span class="small faint">Add it in Settings, then return here.</span>
-                            </div>
-                            <div class="row">
-                                <button type="button" class="button" @onclick="OpenRouterSettings">Open Settings</button>
-                                @if (RemotePreset.HasSignup)
+                                @if (_remoteProviderId == RemoteProviders.SharpMind)
                                 {
-                                    <a class="button" href="@RemotePreset.SignupUrl" target="_blank"
-                                       rel="sponsored noopener">Sign up</a>
+                                    <strong>SharpMind hosted inference is unavailable.</strong>
+                                    <span class="small faint">Check your plan, or sign in again.</span>
+                                }
+                                else
+                                {
+                                    <strong>@RemotePreset.Name needs an API key.</strong>
+                                    <span class="small faint">Add it in Settings, then return here.</span>
                                 }
                             </div>
+                            @if (_remoteProviderId != RemoteProviders.SharpMind)
+                            {
+                                <div class="row">
+                                    <button type="button" class="button" @onclick="OpenRouterSettings">Open Settings</button>
+                                    @if (RemotePreset.HasSignup)
+                                    {
+                                        <a class="button" href="@RemotePreset.SignupUrl" target="_blank"
+                                           rel="sponsored noopener">Sign up</a>
+                                    }
+                                </div>
+                            }
                         </div>
                     }
                     else
@@ -523,7 +550,7 @@
                         }
                         else
                         {
-                            <text>@ChatService.Model?.Family.DisplayName | @ChatService.Model?.FileName</text>
+                            <text>@ChatService.Model?.Family.DisplayName | @ChatService.Model?.FileName @(ChatService.Model is { IsLooped: true } ? "| CPU only - looped" : "")</text>
                         }
                     </div>
                     <h2>@if (DeviceAccess.IsMobile || !CanManageCurrentChat)
@@ -576,7 +603,11 @@ else
                                 disabled="@(ChatService.IsStreaming || ChatService.IsLoading)"
                                 title="Change the provider source. The transcript stays.">
                             <option value="local">Local model</option>
-                            @foreach (RemoteProviderPreset provider in RemoteProviders.All)
+                            @if (Hosted.IsEnabled)
+                            {
+                                <option value="@RemoteProviders.SharpMind">SharpMind</option>
+                            }
+                            @foreach (RemoteProviderPreset provider in RemoteProviders.KeyBased)
                             {
                                 <option value="@provider.Id">@provider.Name</option>
                             }
@@ -768,7 +799,8 @@ else
                                                 Sources="ChatService.Resolved?.Sources"
                                                 Effective="ChatService.Resolved"
                                                 Generators="Workspace.Builders.Generators"
-                                                Caches="Workspace.Builders.Caches" />
+                                                Caches="Workspace.Builders.Caches"
+                                                IsLoopedModel="@(_models.FirstOrDefault(model => model.Path == _selectedModelPath)?.IsLooped == true)" />
 
                         <div class="panel-head" style="margin-top:.75rem">
                             <div>
@@ -845,6 +877,10 @@ else
                             </div>
                             <span class="faint small mono" title="@ChatService.TtsRuntimeSummary">@ChatService.TtsRuntimeSummary</span>
                         </div>
+                        @if (ChatService.SpeechDiagnostic is { Length: > 0 } speechDiagnostic)
+                        {
+                            <div class="small" style="color: var(--warn);">@speechDiagnostic</div>
+                        }
                         <div class="row">
                             <div class="field">
                                 <label class="field-label">Voice</label>
@@ -1254,19 +1290,37 @@ else
                     <div class="composer-actions">
                         @if (!ChatService.IsStreaming && !ChatService.IsLoading && !ChatService.IsCompute)
                         {
-                            <label class="button chat-attach-button" title="Attach an image, audio file or document">
-                                Attach
+                            <label class="button chat-attach-button chat-icon-button"
+                                   title="Attach an image, audio file or document" aria-label="Attach">
+                                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
+                                     stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="M21 11.5l-8.5 8.5a5 5 0 0 1-7.1-7.1l8.8-8.8a3.4 3.4 0 0 1 4.8 4.8l-8.8 8.8a1.8 1.8 0 0 1-2.5-2.5l8.1-8.1" />
+                                </svg>
                                 <InputFile OnChange="OnFilesSelected" multiple class="chat-attach-input" />
                             </label>
                         }
                         @if (ChatService.SupportsAudio)
                         {
                             <button type="button"
-                                    class="button chat-mic-button @(_recording ? "recording" : "")"
+                                    class="button chat-mic-button chat-icon-button @(_recording ? "recording" : "")"
                                     @onclick="ToggleMicAsync"
                                     disabled="@(_transcribing || ChatService.IsStreaming || ChatService.IsLoading)"
-                                    title="@(_recording ? "Stop and transcribe" : "Record audio")">
-                                @(_recording ? "Stop" : "Mic")
+                                    title="@(_recording ? "Stop and transcribe" : "Record audio")"
+                                    aria-label="@(_recording ? "Stop and transcribe" : "Record audio")">
+                                @if (_recording)
+                                {
+                                    <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
+                                        <rect x="6" y="6" width="12" height="12" rx="1.5" />
+                                    </svg>
+                                }
+                                else
+                                {
+                                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
+                                         stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                        <rect x="9" y="3" width="6" height="11" rx="3" />
+                                        <path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8" />
+                                    </svg>
+                                }
                             </button>
                         }
                         @if (ChatService.IsLoading)
@@ -1275,7 +1329,6 @@ else
                         }
                         else if (ChatService.IsStreaming)
                         {
-                            <span class="spinner-ring"></span>
                             <button type="button" class="button danger" @onclick="Stop">Interrupt</button>
                         }
                         <button id="chat-send" type="button" class="button primary composer-send" @onclick="SendCommandOrMessageAsync"
@@ -1283,6 +1336,10 @@ else
                                             (_workMode && !_remoteChat && _toolState.Capability == ToolCapability.Failed && !_allowFailedTools))">
                             Send
                         </button>
+                        @if (ChatService.IsStreaming || ChatService.IsLoading)
+                        {
+                            <span class="spinner-ring" title="Working..." aria-label="Working"></span>
+                        }
                     </div>
                 </div>
                 <div class="composer-foot small faint">
@@ -1394,8 +1451,15 @@ else
     private readonly HashSet<string> _contextPaths = new(StringComparer.OrdinalIgnoreCase);
 
     private RemoteProviderPreset RemotePreset => RemoteProviders.Find(_remoteProviderId);
-    private IReadOnlyList<string> RemoteActiveModels => OpenRouter.ActiveModelsFor(_remoteProviderId);
-    private bool RemoteHasApiKey => OpenRouter.HasApiKeyFor(_remoteProviderId);
+    private IReadOnlyList<string> RemoteActiveModels =>
+        _computeProviderId is null && _remoteProviderId == RemoteProviders.SharpMind
+            ? Hosted.Models.Select(model => model.Id).ToList()
+            : OpenRouter.ActiveModelsFor(_remoteProviderId);
+    private bool RemoteHasApiKey =>
+        _computeProviderId is null
+        && (_remoteProviderId == RemoteProviders.SharpMind
+            ? Hosted.IsEnabled
+            : OpenRouter.HasApiKeyFor(_remoteProviderId));
     private bool HasLandingExtra =>
         _landingVoices.Count > 0 ||
         (_computeProviderId is null && _reasoningChoices.Count > 0);
@@ -1521,6 +1585,7 @@ else
         ChatService.Changed += OnChatChanged;
         Work.Changed += OnWorkChanged;
         Safety.Changed += OnSafetyChanged;
+        Hosted.Changed += OnHostedChanged;
         _runs = await Workspace.RecentRunsAsync();
 
         if (string.IsNullOrWhiteSpace(ChatId) && ChatService.Document is { } current &&
@@ -1638,7 +1703,22 @@ else
         ChatService.Changed -= OnChatChanged;
         Work.Changed -= OnWorkChanged;
         Safety.Changed -= OnSafetyChanged;
+        Hosted.Changed -= OnHostedChanged;
     }
+
+    private void OnHostedChanged() => _ = InvokeAsync(() =>
+    {
+        // The first poll can finish after the page opened. Re-apply the saved
+        // provider only when the user has not picked one in this session.
+        if (_startingNew && !_remoteChat
+            && RemoteProviders.IsSharpMind(Theme.LastRemoteProvider)
+            && Hosted.IsEnabled)
+        {
+            ApplyLastRemoteProvider();
+        }
+
+        StateHasChanged();
+    });
 
     private void UpdateRouteMode() => _workMode = WorkMode;
 
@@ -1687,6 +1767,7 @@ else
                 _remoteProviderId = ChatService.RemoteProviderId ?? RemoteProviders.OpenRouter;
                 _remoteModel = ChatService.RemoteModel ?? _remoteModel;
                 if (_computeProviderId is null
+                    && !RemoteProviders.IsSharpMind(_remoteProviderId)
                     && !string.IsNullOrWhiteSpace(_remoteModel)
                     && !OpenRouter.ActiveModelsFor(_remoteProviderId).Any(model =>
                         model.Equals(_remoteModel, StringComparison.OrdinalIgnoreCase)))
@@ -2053,7 +2134,10 @@ else
     private void ApplyLastRemoteProvider()
     {
         string? last = Theme.LastRemoteProvider;
-        _remoteChat = RemoteProviders.IsRemote(last) && OpenRouter.HasApiKeyFor(last);
+        _remoteChat = RemoteProviders.IsRemote(last)
+            && (RemoteProviders.IsSharpMind(last)
+                ? Hosted.IsEnabled
+                : OpenRouter.HasApiKeyFor(last));
         _remoteProviderId = _remoteChat
             ? RemoteProviders.NormalizeId(last)
             : RemoteProviders.OpenRouter;

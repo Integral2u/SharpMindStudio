@@ -20,6 +20,8 @@ public sealed class ModelCatalogService
 
     public IReadOnlyList<ModelDescriptor> Models => _models;
 
+    public IReadOnlyList<ModelScanError> Errors => _catalog.Errors;
+
     public bool Contains(string? path)
     {
         if (string.IsNullOrWhiteSpace(path)) return false;

@@ -10,14 +10,20 @@
 @inject SharpMind.Studio.Services.ComputeDashboardService Compute
 @inject SharpMind.Studio.Services.ComputeIdleService Idle
 @using SharpMind.Studio.Core.Compute
+@using SharpMind.Studio.Core.Company
 @using SharpMind.Studio.Core.Sharing
 @using SharpMind.Studio.Services
+@using SharpMind.Studio.Services.Company
+@using SharpMind.Studio.Registry
 @inject SharpMind.Studio.Services.ModelCatalogService Catalog
 @inject Microsoft.AspNetCore.Components.NavigationManager Nav
 @inject IJSRuntime JS
 @inject Microsoft.AspNetCore.Components.Authorization.AuthenticationStateProvider AuthState
 @inject SharpMind.Studio.Services.StudioDeviceAccess DeviceAccess
 @inject SharpMind.Studio.Services.ShareService Shares
+@inject CompanyEntitlementService CompanyEntitlements
+@inject CompanyRunService CompanyRuns
+@inject RegistrySession Session
 
 <div class="studio-root" data-theme="@Theme.Theme" data-appearance="@Theme.Appearance" style="@Theme.CssVariables">
     <canvas class="firefly-canvas" aria-hidden="true"></canvas>
@@ -244,11 +250,75 @@
                 </div>
             }
 
+            @if (!DeviceAccess.IsGuest && _companyAccess.CanUse)
+            {
+                <div class="nav-chat-row">
+                    <NavLink class="nav-link" href="company">
+                        <span class="nav-index">05</span> Companies
+                        @if (_companyList.Any(company => CompanyRuns.IsRunning(company.Id)))
+                        {
+                            <span class="spinner-ring" title="Company run active"></span>
+                        }
+                    </NavLink>
+                    <button type="button" class="nav-expand" @onclick="ToggleCompanies"
+                            title="@(_companiesExpanded ? "Hide companies" : "Show companies")"
+                            aria-label="@(_companiesExpanded ? "Hide companies" : "Show companies")">
+                        @(_companiesExpanded ? "-" : "+")
+                    </button>
+                </div>
+
+                @if (_companiesExpanded)
+                {
+                    <div class="nav-chats">
+                        @if (_companyList.Count == 0)
+                        {
+                            <div class="nav-chat-empty">No companies yet</div>
+                        }
+                        else
+                        {
+                            @foreach (CompanySummary company in _companyList)
+                            {
+                                <div class="nav-chat-item">
+                                    <div class="nav-chat-main">
+                                        <a href="/company?id=@company.Id" class="nav-chat-link"
+                                           title="@company.Mission">
+                                            @company.Name
+                                            @if (CompanyRuns.IsRunning(company.Id))
+                                            {
+                                                <span class="spinner-ring" title="Company run active"></span>
+                                            }
+                                        </a>
+                                        <div class="nav-chat-preview">
+                                            @if (CompanyRuns.IsRunning(company.Id))
+                                            {
+                                                <span class="status running">running</span>
+                                            }
+                                            else
+                                            {
+                                                <text>@company.Units unit(s) · @company.Roles role(s)</text>
+                                            }
+                                        </div>
+                                    </div>
+                                </div>
+                            }
+                        }
+                        @if (_companyAccess.CanCreate)
+                        {
+                            <a class="nav-chat-clear" href="/company">New company</a>
+                        }
+                        else
+                        {
+                            <div class="nav-chat-empty">@_companyAccess.Label</div>
+                        }
+                    </div>
+                }
+            }
+
             @if (!DeviceAccess.IsMobile && !DeviceAccess.IsGuest)
             {
                 <div class="nav-chat-row">
                     <NavLink class="nav-link" href="compute">
-                        <span class="nav-index">05</span> Compute
+                        <span class="nav-index">06</span> Compute
                         @if (Compute.RunningCount > 0)
                         {
                             <span class="nav-badge" title="@Compute.RunningCount running; billed hourly">
@@ -349,7 +419,7 @@
                 @if (!DeviceAccess.IsGuest)
                 {
                     <NavLink class="nav-link" href="training">
-                        <span class="nav-index">06</span> Training
+                        <span class="nav-index">07</span> Training
                         @if (Training.IsRunning || Rehearsal.IsRunning || Exam.IsRunning)
                         {
                             <span class="spinner-ring" title="Training active"></span>
@@ -359,13 +429,16 @@
                 @if (LayerLabAvailable && !DeviceAccess.IsGuest)
                 {
                     <NavLink class="nav-link" href="lab">
-                        <span class="nav-index">07</span> Labs
+                        <span class="nav-index">08</span> Labs
                     </NavLink>
                 }
                 @if (!DeviceAccess.IsGuest)
                 {
                     <NavLink class="nav-link" href="settings">
-                        <span class="nav-index">08</span> Settings
+                        <span class="nav-index">09</span> Settings
+                    </NavLink>
+                    <NavLink class="nav-link" href="account">
+                        <span class="nav-index">10</span> Usage
                     </NavLink>
                 }
             }        </nav>
@@ -532,10 +605,13 @@
         Training.Changed += OnBackgroundChanged;
         Rehearsal.Changed += OnBackgroundChanged;
         Exam.Changed += OnBackgroundChanged;
+        CompanyRuns.Changed += OnBackgroundChanged;
         Workspace.ProjectChanged += OnWorkspaceChanged;
         Nav.LocationChanged += OnLocationChanged;
         Compute.Changed += OnComputeChanged;
         Idle.Changed += OnIdleChanged;
+        Session.Changed += OnSessionChanged;
+        RefreshCompanyAccess();
         LoadChats();
         _ = Compute.RefreshAsync();
         // Build the model list once at startup; pages read the cache instead of
@@ -554,10 +630,12 @@
         Training.Changed -= OnBackgroundChanged;
         Rehearsal.Changed -= OnBackgroundChanged;
         Exam.Changed -= OnBackgroundChanged;
+        CompanyRuns.Changed -= OnBackgroundChanged;
         Workspace.ProjectChanged -= OnWorkspaceChanged;
         Nav.LocationChanged -= OnLocationChanged;
         Compute.Changed -= OnComputeChanged;
         Idle.Changed -= OnIdleChanged;
+        Session.Changed -= OnSessionChanged;
         _computeRefreshCts?.Cancel();
         _computeRefreshCts?.Dispose();
         _computeRefreshCts = null;
@@ -611,6 +689,9 @@
     private bool _chatsExpanded;
     private bool _workChatsExpanded;
     private bool _computeExpanded;
+    private bool _companiesExpanded;
+    private IReadOnlyList<CompanySummary> _companyList = [];
+    private CompanyEntitlement _companyAccess = new(1, 0, "free", false);
     private bool _computeBusy;
     private string? _destroyingId;
     private string? _computeError;
@@ -658,6 +739,24 @@
         _computeExpanded = !_computeExpanded;
         if (_computeExpanded) _ = Compute.RefreshAsync();
     }
+
+    private void RefreshCompanyAccess()
+    {
+        _companyAccess = CompanyEntitlements.Get();
+        _companyList = CompanyWorkspaces.List();
+    }
+
+    private void ToggleCompanies()
+    {
+        _companiesExpanded = !_companiesExpanded;
+        if (_companiesExpanded) RefreshCompanyAccess();
+    }
+
+    private void OnSessionChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
+    {
+        RefreshCompanyAccess();
+        StateHasChanged();
+    });
 
     private bool AnyComputeInUse =>
         Compute.Instances.Any(instance => ComputeActivity(instance) is not null)

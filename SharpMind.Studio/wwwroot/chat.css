@@ -215,6 +215,7 @@
 
 .chat-text.markdown {
     white-space: normal;
+    overflow-x: auto;
 }
 
 .chat-text.markdown > :first-child {
@@ -448,15 +449,17 @@
 
 .welcome-modes {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: .55rem;
 }
 
 .welcome-mode {
     display: flex;
     flex-direction: column;
-    gap: .2rem;
-    padding: .75rem .8rem;
+    justify-content: flex-start;
+    gap: .25rem;
+    min-height: 4.6rem;
+    padding: .85rem .85rem;
     border: 1px solid var(--line);
     border-radius: .6rem;
     background: var(--panel-soft);
@@ -686,6 +689,18 @@
     font-weight: 700;
 }
 
+.studio-dialog-button.danger {
+    border-color: #d8262c;
+    background: #d8262c;
+    color: #fff;
+    font-weight: 700;
+}
+
+.studio-dialog-button.danger:hover {
+    border-color: #ff4b52;
+    color: #fff;
+}
+
 
 
 
@@ -695,6 +710,21 @@
 
 .chat-attach-button {
     cursor: pointer;
+}
+
+.chat-icon-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    min-width: 36px;
+    padding: 0;
+    flex: 0 0 auto;
+    line-height: 1;
+}
+
+.chat-icon-button svg {
+    display: block;
 }
 
 .chat-attachment-list {

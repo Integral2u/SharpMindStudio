@@ -13,7 +13,9 @@ COPY SharpMind.Studio/Directory.Build.props \
      /src/SharpMind.Studio/
 
 COPY SharpMind/ /src/SharpMind/
+COPY SharpMind.Studio/SharpMind.Studio.Contracts/ /src/SharpMind.Studio/SharpMind.Studio.Contracts/
 COPY SharpMind.Studio/SharpMind.Studio.Core/ /src/SharpMind.Studio/SharpMind.Studio.Core/
+COPY SharpMind.Studio/SharpMind.Studio.Registry/ /src/SharpMind.Studio/SharpMind.Studio.Registry/
 COPY SharpMind.Studio/SharpMind.Studio/ /src/SharpMind.Studio/SharpMind.Studio/
 COPY SharpMind.Studio/SharpMind.Studio.ComputeHost/ /src/SharpMind.Studio/SharpMind.Studio.ComputeHost/
 

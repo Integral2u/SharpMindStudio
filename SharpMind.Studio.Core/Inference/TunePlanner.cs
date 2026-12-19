@@ -56,18 +56,23 @@ public static class TunePlanner
         int wantedContext = Math.Min(modelContext, presetContext);
         int contextCap = Math.Max(512, modelContext);
 
-        int layers = Math.Max(1, model.NumLayers);
+        int layers = LogicalLayerCount(model);
+        // Hybrid Gated DeltaNet models (Qwen3.5 / SenseNova-Loop) keep a
+        // per-token KV cache only on their full-attention logical slots; the
+        // DeltaNet slots hold a fixed conv + delta-memory state per slot.
+        (int kvLayers, int recurrentSlots) = CacheSlots(model, layers);
+        long recurrentBytes = (long)recurrentSlots * Math.Max(0, model.RecurrentStateBytesPerSlot);
         int kvHeads = Math.Max(1, model.NumKvHeads);
         int keyLength = Math.Max(1, model.KeyLength);
         int valueLength = Math.Max(1, model.ValueLength);
-        long kvPerTokenF32 = (long)layers * kvHeads * (keyLength + valueLength) * 4;
-        long kvPerTokenInt8 = (long)layers * kvHeads * (keyLength + valueLength);
+        long kvPerTokenF32 = (long)kvLayers * kvHeads * (keyLength + valueLength) * 4;
+        long kvPerTokenInt8 = (long)kvLayers * kvHeads * (keyLength + valueLength);
 
         // Prefer the float cache whenever it fits: the int8 cache saves memory
         // but is lossy and was not faster on this CPU. Fall back to int8 only
         // when float KV would force a smaller context, and to streaming when the
         // weights themselves do not fit.
-        long freeForKv = Math.Max(0, budget - modelBytes);
+        long freeForKv = Math.Max(0, budget - modelBytes - recurrentBytes);
         int ContextThatFits(long perToken) => perToken > 0
             ? (int)Math.Min(int.MaxValue, freeForKv / perToken)
             : wantedContext;
@@ -103,18 +108,18 @@ public static class TunePlanner
         {
             cache = "Int8KVCacherBuilder";
             context = Math.Clamp(int8Context, 512, contextCap);
-            fitsFull = modelBytes + kvPerTokenInt8 * context <= budget;
+            fitsFull = modelBytes + recurrentBytes + kvPerTokenInt8 * context <= budget;
         }
         else
         {
             cache = "KVCacherBuilder";
             context = Math.Clamp(f32Context, 512, contextCap);
-            fitsFull = modelBytes + kvPerTokenF32 * context <= budget;
+            fitsFull = modelBytes + recurrentBytes + kvPerTokenF32 * context <= budget;
         }
 
         long kvBytesPerToken = cache == "Int8KVCacherBuilder" ? kvPerTokenInt8 : kvPerTokenF32;
-        long kvBytes = kvBytesPerToken * context;
-        string loadMode = fitsFull ? "Full" : "Streaming";
+        long kvBytes = kvBytesPerToken * context + recurrentBytes;
+        string loadMode = fitsFull || model.IsLooped ? "Full" : "Streaming";
 
         var notes = new List<string>
         {
@@ -122,8 +127,17 @@ public static class TunePlanner
             $"Weights {Mb(modelBytes)}; KV cache {Mb(kvBytes)} at {context:N0} tokens.",
             fitsFull
                 ? "Weights and KV fit; Full load selected."
-                : "Weights and KV exceed the budget; Streaming selected.",
+                : model.IsLooped
+                    ? "Weights and KV exceed the budget, but looped models cannot use Streaming; Full load selected."
+                    : "Weights and KV exceed the budget; Streaming selected.",
         };
+        if (recurrentSlots > 0)
+            notes.Add($"Cache: {kvLayers} KV slot(s) and {recurrentSlots} DeltaNet state slot(s) over {layers} logical layer slot(s).");
+        if (model.IsLooped)
+        {
+            notes.Add(LoopedModelPolicy.Badge(model));
+            notes.Add("Looped models run on CPU only; MTP draft is disabled.");
+        }
         if (cache == "Int8KVCacherBuilder")
             notes.Add("Int8 KV selected for memory; it is lossy and may change greedy ids.");
         if (target == TuneTarget.Work)
@@ -137,7 +151,9 @@ public static class TunePlanner
         if (target == TuneTarget.Work)
             notes.Add($"Tool-call recovery: {toolCallRecovery} (Loose never guesses filesystem paths).");
         if (modelBytes > budget)
-            notes.Add("Weights alone exceed the budget; Streaming keeps a resident window instead of loading everything.");
+            notes.Add(model.IsLooped
+                ? "Weights alone exceed the budget; a looped model still needs a Full load."
+                : "Weights alone exceed the budget; Streaming keeps a resident window instead of loading everything.");
         if (context < wantedContext)
             notes.Add($"Context reduced from {wantedContext:N0} to {context:N0} to respect memory.");
 
@@ -169,7 +185,7 @@ public static class TunePlanner
             RepetitionWindow = 0,
             ShowThinking = true,
             EnableThinking = false,
-            MtpDraft = true,
+            MtpDraft = !model.IsLooped,
             MtpDraftTokens = preset switch
             {
                 TunePreset.Performance => 6,
@@ -197,18 +213,40 @@ public static class TunePlanner
         long weights = Math.Max(0, model.SizeBytes);
         long kv = EstimateKvBytes(model, cache, contextTokens);
         bool fits = weights + kv <= budget;
+        string loadMode = model.IsLooped || fits ? "Full" : "Streaming";
         return new TuneEstimate(
             totalMemory, budget, weights, kv, Math.Max(0, contextTokens),
-            fits, fits ? "Full" : "Streaming");
+            fits, loadMode);
     }
     public static long EstimateKvBytes(ModelDescriptor model, string cache, int contextTokens)
     {
         int bytesPerElement = cache == "Int8KVCacherBuilder" ? 1 : 4;
-        return (long)Math.Max(1, model.NumLayers) *
+        int layers = LogicalLayerCount(model);
+        (int kvLayers, int recurrentSlots) = CacheSlots(model, layers);
+        long kv = (long)kvLayers *
                Math.Max(1, model.NumKvHeads) *
                (Math.Max(1, model.KeyLength) + Math.Max(1, model.ValueLength)) *
                bytesPerElement *
                Math.Max(0, contextTokens);
+        return kv + (long)recurrentSlots * Math.Max(0, model.RecurrentStateBytesPerSlot);
+    }
+
+    private static int LogicalLayerCount(ModelDescriptor model) => Math.Max(1,
+        model.NumLogicalLayers > 0
+            ? model.NumLogicalLayers
+            : checked(model.NumLayers * Math.Max(1, model.NumLoops)));
+
+    private static (int KvLayers, int RecurrentSlots) CacheSlots(ModelDescriptor model, int logicalLayers)
+    {
+        if (model.KvSlotCount > 0 || model.RecurrentSlotCount > 0)
+        {
+            int kv = Math.Max(0, model.KvSlotCount);
+            int recurrent = model.RecurrentSlotCount > 0
+                ? model.RecurrentSlotCount
+                : Math.Max(0, logicalLayers - kv);
+            return (kv, recurrent);
+        }
+        return (logicalLayers, 0);
     }
 
     private static string Mb(long bytes) => $"{bytes / (1024.0 * 1024.0):N0} MB";

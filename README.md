@@ -46,7 +46,7 @@ dotnet run --project SharpMind.Studio
 ```
 
 In Visual Studio, open **`SharpMind.Studio.slnx`**. `main` builds against the
-published SharpMind 1.1.3 packages, so a clean clone needs no engine checkout.
+published SharpMind 1.1.4 packages, so a clean clone needs no engine checkout.
 
 ```powershell
 dotnet build SharpMind.Studio.slnx -c Debug

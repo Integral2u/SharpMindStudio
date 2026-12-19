@@ -93,6 +93,18 @@ public sealed record InferenceOverrides
     /// <summary>Depth-decoder sampling seed; null picks a time-based seed.</summary>
     public int? TtsSeed { get; init; }
 
+    /// <summary>ASR language code or phrase (for example en, en-US or auto); null uses the model default.</summary>
+    public string? AsrLanguage { get; init; }
+
+    /// <summary>Optional bias text for models with ContextBiasing (Qwen3-ASR).</summary>
+    public string? AsrContext { get; init; }
+
+    /// <summary>Run the speech VAD pass; null inherits the engine default (on).</summary>
+    public bool? AsrVad { get; init; }
+
+    /// <summary>Fill word timestamps when the runtime supports them; null inherits the default (on).</summary>
+    public bool? AsrWordTimestamps { get; init; }
+
     /// <summary>Longest image side, in pixels, before the LFM3-VL encoder.</summary>
     public int? VisionMaxSide { get; init; }
 
@@ -163,6 +175,10 @@ public sealed record ResolvedInference
     public required int MedusaCalibrationSamples { get; init; }
     public required int MedusaCalibrationSteps { get; init; }
     public required float MedusaCalibrationLearningRate { get; init; }
+    public string? AsrLanguage { get; init; }
+    public string? AsrContext { get; init; }
+    public required bool AsrVad { get; init; }
+    public required bool AsrWordTimestamps { get; init; }
     public string? MedusaCalibrationPrompt { get; init; }
     public string? MedusaHeadsPath { get; init; }
     public string? MedusaFingerprint { get; init; }
@@ -264,6 +280,10 @@ public static class InferenceResolver
             MedusaCalibrationSamples = Value("MedusaCalibrationSamples", session?.MedusaCalibrationSamples, model?.MedusaCalibrationSamples, family?.MedusaCalibrationSamples, system.MedusaCalibrationSamples, 0),
             MedusaCalibrationSteps = Value("MedusaCalibrationSteps", session?.MedusaCalibrationSteps, model?.MedusaCalibrationSteps, family?.MedusaCalibrationSteps, system.MedusaCalibrationSteps, 20),
             MedusaCalibrationLearningRate = Value("MedusaCalibrationLearningRate", session?.MedusaCalibrationLearningRate, model?.MedusaCalibrationLearningRate, family?.MedusaCalibrationLearningRate, system.MedusaCalibrationLearningRate, 0.01f),
+            AsrLanguage = NullableString("AsrLanguage", session?.AsrLanguage, model?.AsrLanguage, family?.AsrLanguage, system.AsrLanguage),
+            AsrContext = NullableString("AsrContext", session?.AsrContext, model?.AsrContext, family?.AsrContext, system.AsrContext),
+            AsrVad = Value("AsrVad", session?.AsrVad, model?.AsrVad, family?.AsrVad, system.AsrVad, true),
+            AsrWordTimestamps = Value("AsrWordTimestamps", session?.AsrWordTimestamps, model?.AsrWordTimestamps, family?.AsrWordTimestamps, system.AsrWordTimestamps, true),
             MedusaCalibrationPrompt = NullableString("MedusaCalibrationPrompt", session?.MedusaCalibrationPrompt, model?.MedusaCalibrationPrompt, family?.MedusaCalibrationPrompt, system.MedusaCalibrationPrompt),
             MedusaHeadsPath = NullableString("MedusaHeadsPath", session?.MedusaHeadsPath, model?.MedusaHeadsPath, family?.MedusaHeadsPath, system.MedusaHeadsPath),
             MedusaFingerprint = NullableString("MedusaFingerprint", session?.MedusaFingerprint, model?.MedusaFingerprint, family?.MedusaFingerprint, system.MedusaFingerprint),

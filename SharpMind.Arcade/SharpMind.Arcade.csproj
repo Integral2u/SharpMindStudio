@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <ApplicationIcon>SharpMind.Arcade.ico</ApplicationIcon>
+    <AssemblyName>SharpMind.Arcade</AssemblyName>
+    <RootNamespace>SharpMind.Arcade</RootNamespace>
+    <Product>SharpMind Arcade</Product>
+    <AssemblyTitle>SharpMind Arcade</AssemblyTitle>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" />
+    <ProjectReference Include="..\SharpMind.Arcade.Core\SharpMind.Arcade.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="SharpMind.Arcade.ico" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <Target Name="CopyWebView2Loader" AfterTargets="Build"
+          Condition="Exists('$(OutDir)runtimes\win-x64\native\WebView2Loader.dll')">
+    <Copy SourceFiles="$(OutDir)runtimes\win-x64\native\WebView2Loader.dll"
+          DestinationFolder="$(OutDir)"
+          SkipUnchangedFiles="true" />
+  </Target>
+
+</Project>

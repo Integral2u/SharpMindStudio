@@ -1,3 +1,6 @@
+using SharpMind.Model.Config;
+using SharpMind.Model.Format;
+using SharpMind.Studio.Core.Inference;
 using SharpMind.Training;
 
 namespace SharpMind.Studio.Core.Training;
@@ -13,6 +16,9 @@ public static class TrainingJobValidation
     {
         ArgumentNullException.ThrowIfNull(job);
         var warnings = new List<string>();
+
+        if (job.NumLoops < 1)
+            warnings.Add("Loops must be at least 1.");
 
         if (job.HiddenDim <= 0 || job.NumLayers <= 0 || job.NumHeads <= 0
             || job.NumKvHeads <= 0 || job.FfnDim <= 0 || job.MaxSeqLen <= 0)
@@ -61,6 +67,12 @@ public static class TrainingJobValidation
         if (job.SftMode && !job.IsFineTune)
             warnings.Add("Instruction tuning (SFT) needs a fine-tune base model; pick a packaged .smm first.");
 
+        if (job.IsFineTune && LoopedBaseModelError(job.BaseModelPath) is { } loopedBase)
+            warnings.Add(loopedBase);
+
+        if (job.NumLoops > 1)
+            warnings.Add(LoopedModelPolicy.TrainingMessage);
+
         if (job.IsSft)
         {
             foreach (JobSource source in job.Sources)
@@ -92,6 +104,30 @@ public static class TrainingJobValidation
             warnings.Add("Seed must be zero or positive.");
 
         return warnings;
+    }
+
+    /// <summary>
+    /// Returns the training refusal message when the fine-tune base is a looped
+    /// model (num_loops > 1); null for ordinary models, missing files or bad files.
+    /// </summary>
+    public static string? LoopedBaseModelError(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return null;
+        string full = Path.GetFullPath(path);
+        if (!File.Exists(full)) return null;
+        try
+        {
+            ModelFormat format = full.EndsWith(".smm", StringComparison.OrdinalIgnoreCase)
+                ? ModelFormat.Smm
+                : ModelFormat.Gguf;
+            var helper = ModelFormatHelpers.GetModelMetaHelperFor(format);
+            ModelConfig? config = helper.LoadConfig(helper.LoadMeta(full));
+            return config?.IsLooped == true ? LoopedModelPolicy.TrainingMessage : null;
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     public static string ParameterEstimate(TrainingJobSettings job)

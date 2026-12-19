@@ -15,6 +15,20 @@ public sealed record ModelArchitectureTemplate
     public string? ArchitecturePreset { get; init; } = "gpt2";
     public int HiddenDim { get; init; } = 128;
     public int NumLayers { get; init; } = 4;
+
+    /// <summary>Repeat count of the physical decoder stack. 1 is a standard model.</summary>
+    public int NumLoops { get; init; } = 1;
+
+    /// <summary>
+    /// Exact logical execution count for a template seeded from a partial-loop
+    /// model (e.g. SenseNova-Loop: 32 stored layers, 56 executions). 0 means
+    /// NumLayers x NumLoops.
+    /// </summary>
+    public int LogicalLayersOverride { get; init; }
+
+    public int LogicalLayers => LogicalLayersOverride > 0
+        ? LogicalLayersOverride
+        : checked(NumLayers * Math.Max(1, NumLoops));
     public int NumHeads { get; init; } = 8;
     public int NumKvHeads { get; init; } = 8;
     public int FfnDim { get; init; } = 512;
@@ -80,6 +94,10 @@ public sealed record ModelArchitectureTemplate
             ArchitecturePreset = inferPreset(descriptor.Architecture),
             HiddenDim = Math.Max(8, descriptor.HiddenDim),
             NumLayers = count,
+            NumLoops = Math.Max(1, descriptor.NumLoops),
+            LogicalLayersOverride = descriptor.IsLooped && descriptor.NumLogicalLayers > 0
+                ? descriptor.NumLogicalLayers
+                : 0,
             NumHeads = Math.Max(1, descriptor.NumHeads),
             NumKvHeads = Math.Max(1, descriptor.NumKvHeads),
             FfnDim = Math.Max(8, descriptor.FfnDim),
@@ -110,6 +128,7 @@ public sealed record ModelArchitectureTemplate
             ArchitecturePreset = job.ArchitecturePreset,
             HiddenDim = Math.Max(8, job.HiddenDim),
             NumLayers = Math.Max(1, job.NumLayers),
+            NumLoops = Math.Max(1, job.NumLoops),
             NumHeads = Math.Max(1, job.NumHeads),
             NumKvHeads = Math.Max(1, job.NumKvHeads),
             FfnDim = Math.Max(8, job.FfnDim),
@@ -146,6 +165,7 @@ public sealed record ModelArchitectureTemplate
         job.ArchitecturePreset = presetKey;
         job.HiddenDim = Math.Max(8, HiddenDim);
         job.NumLayers = layers;
+        job.NumLoops = Math.Max(1, NumLoops);
         job.NumHeads = Math.Max(1, NumHeads);
         job.NumKvHeads = Math.Max(1, NumKvHeads);
         job.FfnDim = Math.Max(8, FfnDim);
@@ -181,9 +201,10 @@ public sealed record ModelArchitectureTemplate
     private static ModelArchitectureTemplate NormalizePlan(ModelArchitectureTemplate template)
     {
         int layers = Math.Max(1, template.NumLayers);
+        int loops = Math.Max(1, template.NumLoops);
         List<string> plan = template.LayerTypes.Count == layers
             ? [.. template.LayerTypes.Select(Normalize)]
             : [.. Enumerable.Repeat("Full", layers)];
-        return template with { NumLayers = layers, LayerTypes = plan };
+        return template with { NumLayers = layers, NumLoops = loops, LayerTypes = plan };
     }
 }

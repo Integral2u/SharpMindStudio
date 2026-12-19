@@ -138,6 +138,7 @@ public static class TrainingModelOptions
             VocabSize = QatPaddedVocab(ParseQat(job.QuantAwareTraining), vocabSize, job.HiddenDim),
             HiddenDim = job.HiddenDim,
             NumLayers = job.NumLayers,
+            NumLoops = Math.Max(1, job.NumLoops),
             NumHeads = job.NumHeads,
             NumKvHeads = job.NumKvHeads,
             FfnDim = job.FfnDim,

@@ -28,7 +28,7 @@
             <div class="eyebrow">Architecture template</div>
             <h2>Build a model shape</h2>
         </div>
-        <span class="faint small mono">@_template.NumLayers layers - H@_template.HiddenDim - FFN @_template.FfnDim</span>
+        <span class="faint small mono">@_template.NumLayers layers@(_template.NumLoops > 1 ? $" x {_template.NumLoops} loops ({_template.LogicalLayers} logical)" : "") - H@_template.HiddenDim - FFN @_template.FfnDim</span>
     </summary>
     <div class="panel-body stack">
         <p class="small faint">
@@ -76,6 +76,12 @@
                        @onchange="e => SetLayerCount(ParseInt(e.Value, _template.NumLayers))" />
             </div>
             <div class="field">
+                <label class="field-label">Loops</label>
+                <input class="input" type="number" min="1" max="64" value="@_template.NumLoops"
+                       title="Repeat count of the physical decoder stack. Looped training is not supported in 1.1.4."
+                       @onchange="e => _template = _template with { NumLoops = Math.Max(1, ParseInt(e.Value, _template.NumLoops)) }" />
+            </div>
+            <div class="field">
                 <label class="field-label">Heads</label>
                 <input class="input" type="number" min="1" value="@_template.NumHeads"
                        @onchange="e => _template = _template with { NumHeads = ParseInt(e.Value, _template.NumHeads) }" />
@@ -105,7 +111,9 @@
         <div class="spread">
             <div>
                 <div class="eyebrow">Layer plan</div>
-                <span class="faint small">Full, sliding, linear or recurrent, in order. Add, insert or remove blocks.</span>
+                <span class="faint small">
+                    Physical block plan; @(_template.NumLoops > 1 ? $"repeats x {_template.NumLoops} loops ({_template.LogicalLayers} logical layers). " : "")Full, sliding, linear or recurrent, in order. Add, insert or remove blocks.
+                </span>
             </div>
             <button type="button" class="button" @onclick="AddLayer">Add layer</button>
         </div>
