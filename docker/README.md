@@ -6,6 +6,10 @@
 | `docker/studio` | Studio web app only | Preview; local-source build works, package build after NuGet publish |
 | `docker/compute` | Compute API only | Preview; local Docker and Runpod instructions included |
 
+Published combined images: `integral2u/sharpmind-server:1.1.4` (CPU), `:gpu` (current GPU tag)
+and `:1.1.4-gpu` (versioned GPU tag). The separate Compute host image is built from
+`docker/compute` as `sharpmind-compute:local`.
+
 All are plain Docker images, so they run on local Docker or any host that
 provides a Docker daemon. The combined `server` image is the one to use for a
 deployable SharpMind host; the split images remain useful for a Studio-only
@@ -62,7 +66,7 @@ default. The combined image does both behind the same volume.
 
 ## Build order
 
-1. For public/CI images, publish the six SharpMind 1.1.2 packages.
+1. For public/CI images, publish the six SharpMind 1.1.4 packages.
 2. Build `docker/studio` or the combined `docker/server`.
 3. Build `docker/compute` for API-only workers.
 4. Test the CPU image first, then the GPU image on a GPU host such as Runpod or

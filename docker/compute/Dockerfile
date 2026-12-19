@@ -14,6 +14,19 @@ RUN dotnet publish SharpMind.Studio.ComputeHost/SharpMind.Studio.ComputeHost.csp
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 WORKDIR /app
+
+ARG SHARPMIND_VERSION=1.1.4
+ARG SHARPMIND_REVISION=2e4984a
+ARG SHARPMIND_CORE_REVISION=e7acce9
+LABEL org.opencontainers.image.title="SharpMind Compute Host" \
+      org.opencontainers.image.description="SharpMind Compute host API for inference and training jobs." \
+      org.opencontainers.image.version="${SHARPMIND_VERSION}" \
+      org.opencontainers.image.revision="${SHARPMIND_REVISION}" \
+      org.opencontainers.image.source="https://github.com/Integral2u/SharpMindStudio" \
+      org.opencontainers.image.vendor="Integral2u" \
+      org.opencontainers.image.licenses="MIT" \
+      com.integral2u.sharpmind.core.revision="${SHARPMIND_CORE_REVISION}"
+
 COPY --from=build /app/publish .
 COPY docker/entrypoint-drop.sh /app/entrypoint.sh
 # Start as root only long enough to fix mounted-folder ownership, then drop to
