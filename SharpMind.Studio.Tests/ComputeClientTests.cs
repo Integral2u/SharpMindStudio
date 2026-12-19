@@ -226,6 +226,47 @@ public sealed class ComputeClientTests
     }
 
     [Fact]
+    public async Task Checkpoints_ReadsRetainedStepFoldersAndFiles()
+    {
+        var handler = new CaptureHandler(_ => Json(
+            """{"id":"job-1","status":"running","checkpoints":[{"name":"step-0000010","step":10,"files":[{"name":"model.bin","bytes":4},{"name":"meta.json","bytes":2}]}]}"""));
+        using var http = new HttpClient(handler);
+        var client = new ComputeClient(http);
+
+        IReadOnlyList<ComputeCheckpoint> checkpoints = await client.ListCheckpointsAsync(Provider, "job-1");
+
+        Assert.Equal(
+            "http://127.0.0.1:8080/v1/training/jobs/job-1/checkpoints",
+            handler.LastUri);
+        ComputeCheckpoint checkpoint = Assert.Single(checkpoints);
+        Assert.Equal("step-0000010", checkpoint.Name);
+        Assert.Equal(10, checkpoint.Step);
+        Assert.Equal(["model.bin", "meta.json"], checkpoint.Files.Select(file => file.Name).ToArray());
+        Assert.Equal(4, checkpoint.Files[0].Bytes);
+    }
+
+    [Fact]
+    public async Task CheckpointDownload_EncodesTheCheckpointAndFilePaths()
+    {
+        var handler = new CaptureHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new ByteArrayContent([1, 2, 3]),
+        });
+        using var http = new HttpClient(handler);
+        var client = new ComputeClient(http);
+
+        await using Stream stream = await client.DownloadCheckpointFileAsync(
+            Provider, "job-1", "step-0000010", "sub dir/model.bin");
+        using var memory = new MemoryStream();
+        await stream.CopyToAsync(memory);
+
+        Assert.Equal(
+            "http://127.0.0.1:8080/v1/training/jobs/job-1/checkpoints/step-0000010/sub%20dir/model.bin",
+            handler.LastUri);
+        Assert.Equal(new byte[] { 1, 2, 3 }, memory.ToArray());
+    }
+
+    [Fact]
     public async Task DownloadArtifact_UsesTheDownloadEndpoint()
     {
         var handler = new CaptureHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)

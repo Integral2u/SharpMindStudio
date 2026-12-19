@@ -32,6 +32,13 @@ public sealed record ComputeStreamEvent
 
 public sealed record ComputeUploadResult(string Id, string Name, string Path, long Bytes, bool Active);
 
+public sealed record ComputeCheckpointFile(string Name, long Bytes);
+
+public sealed record ComputeCheckpoint(
+    string Name,
+    long Step,
+    IReadOnlyList<ComputeCheckpointFile> Files);
+
 public sealed record ComputeJob(
     string Id,
     string Status,
@@ -369,6 +376,100 @@ public sealed class ComputeClient
         string path = $"v1/training/jobs/{Uri.EscapeDataString(id)}/download";
         if (!string.IsNullOrWhiteSpace(artifact))
             path += $"?artifact={Uri.EscapeDataString(artifact)}";
+
+        HttpResponseMessage response = await SendAsync(
+            provider,
+            HttpMethod.Get,
+            path,
+            content: null,
+            cancellationToken).ConfigureAwait(false);
+
+        try
+        {
+            Stream inner = await response.Content
+                .ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+            return new ResponseOwnedStream(inner, response);
+        }
+        catch
+        {
+            response.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>Lists the retained step checkpoints the host currently has for a training job.</summary>
+    public async Task<IReadOnlyList<ComputeCheckpoint>> ListCheckpointsAsync(
+        ComputeProvider provider,
+        string id,
+        CancellationToken cancellationToken = default)
+    {
+        using HttpResponseMessage response = await SendAsync(
+            provider,
+            HttpMethod.Get,
+            $"v1/training/jobs/{Uri.EscapeDataString(id)}/checkpoints",
+            content: null,
+            cancellationToken).ConfigureAwait(false);
+
+        await using Stream stream = await response.Content
+            .ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+        using JsonDocument document = await JsonDocument
+            .ParseAsync(stream, cancellationToken: cancellationToken).ConfigureAwait(false);
+
+        var checkpoints = new List<ComputeCheckpoint>();
+        if (document.RootElement.ValueKind != JsonValueKind.Object
+            || !document.RootElement.TryGetProperty("checkpoints", out JsonElement list)
+            || list.ValueKind != JsonValueKind.Array)
+        {
+            return checkpoints;
+        }
+
+        foreach (JsonElement item in list.EnumerateArray())
+        {
+            string name = ReadString(item, "name") ?? "";
+            if (name.Length == 0) continue;
+
+            long step = item.TryGetProperty("step", out JsonElement stepElement)
+                && stepElement.TryGetInt64(out long parsedStep)
+                    ? parsedStep
+                    : 0;
+            var files = new List<ComputeCheckpointFile>();
+            if (item.TryGetProperty("files", out JsonElement filesElement)
+                && filesElement.ValueKind == JsonValueKind.Array)
+            {
+                foreach (JsonElement entry in filesElement.EnumerateArray())
+                {
+                    string fileName = ReadString(entry, "name") ?? "";
+                    if (fileName.Length == 0) continue;
+                    long bytes = entry.TryGetProperty("bytes", out JsonElement size)
+                        && size.TryGetInt64(out long parsedBytes)
+                            ? parsedBytes
+                            : 0;
+                    files.Add(new ComputeCheckpointFile(fileName, bytes));
+                }
+            }
+
+            checkpoints.Add(new ComputeCheckpoint(name, step, files));
+        }
+
+        return checkpoints;
+    }
+
+    /// <summary>Downloads one file from a retained checkpoint; the stream owns the HTTP response.</summary>
+    public async Task<Stream> DownloadCheckpointFileAsync(
+        ComputeProvider provider,
+        string id,
+        string checkpoint,
+        string file,
+        CancellationToken cancellationToken = default)
+    {
+        string escapedFile = string.Join(
+            '/',
+            file.Replace('\\', '/')
+                .Split('/', StringSplitOptions.RemoveEmptyEntries)
+                .Select(Uri.EscapeDataString));
+        string path =
+            $"v1/training/jobs/{Uri.EscapeDataString(id)}/checkpoints/"
+            + $"{Uri.EscapeDataString(checkpoint)}/{escapedFile}";
 
         HttpResponseMessage response = await SendAsync(
             provider,

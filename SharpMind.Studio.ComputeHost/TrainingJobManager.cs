@@ -56,6 +56,7 @@ public sealed class TrainingJobManager
 
         ResolveRelativePaths(request, options);
         ApplyAccelerator(request, options);
+        state.CheckpointDir = request.Job.CheckpointDir;
 
         var status = new InlineProgress<string>(line =>
         {
@@ -146,24 +147,26 @@ public sealed class TrainingJobManager
     }
 
     /// <summary>
-    /// Treats relative export and tokenizer paths as relative to the data root so
-    /// a client can post a portable job without knowing the container layout.
+    /// Treats relative export, tokenizer, resume and adapter paths as relative to the
+    /// data root so a client can post a portable job without knowing the container layout.
     /// </summary>
     private static void ResolveRelativePaths(TrainingJobRequest request, ComputeOptions options)
     {
-        string export = request.Job.ExportPath ?? "";
-        if (export.Length > 0 && !Path.IsPathRooted(export))
-        {
-            request.Job.ExportPath = Path.GetFullPath(
-                Path.Combine(options.TrainingFolder, export));
-        }
+        request.Job.ExportPath = ResolveUnderTrainingFolder(request.Job.ExportPath, options);
+        request.Job.TokenizerCachePath = ResolveUnderTrainingFolder(request.Job.TokenizerCachePath, options);
+        request.Job.ResumeFrom = ResolveUnderTrainingFolder(request.Job.ResumeFrom, options);
+        request.Job.WarmRestartFrom = ResolveUnderTrainingFolder(request.Job.WarmRestartFrom, options);
+        request.Job.AdapterPath = ResolveUnderTrainingFolder(request.Job.AdapterPath, options);
+    }
 
-        string tokenizer = request.Job.TokenizerCachePath ?? "";
-        if (tokenizer.Length > 0 && !Path.IsPathRooted(tokenizer))
-        {
-            request.Job.TokenizerCachePath = Path.GetFullPath(
-                Path.Combine(options.TrainingFolder, tokenizer));
-        }
+    private static string? ResolveUnderTrainingFolder(string? path, ComputeOptions options)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+            return path;
+
+        return Path.IsPathRooted(path)
+            ? path
+            : Path.GetFullPath(Path.Combine(options.TrainingFolder, path));
     }
 
     /// <summary>

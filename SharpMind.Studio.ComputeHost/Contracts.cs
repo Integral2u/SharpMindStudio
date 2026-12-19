@@ -46,6 +46,7 @@ public sealed class TrainingJobState
     public double? ValLoss { get; set; }
     public string? ExportPath { get; set; }
     public string? AdapterPath { get; set; }
+    public string? CheckpointDir { get; set; }
     public string? Error { get; set; }
     public bool? Success { get; set; }
     public DateTimeOffset CreatedUtc { get; init; } = DateTimeOffset.UtcNow;

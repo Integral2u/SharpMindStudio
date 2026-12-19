@@ -335,6 +335,13 @@ public sealed class StudioTrainingService : IDisposable
             if (remoteJob.IsFineTune)
                 remoteJob.AdapterPath = $"{bucket}/adapter.smlora";
 
+            string? localAutoResume = RemoteCheckpointStore.FindLocalAutoResume(job);
+            if (localAutoResume is not null)
+            {
+                remoteJob.ResumeFrom = localAutoResume;
+                AddLog($"Resuming from local checkpoint {Path.GetFileName(localAutoResume)}.");
+            }
+
             await UploadSourcesAsync(provider, remoteJob, bucket, cancellationToken)
                 .ConfigureAwait(false);
 
@@ -348,6 +355,18 @@ public sealed class StudioTrainingService : IDisposable
             lock (_gate) _remoteJobId = created.Id;
             AddLog($"Queued {created.Id} on {provider.Name}.");
 
+            using CancellationTokenSource? syncCts = job.RetainComputeCheckpointsLocally
+                ? CancellationTokenSource.CreateLinkedTokenSource(cancellationToken)
+                : null;
+            Task? syncTask = null;
+            if (job.RetainComputeCheckpointsLocally)
+            {
+                AddLog($"Retaining compute checkpoints locally in {job.CheckpointDir}.");
+                syncTask = SyncCheckpointsLoopAsync(provider, created.Id, job, syncCts!.Token);
+            }
+
+            try
+            {
             int lastLogCount = 0;
             while (true)
             {
@@ -437,6 +456,38 @@ public sealed class StudioTrainingService : IDisposable
                     break;
                 }
             }
+            }
+            finally
+            {
+                if (syncCts is not null)
+                    syncCts.Cancel();
+                if (syncTask is not null)
+                {
+                    try
+                    {
+                        await syncTask.ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                    }
+                    catch
+                    {
+                    }
+                }
+            }
+
+            if (job.RetainComputeCheckpointsLocally)
+            {
+                try
+                {
+                    await SyncRemoteCheckpointsAsync(provider, created.Id, job, CancellationToken.None)
+                        .ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    AddLog($"Could not retain the final compute checkpoints: {ex.Message}");
+                }
+            }
         }
         catch (OperationCanceledException)
         {
@@ -489,6 +540,130 @@ public sealed class StudioTrainingService : IDisposable
         }
 
         Changed?.Invoke();
+    }
+
+    /// <summary>
+    /// Mirrors retained compute checkpoints into the local checkpoint folder while a
+    /// remote run is active. The host already applies KeepRecent; this keeps the local
+    /// copy in step so another host can resume from the latest one.
+    /// </summary>
+    private async Task SyncCheckpointsLoopAsync(
+        ComputeProvider provider,
+        string jobId,
+        TrainingJobSettings job,
+        CancellationToken cancellationToken)
+    {
+        string? lastError = null;
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            try
+            {
+                await SyncRemoteCheckpointsAsync(provider, jobId, job, cancellationToken)
+                    .ConfigureAwait(false);
+                lastError = null;
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                break;
+            }
+            catch (ComputeException ex) when (ex.StatusCode == 404)
+            {
+                AddLog("This Compute host does not support checkpoint retention; update the host image.");
+                return;
+            }
+            catch (Exception ex)
+            {
+                if (!string.Equals(lastError, ex.Message, StringComparison.Ordinal))
+                {
+                    lastError = ex.Message;
+                    AddLog($"Checkpoint sync failed: {ex.Message}");
+                }
+            }
+
+            try
+            {
+                await Task.Delay(TimeSpan.FromSeconds(10), cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
+        }
+    }
+
+    private async Task SyncRemoteCheckpointsAsync(
+        ComputeProvider provider,
+        string jobId,
+        TrainingJobSettings job,
+        CancellationToken cancellationToken)
+    {
+        IReadOnlyList<ComputeCheckpoint> remote = await _compute.Client
+            .ListCheckpointsAsync(provider, jobId, cancellationToken)
+            .ConfigureAwait(false);
+
+        string localRoot = job.CheckpointDir;
+        if (remote.Count == 0)
+            return;
+
+        Directory.CreateDirectory(localRoot);
+        var keepNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (ComputeCheckpoint checkpoint in remote)
+        {
+            if (!RemoteCheckpointStore.IsSafeCheckpointName(checkpoint.Name))
+                continue;
+
+            keepNames.Add(checkpoint.Name);
+            string target = Path.Combine(localRoot, checkpoint.Name);
+            if (RemoteCheckpointStore.LocalCheckpointMatches(target, checkpoint.Files))
+                continue;
+
+            await DownloadCheckpointAsync(provider, jobId, checkpoint, localRoot, target, cancellationToken)
+                .ConfigureAwait(false);
+            AddLog($"Retained checkpoint {checkpoint.Name} locally.");
+        }
+
+        RemoteCheckpointStore.PruneLocalCheckpoints(localRoot, keepNames);
+    }
+
+    private async Task DownloadCheckpointAsync(
+        ComputeProvider provider,
+        string jobId,
+        ComputeCheckpoint checkpoint,
+        string localRoot,
+        string target,
+        CancellationToken cancellationToken)
+    {
+        string temp = Path.Combine(localRoot, $".{checkpoint.Name}.download-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(temp);
+        try
+        {
+            foreach (ComputeCheckpointFile file in checkpoint.Files
+                .OrderBy(entry => string.Equals(entry.Name, "meta.json", StringComparison.OrdinalIgnoreCase) ? 1 : 0))
+            {
+                if (!RemoteCheckpointStore.TryGetSafeRelativePath(temp, file.Name, out string destination))
+                    throw new InvalidDataException($"Checkpoint file path is not safe: {file.Name}");
+
+                string? folder = Path.GetDirectoryName(destination);
+                if (!string.IsNullOrEmpty(folder))
+                    Directory.CreateDirectory(folder);
+
+                await using Stream stream = await _compute.Client
+                    .DownloadCheckpointFileAsync(provider, jobId, checkpoint.Name, file.Name, cancellationToken)
+                    .ConfigureAwait(false);
+                await using var output = new FileStream(
+                    destination, FileMode.Create, FileAccess.Write, FileShare.None, 81_920, useAsync: true);
+                await stream.CopyToAsync(output, cancellationToken).ConfigureAwait(false);
+            }
+
+            if (Directory.Exists(target))
+                Directory.Delete(target, recursive: true);
+            Directory.Move(temp, target);
+        }
+        catch
+        {
+            try { if (Directory.Exists(temp)) Directory.Delete(temp, recursive: true); } catch { }
+            throw;
+        }
     }
 
     private static TrainingJobSettings CloneJob(TrainingJobSettings job)

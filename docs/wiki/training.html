@@ -225,6 +225,7 @@ Retrying on the CPU. Set SHARPMIND_ACCELERATOR_FALLBACK=false to fail instead.</
         <a href="akamai.html">Akamai Cloud</a>.</li>
                 <li>If the base is large, upload time dominates the first poll; the card logs progress in 25% steps.</li>
                 <li>The export is written under the host's <span class="mono">/data/SharpMind/Training/jobs/…</span>, then downloaded.</li>
+                <li><strong>Retain compute checkpoints locally</strong> mirrors the checkpoints kept by <strong>Keep recent</strong> into this PC's checkpoint folder as the run progresses. Uncheck <strong>Start fresh</strong> on the next run to upload the latest retained checkpoint to whichever Compute host runs it.</li>
                 <li><strong>Rehearse 30 steps</strong> runs locally and estimates step time; it is not the remote job.</li>
                 <li>An interrupted run may leave the host job running; cancel it from the run record or the host API.</li>
             </ul>
@@ -274,7 +275,7 @@ Retrying on the CPU. Set SHARPMIND_ACCELERATOR_FALLBACK=false to fail instead.</
                 <li><strong>Chat</strong> does that and opens a chat with the model selected.</li>
                 <li><strong>Send to host</strong> uploads the model to a Compute host and activates it there; then pick that host in Chat.</li>
                 <li>Fine-tune checkpoints are adapters only and cannot load in Chat. Rerun the fine-tune with <strong>Output = merged</strong> (optionally resuming the checkpoint) to get a merged <span class="mono">.smm</span>.</li>
-                <li>For a remote run, the final export downloads back to this PC; the step checkpoints stay on the host.</li>
+                <li>For a remote run, the final export downloads back to this PC; the step checkpoints stay on the host unless <strong>Retain compute checkpoints locally</strong> is ticked. With it ticked, the checkpoints kept by <strong>Keep recent</strong> are mirrored here and the latest local checkpoint is uploaded when resuming on a host.</li>
                 <li>Interrupting a run keeps the latest checkpoint. Resume from it instead of starting over; <strong>Start fresh</strong> ignores it.</li>
             </ul>
             <p>

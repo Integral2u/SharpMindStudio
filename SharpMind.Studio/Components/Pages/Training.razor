@@ -83,6 +83,11 @@
                     Run selected
                 </button>
             </div>
+            <label class="small faint training-check"
+                   title="When running on a Compute host, keep the checkpoints selected by Keep recent in the local checkpoint folder. Uncheck Start fresh to resume from the latest retained checkpoint; it is uploaded to the host.">
+                <input type="checkbox" @bind="_job.RetainComputeCheckpointsLocally" />
+                Retain compute checkpoints locally
+            </label>
             <div class="small faint">
                 Jobs are saved under <span class="mono">@Lab.Folder</span>.
                 @if (Lab.SavedJobs.Count == 0) { <span> No saved jobs yet.</span> }
@@ -111,7 +116,8 @@
 
             <TrainingJobEditor Job="_job"
                                IsRemoteTarget="_computeProviderId is not null"
-                               RemoteAccelerators="_remoteAccelerators" />
+                               RemoteAccelerators="_remoteAccelerators"
+                               OnOptionsChanged="() => StateHasChanged()" />
 
             <div class="training-actions">
                 <div class="field" style="min-width: 16rem;">

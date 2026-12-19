@@ -460,6 +460,33 @@ app.MapGet("/v1/training/jobs/{id}/download", (
         enableRangeProcessing: true);
 });
 
+app.MapGet("/v1/training/jobs/{id}/checkpoints", (string id, TrainingJobManager jobs) =>
+    jobs.Get(id) is { } state
+        ? Results.Json(new
+        {
+            state.Id,
+            state.Status,
+            checkpoints = TrainingCheckpoints.List(state.CheckpointDir),
+        })
+        : Results.NotFound());
+
+app.MapGet("/v1/training/jobs/{id}/checkpoints/{checkpoint}/{**file}", (
+    string id,
+    string checkpoint,
+    string file,
+    TrainingJobManager jobs) =>
+{
+    if (jobs.Get(id) is not { } state) return Results.NotFound();
+    if (!TrainingCheckpoints.TryResolveFile(state.CheckpointDir, checkpoint, file, out string full))
+        return Results.NotFound();
+
+    return Results.File(
+        full,
+        "application/octet-stream",
+        Path.GetFileName(full),
+        enableRangeProcessing: true);
+});
+
 app.Run();
 
 static object[] ListedModels(ModelRuntime runtime, ComputeOptions options)

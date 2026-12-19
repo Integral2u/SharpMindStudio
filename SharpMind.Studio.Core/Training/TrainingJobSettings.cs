@@ -235,6 +235,14 @@ public sealed class TrainingJobSettings
     /// <summary>Retained step checkpoints during a run: 0=ALL, N=keep newest N, negative=none (final only).</summary>
     public int KeepRecent { get; set; } = 3;
 
+    /// <summary>
+    /// When true, a training run on a Compute host mirrors its retained checkpoints
+    /// into the local <see cref="CheckpointDir"/>. KeepRecent decides how many the host
+    /// and the local mirror keep; the latest local checkpoint is uploaded when resuming
+    /// on another Compute host.
+    /// </summary>
+    public bool RetainComputeCheckpointsLocally { get; set; }
+
     /// <summary>Final .smm export path (browseable afterwards). May name a <c>.smm</c>
     /// file or an output folder; when blank the run defaults it beside the job's
     /// <c>.smmt</c> file (<see cref="SourcePath"/>), or under <see cref="DefaultFolder"/>

@@ -62,6 +62,7 @@ public sealed class TrainingJobOptionsTests
                 TokenizerCachePath = @"C:\tmp\tokenizer.json",
                 CheckpointInterval = 11,
                 KeepRecent = 4,
+                RetainComputeCheckpointsLocally = true,
                 StartFresh = false,
                 ResumeFrom = @"C:\tmp\checkpoints\step-0000022",
                 WarmRestartFrom = @"C:\tmp\checkpoints\step-0000011",
@@ -131,6 +132,7 @@ public sealed class TrainingJobOptionsTests
             Assert.Equal(@"C:\tmp\tokenizer.json", loaded.TokenizerCachePath);
             Assert.Equal(11, loaded.CheckpointInterval);
             Assert.Equal(4, loaded.KeepRecent);
+            Assert.True(loaded.RetainComputeCheckpointsLocally);
             Assert.False(loaded.StartFresh);
             Assert.Equal(@"C:\tmp\checkpoints\step-0000022", loaded.ResumeFrom);
             Assert.Equal(@"C:\tmp\checkpoints\step-0000011", loaded.WarmRestartFrom);

@@ -390,6 +390,18 @@
                 Start fresh, ignoring existing checkpoints
             </label>
         </div>
+        <div class="field training-form-wide">
+            <label class="small faint training-check"
+                   title="When running on a Compute host, keep the checkpoints selected by Keep recent in the local checkpoint folder. Uncheck Start fresh to resume from the latest retained checkpoint; it is uploaded to the host.">
+                <input type="checkbox" checked="@Job.RetainComputeCheckpointsLocally"
+                       @onchange="RetainCheckpointsChanged" />
+                Retain compute checkpoints locally
+            </label>
+            <span class="small faint">
+                On a Compute host, mirror the checkpoints kept by Keep recent into the local
+                checkpoint folder. The latest local checkpoint is uploaded when resuming.
+            </span>
+        </div>
         <div class="field">
             <label class="field-label" for="job-resume">Resume from checkpoint</label>
             <div class="row">
@@ -497,7 +509,16 @@
     /// <summary>Accelerator names reported by the selected Compute host.</summary>
     [Parameter] public IReadOnlyList<ComputeAcceleratorInfo> RemoteAccelerators { get; set; } = [];
 
+    /// <summary>Raised when an option shared with the surrounding page changes.</summary>
+    [Parameter] public EventCallback OnOptionsChanged { get; set; }
+
     private IReadOnlyList<IAcceleratorPlugin> _accelerators = [];
+
+    private async Task RetainCheckpointsChanged(ChangeEventArgs args)
+    {
+        Job.RetainComputeCheckpointsLocally = args.Value is true;
+        await OnOptionsChanged.InvokeAsync();
+    }
 
     protected override void OnParametersSet()
     {
