@@ -5,6 +5,7 @@
 @using SharpMind.Studio.Registry
 @using SharpMind.Studio.Services.HostedInference
 @inject RegistrySession Session
+@inject RegistryOptions Options
 @inject HostedInferenceService Hosted
 @inject NavigationManager Nav
 @inject IJSRuntime JS
@@ -42,7 +43,7 @@
                     <h3>@Session.Account!.Handle</h3>
                     <span class="small faint mono">@Session.Account.Email</span>
                 </div>
-                <span class="small faint">Plan: @(Session.Plan?.Tier ?? "free")</span>
+                <span class="small faint">Plan: @PlanLabel()</span>
             </div>
 
             <div class="training-subsection">
@@ -379,17 +380,10 @@
         _busy = true;
         try
         {
-            string? url = Session.Plan?.Tier is "paid" or "remote" or "starter" or "standard" or "pro"
-                ? await Session.CreatePortalUrlAsync()
-                : await Session.CreateCheckoutUrlAsync();
-
-            if (string.IsNullOrWhiteSpace(url))
-            {
-                _error = "Billing is not available right now.";
-                return;
-            }
-
-            await JS.InvokeVoidAsync("open", url, "_blank");
+            await JS.InvokeVoidAsync(
+                "open",
+                $"{Options.BaseUrl.TrimEnd('/')}/account?web=1",
+                "_blank");
         }
         catch
         {
@@ -400,4 +394,16 @@
             _busy = false;
         }
     }
+
+    private string PlanLabel() => Session.Plan?.Tier switch
+    {
+        "paid" or "remote" => "Studio Remote",
+        "starter" => "Studio Starter",
+        "standard" => "Studio Standard",
+        "pro" => "Studio Pro",
+        "internal" => "Internal",
+        "free" => "Free",
+        null => "Free",
+        { } other => other,
+    };
 }
