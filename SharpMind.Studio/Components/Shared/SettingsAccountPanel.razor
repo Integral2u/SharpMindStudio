@@ -127,6 +127,8 @@
                 <span class="mono">@SessionsText()</span>
             </div>
 
+            <PlanPanel />
+
             @if (_instances is { } loaded)
             {
                 @if (loaded.Instances.Count == 0)
@@ -387,22 +389,6 @@
             }
 
             <div class="row">
-                @if (StudioPlanCatalog.IsPaid(Session.Plan?.Tier))
-                {
-                    <a class="button" href="/account">Manage or change plan</a>
-                }
-                else if (Session.Plan?.Tier is "internal")
-                {
-                    <span class="small faint">Internal plan, billed by Integral2u.</span>
-                }
-                else if (StudioPlanCatalog.IsGuest(Session.Plan?.Tier, Session.Account?.OwnerHandle))
-                {
-                    <span class="small faint">Guest access: the account owner manages the plan.</span>
-                }
-                else
-                {
-                    <a class="button primary" href="/account">Choose a plan</a>
-                }
                 <button type="button" class="button" disabled="@_busy" @onclick="SignOutAsync">Sign out</button>
             </div>
         }

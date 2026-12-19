@@ -1,7 +1,9 @@
 ﻿using System.ComponentModel;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.IO;
 using System.Windows;
+using System.Windows.Interop;
 using Media = System.Windows.Media;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
@@ -219,6 +221,97 @@ public partial class MainWindow : Window
 
     private void OnStateChanged(object? sender, EventArgs e)
     {
+    }
+
+    private const int WmGetMinMaxInfo = 0x0024;
+    private const uint MonitorDefaultToNearest = 2;
+
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        if (PresentationSource.FromVisual(this) is HwndSource source)
+            source.AddHook(WindowProc);
+    }
+
+    private IntPtr WindowProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg != WmGetMinMaxInfo)
+            return IntPtr.Zero;
+
+        ClampMaximizedBounds(hwnd, lParam);
+        handled = true;
+        return IntPtr.Zero;
+    }
+
+    /// <summary>
+    /// WindowChrome maximized windows inherit the invisible resize frame and extend past the
+    /// work area, which clips the bottom of the WebView. Pin maximize to the monitor work area.
+    /// </summary>
+    private static void ClampMaximizedBounds(IntPtr hwnd, IntPtr lParam)
+    {
+        IntPtr monitor = MonitorFromWindow(hwnd, MonitorDefaultToNearest);
+        if (monitor == IntPtr.Zero)
+            return;
+
+        var monitorInfo = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+        if (!GetMonitorInfo(monitor, ref monitorInfo))
+            return;
+
+        MinMaxInfo info = Marshal.PtrToStructure<MinMaxInfo>(lParam);
+        int left = monitorInfo.Work.Left - monitorInfo.Monitor.Left;
+        int top = monitorInfo.Work.Top - monitorInfo.Monitor.Top;
+        int width = monitorInfo.Work.Right - monitorInfo.Work.Left;
+        int height = monitorInfo.Work.Bottom - monitorInfo.Work.Top;
+
+        info.MaxPosition.X = left;
+        info.MaxPosition.Y = top;
+        info.MaxSize.X = width;
+        info.MaxSize.Y = height;
+        info.MaxTrackSize.X = monitorInfo.Monitor.Right - monitorInfo.Monitor.Left;
+        info.MaxTrackSize.Y = monitorInfo.Monitor.Bottom - monitorInfo.Monitor.Top;
+        Marshal.StructureToPtr(info, lParam, false);
+    }
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
+
+    [DllImport("user32.dll", CharSet = CharSet.Auto)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorInfo info);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativePoint
+    {
+        public int X;
+        public int Y;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeRect
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MinMaxInfo
+    {
+        public NativePoint Reserved;
+        public NativePoint MaxSize;
+        public NativePoint MaxPosition;
+        public NativePoint MinTrackSize;
+        public NativePoint MaxTrackSize;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]
+    private struct MonitorInfo
+    {
+        public int Size;
+        public NativeRect Monitor;
+        public NativeRect Work;
+        public uint Flags;
     }
 
     private void OnClosing(object? sender, CancelEventArgs e)

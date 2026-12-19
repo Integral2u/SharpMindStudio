@@ -98,7 +98,7 @@
     top: 0;
     display: flex;
     flex-direction: column;
-    gap: 2rem;
+    gap: 1rem;
     height: 100vh;
     padding: 1.4rem 1.2rem;
     border-right: 1px solid var(--line);
@@ -210,6 +210,7 @@
 }
 
 .brand {
+    flex: 0 0 auto;
     display: flex;
     align-items: center;
     gap: .8rem;
@@ -236,9 +237,25 @@
     }
 
 .nav {
+    flex: 1 1 auto;
+    min-height: 0;
     display: flex;
     flex-direction: column;
     gap: .15rem;
+    padding-right: .2rem;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: var(--line-strong) transparent;
+}
+
+.nav::-webkit-scrollbar {
+    width: 6px;
+}
+
+.nav::-webkit-scrollbar-thumb {
+    border-radius: 99px;
+    background: var(--line-strong);
 }
 
 .nav-link {
@@ -476,35 +493,13 @@ button.nav-chat-link {
 }
 
 .sidebar-foot {
+    flex: 0 0 auto;
     display: flex;
     flex-direction: column;
     gap: .35rem;
     margin-top: auto;
-    padding: .9rem .35rem 0;
+    padding: .6rem .35rem 0;
     border-top: 1px solid var(--line);
-}
-
-.project-name {
-    color: var(--text);
-    font-size: .88rem;
-    font-weight: 600;
-}
-
-.sidebar-workspaces {
-    align-self: flex-start;
-    margin-top: .15rem;
-    padding: .22rem .55rem;
-    border: 1px solid var(--line);
-    border-radius: 6px;
-    color: var(--text);
-    font-size: .68rem;
-    text-decoration: none;
-}
-
-.sidebar-workspaces:hover,
-.sidebar-workspaces.active {
-    border-color: rgba(var(--accent-rgb), .55);
-    color: var(--accent);
 }
 
 .beta-pill {
@@ -517,24 +512,6 @@ button.nav-chat-link {
     font-size: .58rem;
     letter-spacing: .08em;
     text-transform: uppercase;
-}
-
-.sidebar-foot .github-link {
-    align-self: flex-start;
-    margin-top: .1rem;
-    padding: .2rem .55rem;
-    border: 1px solid var(--line);
-    border-radius: 99px;
-    color: var(--faint);
-    font-family: var(--mono);
-    font-size: .62rem;
-    letter-spacing: .02em;
-    text-decoration: none;
-}
-.sidebar-foot .github-link:hover {
-    color: var(--accent);
-    border-color: rgba(var(--accent-rgb), .45);
-    background: rgba(var(--accent-rgb), .06);
 }
 
 .studio-version {
@@ -551,16 +528,37 @@ button.nav-chat-link {
 }
 
 .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 65;
     display: flex;
     align-items: center;
-    justify-content: flex-end;
-    gap: 1rem;
+    justify-content: flex-start;
+    flex-wrap: wrap;
+    gap: .65rem 1rem;
     padding: .55rem 2rem;
     border-bottom: 1px solid var(--line);
     background: var(--panel);
     backdrop-filter: blur(12px);
-    position: relative;
-    z-index: 65;
+}
+
+.topbar-wiki {
+    display: inline-flex;
+    align-items: center;
+    padding: .24rem .7rem;
+    border: 1px solid var(--line);
+    border-radius: 99px;
+    color: var(--faint);
+    font-family: var(--mono);
+    font-size: .68rem;
+    text-decoration: none;
+    white-space: nowrap;
+}
+
+.topbar-wiki:hover {
+    color: var(--accent);
+    border-color: rgba(var(--accent-rgb), .45);
+    background: rgba(var(--accent-rgb), .06);
 }
 
 .topbar-title {
@@ -575,6 +573,7 @@ button.nav-chat-link {
     display: flex;
     align-items: center;
     gap: .45rem;
+    margin-left: auto;
     color: var(--muted);
     font-family: var(--mono);
     font-size: .7rem;
@@ -991,7 +990,7 @@ body[data-appearance="light"] .sidebar {
 /* Light appearance: the faint chrome links sat just under a comfortable
    contrast on white at their small sizes. */
 body[data-appearance="light"] .topbar-links a,
-body[data-appearance="light"] .sidebar-foot .github-link,
+body[data-appearance="light"] .topbar-wiki,
 body[data-appearance="light"] .studio-version,
 body[data-appearance="light"] .studio-version a {
     color: var(--muted);

@@ -57,7 +57,7 @@
             <div class="small faint">
                 Last checked: @(Hosted.LastChecked?.ToLocalTime().ToString("g") ?? "never")
             </div>
-            <a class="small" href="/account">View usage and credit</a>
+            <a class="small" href="/settings?tab=account">View usage and credit</a>
             @if (Hosted.IsEnabled)
             {
                 <div class="spread">
