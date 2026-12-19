@@ -8,7 +8,7 @@ jobs:
   # main (and feature branches) build the published SharpMind packages, so a
   # clean clone needs no engine checkout and CI sees exactly what a contributor
   # sees. The release branch is the exception: it develops against the engine
-  # source, because that is where 1.1.3 engine changes land. Both jobs run the
+  # source, because that is where 1.1.4 engine changes land. Both jobs run the
   # test suite: Studio is a single Windows target, so the gate is cheap enough
   # to run on every push.
   package:
