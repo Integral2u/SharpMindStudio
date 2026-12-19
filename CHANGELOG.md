@@ -6,7 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-_Planned for 1.1.4._
+## [1.1.4.0] - 2026-12-19
 
 ### Added
 
@@ -44,6 +44,16 @@ _Planned for 1.1.4._
   looped-training refusal; templates seeded from Ouro/Nanbeige keep their real
   loop count. Chat's attach and mic buttons use icons, and the working spinner
   sits at the end of the composer instead of between buttons.
+
+- **Paid Studio plans, session counts and Work chat limits.** Studio reads the
+  account plan summary (active sessions, Work chats, concurrent requests and
+  guest seats) and enforces the Work chat limit per plan before creating a Work
+  chat or promoting a Chat to Work: Local 3, Free 3, Studio Remote 5, Starter 10,
+  Standard 25, Pro 50, Internal unlimited. Existing Work chats stay readable
+  after a downgrade. Plan actions open the web account page with the Studio
+  Remote / Starter / Standard / Pro labels, and the hosted inference catalog,
+  balance and top-up panels appear when the server enables the `inference`
+  feature.
 
 - **Company mode.** A third workspace beside Chat and Work, with its own mission,
   org chart and agent roster. Units nest to arbitrary depth, roles reference
