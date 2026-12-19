@@ -710,7 +710,7 @@ button.nav-chat-link {
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
-    gap: .25rem 1.25rem;
+    gap: .25rem 1rem;
 }
 
 .kv-inline .kv-item {

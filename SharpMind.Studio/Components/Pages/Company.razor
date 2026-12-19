@@ -11,6 +11,10 @@
 @inject CompanyRepositoryService Repositories
 @inject MarkdownService Markdown
 @inject StudioAgentService ProjectAgents
+@inject ModelCatalogService Catalog
+@inject OpenRouterSettingsService Remotes
+@inject ThemeService Theme
+@inject ICompanyAgentInvoker BuilderInvoker
 @inject NavigationManager Nav
 @inject IJSRuntime JS
 
@@ -204,22 +208,25 @@ else
     <div class="spread" style="align-items:flex-start; margin-bottom:.5rem;">
         <div class="hero-copy">
             <div class="eyebrow">Company · @company.Name</div>
-            <h1>@company.Mission</h1>
+            @if (!string.IsNullOrWhiteSpace(company.Mission))
+            {
+                <h1>@company.Mission</h1>
+            }
             <p class="small faint">
                 @company.Units.Count unit(s) · @company.Roles.Count role(s)
             </p>
         </div>
         <div class="row">
             <a class="button" href="/company">All companies</a>
+            <button type="button" class="button" @onclick="ToggleEdit" disabled="@_busy">
+                @(_editing ? "Close editor" : "Edit")
+            </button>
             @if (_companyAccess.CanUsePersonalTemplates)
             {
                 <button type="button" class="button" @onclick="() => _showSaveTemplate = !_showSaveTemplate" disabled="@_busy">
                     Save as template
                 </button>
             }
-            <button type="button" class="button" @onclick="ToggleEdit" disabled="@_busy">
-                @(_editing ? "Close editor" : "Edit")
-            </button>
             <button type="button" class="button danger" @onclick="DeleteCompanyAsync"
                     disabled="@(_busy || Runs.IsRunning(company.Id))">
                 Delete company
@@ -329,6 +336,76 @@ else
                     <label class="field-label" for="company-name">Company name</label>
                     <input id="company-name" class="input" @bind="_nameDraft" @bind:event="oninput" />
                 </div>
+
+                <details class="panel settings-collapsible builder-group">
+                    <summary class="panel-head">
+                        <div>
+                            <div class="eyebrow">Builder</div>
+                            <h3>Chat to draft the company</h3>
+                        </div>
+                        <span class="small faint">Mission, directive, handbook and agents</span>
+                    </summary>
+                    <div class="panel-body stack">
+                        <div class="field">
+                            <label class="field-label" for="company-builder-model">Model</label>
+                            <div class="row" style="align-items:center; gap:.5rem; flex-wrap:wrap;">
+                                <select id="company-builder-model" class="input" style="max-width:24rem;"
+                                        @bind="_builderModel" disabled="@_builderBusy">
+                                    @if (_builderModels.Count == 0)
+                                    {
+                                        <option value="">No models available</option>
+                                    }
+                                    @foreach (BuilderModelChoice choice in _builderModels)
+                                    {
+                                        <option value="@choice.Key">@choice.Label</option>
+                                    }
+                                </select>
+                                <a class="small faint" href="/settings?tab=openrouter">Models</a>
+                            </div>
+                            <span class="small faint">
+                                The selected model runs this chat. If the company has no agents yet,
+                                it also becomes the default model for the agents the Builder creates.
+                            </span>
+                        </div>
+
+                        @if (_builderMessages.Count > 0)
+                        {
+                            <div class="builder-chat" aria-live="polite">
+                                @foreach (BuilderMessage message in _builderMessages)
+                                {
+                                    <div class="builder-turn @(message.IsUser ? "is-user" : "")">@message.Text</div>
+                                }
+                            </div>
+                        }
+
+                        <div class="field">
+                            <label class="field-label" for="company-builder-prompt">What kind of company do you want?</label>
+                            <textarea id="company-builder-prompt" class="input" rows="3" maxlength="4000"
+                                      @bind="_builderPrompt" @bind:event="oninput"
+                                      disabled="@_builderBusy"
+                                      placeholder="For example: a tiny studio that makes retro browser arcade games and writes short devlogs."></textarea>
+                        </div>
+                        <div class="row" style="gap:.5rem; flex-wrap:wrap; align-items:center;">
+                            <button type="button" class="button primary" @onclick="SendBuilderAsync"
+                                    disabled="@(_builderBusy || _builderModels.Count == 0 || string.IsNullOrWhiteSpace(_builderPrompt))">
+                                @(_builderBusy ? "Thinking..." : "Send to Builder")
+                            </button>
+                            @if (_builderBusy)
+                            {
+                                <button type="button" class="button" @onclick="CancelBuilder">Stop</button>
+                            }
+                            @if (_builderStatus is { Length: > 0 })
+                            {
+                                <span class="small faint">@_builderStatus</span>
+                            }
+                        </div>
+                        @if (_builderError is { Length: > 0 })
+                        {
+                            <div class="error-line">@_builderError</div>
+                        }
+                    </div>
+                </details>
+
                 <div class="field">
                     <label class="field-label" for="company-mission">Mission</label>
                     <textarea id="company-mission" class="input" rows="3" @bind="_missionDraft" @bind:event="oninput"></textarea>
@@ -1634,6 +1711,18 @@ else
     private string _newAgentUnit = "";
     private string _importAgentId = "";
     private string? _loadedId;
+    private string _builderModel = "";
+    private string _builderPrompt = "";
+    private string _builderStatus = "";
+    private string? _builderError;
+    private bool _builderBusy;
+    private CancellationTokenSource? _builderCts;
+    private List<BuilderModelChoice> _builderModels = [];
+    private readonly List<BuilderMessage> _builderMessages = [];
+
+    private sealed record BuilderMessage(bool IsUser, string Text);
+
+    private sealed record BuilderModelChoice(string Key, string Label, AgentModelChoice Choice);
 
     private IReadOnlyList<CompanyMessage> VisibleMessages =>
         _run is null
@@ -1750,7 +1839,13 @@ else
         await LoadAsync();
     }
 
-    public void Dispose() => Runs.Changed -= OnRunsChanged;
+    public void Dispose()
+    {
+        _builderCts?.Cancel();
+        _builderCts?.Dispose();
+        _builderCts = null;
+        Runs.Changed -= OnRunsChanged;
+    }
 
     private void OnRunsChanged() => _ = InvokeAsync(async () =>
     {
@@ -1794,14 +1889,242 @@ else
         _nameDraft = _draftCompany.Name;
         _missionDraft = _draftCompany.Mission;
         _handbookDraft = _store.ReadHandbook();
+        _editing = _draftCompany.Roles.Count == 0 && _draftCompany.Units.Count == 0;
         _standingStatus = "";
         _repositoryStatus = _draftCompany.Repository.LastStatus;
         _showAllUnits.Clear();
         foreach (string unit in _draftCompany.ShowAllUnits) _showAllUnits.Add(unit);
         _newUnitParent = _draftCompany.Units.FirstOrDefault()?.Id ?? "";
         _newAgentUnit = _draftCompany.Units.FirstOrDefault()?.Id ?? "";
+        _builderMessages.Clear();
+        _builderError = null;
+        _builderStatus = "";
+        await LoadBuilderModelsAsync();
         await ReloadRunsAsync();
         await Task.CompletedTask;
+    }
+
+    private async Task LoadBuilderModelsAsync()
+    {
+        IReadOnlyList<ModelDescriptor> models;
+        try
+        {
+            models = await Catalog.RefreshAsync();
+        }
+        catch
+        {
+            models = Catalog.Models;
+        }
+
+        var choices = new List<BuilderModelChoice>();
+        foreach (ModelDescriptor model in models)
+        {
+            choices.Add(new BuilderModelChoice(
+                "local:" + model.Path,
+                $"Local · {model.FileName} ({model.Family.DisplayName})",
+                new AgentModelChoice { Kind = AgentModelKind.Local, Model = model.Path }));
+        }
+
+        foreach (RemoteProviderPreset provider in Remotes.Providers)
+        {
+            try
+            {
+                if (!Remotes.ConnectionFor(provider.Id).IsUsable)
+                    continue;
+
+                foreach (string model in Remotes.ActiveModelsFor(provider.Id)
+                    .Where(model => !string.IsNullOrWhiteSpace(model))
+                    .Distinct(StringComparer.OrdinalIgnoreCase))
+                {
+                    choices.Add(new BuilderModelChoice(
+                        $"remote:{provider.Id}:{model}",
+                        $"{provider.Name} · {model}",
+                        new AgentModelChoice
+                        {
+                            Kind = AgentModelKind.Remote,
+                            ProviderId = provider.Id,
+                            Model = model,
+                        }));
+                }
+            }
+            catch
+            {
+                // A provider with unreadable settings must not hide the others.
+            }
+        }
+
+        _builderModels = choices;
+        EnsureBuilderModelSelected();
+    }
+
+    private void EnsureBuilderModelSelected()
+    {
+        if (_builderModels.Any(choice => choice.Key == _builderModel))
+            return;
+
+        AgentModelChoice? existing = _draftAgents.Agents
+            .SelectMany(agent => agent.EffectiveModelChain())
+            .FirstOrDefault(choice =>
+                choice.Kind is AgentModelKind.Local or AgentModelKind.Remote
+                && !string.IsNullOrWhiteSpace(choice.Model));
+        if (existing is not null)
+        {
+            BuilderModelChoice? match = existing.Kind == AgentModelKind.Local
+                ? _builderModels.FirstOrDefault(choice =>
+                    choice.Choice.Kind == AgentModelKind.Local
+                    && string.Equals(choice.Choice.Model, existing.Model, StringComparison.OrdinalIgnoreCase))
+                : _builderModels.FirstOrDefault(choice =>
+                    choice.Choice.Kind == AgentModelKind.Remote
+                    && string.Equals(choice.Choice.ProviderId, existing.ProviderId, StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(choice.Choice.Model, existing.Model, StringComparison.OrdinalIgnoreCase));
+            if (match is not null)
+            {
+                _builderModel = match.Key;
+                return;
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(Theme.LastChatModel))
+        {
+            BuilderModelChoice? last = _builderModels.FirstOrDefault(choice =>
+                choice.Choice.Kind == AgentModelKind.Local
+                && string.Equals(choice.Choice.Model, Theme.LastChatModel, StringComparison.OrdinalIgnoreCase));
+            if (last is not null)
+            {
+                _builderModel = last.Key;
+                return;
+            }
+        }
+
+        _builderModel = _builderModels.FirstOrDefault()?.Key ?? "";
+    }
+
+    private async Task SendBuilderAsync()
+    {
+        if (_store is null || _draftCompany is null || _builderBusy)
+            return;
+
+        string request = _builderPrompt.Trim();
+        if (request.Length == 0)
+            return;
+
+        BuilderModelChoice? model = _builderModels.FirstOrDefault(choice => choice.Key == _builderModel);
+        if (model is null)
+        {
+            _builderError = "Choose a model for the Builder chat first.";
+            return;
+        }
+
+        _builderBusy = true;
+        _builderError = null;
+        _builderStatus = "Thinking...";
+        _builderPrompt = "";
+        _builderMessages.Add(new BuilderMessage(true, request));
+        _builderCts?.Dispose();
+        var cts = new CancellationTokenSource();
+        _builderCts = cts;
+        StateHasChanged();
+
+        try
+        {
+            CompanyDocument draft = _draftCompany with
+            {
+                Name = string.IsNullOrWhiteSpace(_nameDraft) ? _draftCompany.Name : _nameDraft.Trim(),
+                Mission = _missionDraft.Trim(),
+            };
+            var turns = _builderMessages
+                .Select(message => new CompanyBuilderTurn(message.IsUser, message.Text))
+                .ToList();
+            string task = CompanyBuilder.BuildTaskPrompt(
+                draft, _draftAgents, _handbookDraft, turns, request);
+
+            var builderRole = new CompanyRole
+            {
+                Id = "builder",
+                Title = "Company Builder",
+                AgentId = "builder",
+                UnitId = "builder",
+            };
+            var builderAgent = new StudioAgentDefinition
+            {
+                Id = "builder",
+                Name = "Company Builder",
+                Description = "Drafts the company mission, directive, handbook and agents.",
+                Rules = CompanyBuilder.SystemPrompt,
+                ModelChain =
+                [
+                    model.Choice,
+                    new AgentModelChoice { Kind = AgentModelKind.Inherit },
+                ],
+                MaxToolCalls = 0,
+                Temperature = 0.2f,
+            };
+
+            string raw = await BuilderInvoker.RunAsync(
+                new CompanyAgentRequest(
+                    draft,
+                    _store,
+                    builderRole,
+                    Unit: null,
+                    builderAgent,
+                    request,
+                    task,
+                    AllowTools: false),
+                cts.Token);
+
+            if (!CompanyBuilder.TryParse(raw, out CompanyBuilderSuggestion? suggestion, out string? parseError)
+                || suggestion is null)
+            {
+                _builderMessages.Add(new BuilderMessage(false, raw.Trim()));
+                _builderError = "Builder reply could not be applied: " + (parseError ?? "invalid response");
+                _builderStatus = "";
+                return;
+            }
+
+            AgentModelChoice? defaultModel = _draftAgents.Agents.Count == 0
+                ? model.Choice
+                : null;
+            CompanyBuilderResult applied = CompanyBuilder.Apply(
+                draft,
+                _draftAgents,
+                _handbookDraft,
+                suggestion,
+                defaultModel);
+            _draftCompany = applied.Company;
+            _draftAgents = applied.Agents;
+            _handbookDraft = applied.Handbook;
+            _nameDraft = applied.Company.Name;
+            _missionDraft = applied.Company.Mission;
+            _newUnitParent = applied.Company.Units.FirstOrDefault()?.Id ?? "";
+            _newAgentUnit = applied.Company.Units.FirstOrDefault()?.Id ?? "";
+            _builderMessages.Add(new BuilderMessage(false, applied.Summary));
+            _builderStatus = "Applied to the draft. Review the fields, then press Save company.";
+            _builderError = null;
+        }
+        catch (OperationCanceledException)
+        {
+            _builderStatus = "Builder stopped.";
+            _builderError = null;
+        }
+        catch (Exception ex)
+        {
+            _builderError = ex.Message;
+            _builderStatus = "";
+        }
+        finally
+        {
+            if (ReferenceEquals(_builderCts, cts))
+                _builderCts = null;
+            cts.Dispose();
+            _builderBusy = false;
+            StateHasChanged();
+        }
+    }
+
+    private void CancelBuilder()
+    {
+        _builderCts?.Cancel();
+        _builderStatus = "Stopping...";
     }
 
     private async Task ReloadRunsAsync()

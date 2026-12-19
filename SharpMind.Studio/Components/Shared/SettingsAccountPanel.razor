@@ -109,29 +109,29 @@
                     <span class="faint">Plan</span>
                     <span class="mono">@PlanLabel()</span>
                 </span>
-            </div>
-            @if (Session.Plan?.CancelAtPeriodEnd == true && Session.Plan.CurrentPeriodEnd is { } cancelAt)
-            {
-                <div class="kv">
-                    <span class="faint">Cancels</span>
-                    <span class="mono">@cancelAt.LocalDateTime.ToString("d")</span>
-                </div>
-            }
-            <div class="kv">
-                <span class="faint">Instances</span>
-                <span class="mono">@InstanceUsage()</span>
-            </div>
-            <div class="kv">
-                <span class="faint">Guest seats</span>
-                <span class="mono">@GuestSeats()</span>
-            </div>
-            <div class="kv">
-                <span class="faint">Work chats</span>
-                <span class="mono">@WorkChatLimits.Get().UsageLabel</span>
-            </div>
-            <div class="kv">
-                <span class="faint">Active sessions</span>
-                <span class="mono">@SessionsText()</span>
+                @if (Session.Plan?.CancelAtPeriodEnd == true && Session.Plan.CurrentPeriodEnd is { } cancelAt)
+                {
+                    <span class="kv-item">
+                        <span class="faint">Cancels</span>
+                        <span class="mono">@cancelAt.LocalDateTime.ToString("d")</span>
+                    </span>
+                }
+                <span class="kv-item">
+                    <span class="faint">Instances</span>
+                    <span class="mono">@InstanceUsage()</span>
+                </span>
+                <span class="kv-item">
+                    <span class="faint">Guest seats</span>
+                    <span class="mono">@GuestSeats()</span>
+                </span>
+                <span class="kv-item">
+                    <span class="faint">Work chats</span>
+                    <span class="mono">@WorkChatLimits.Get().UsageLabel</span>
+                </span>
+                <span class="kv-item">
+                    <span class="faint">Active sessions</span>
+                    <span class="mono">@SessionsText()</span>
+                </span>
             </div>
 
             <PlanPanel />

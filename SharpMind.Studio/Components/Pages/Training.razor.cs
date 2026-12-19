@@ -64,7 +64,7 @@ public partial class Training
     private string _tuneOutput = "merged";
     private string _tuneAdapterPath = "";
     private string _tuneResume = "";
-    private bool _tuneStartFresh = true;
+    private bool _tuneStartFresh;
     private string? _tuneError;
     private bool _tuning;
     private string _compareA = "";
@@ -1377,7 +1377,7 @@ public partial class Training
             _tuneTestPercent = tune.TestPercent;
             _tuneOutput = tune.Output;
             _tuneResume = "";
-            _tuneStartFresh = true;
+            _tuneStartFresh = false;
             _tuneError = null;
             _tuneName = string.IsNullOrWhiteSpace(_tuneBase)
                 ? ""

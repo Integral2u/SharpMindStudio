@@ -30,7 +30,7 @@ public static class TrainingJobDefaults
             KeepRecent = 2,
             ValidationPercent = 10,
             TestPercent = 10,
-            StartFresh = true,
+            StartFresh = false,
             NormEps = 1e-5f,
         };
 
