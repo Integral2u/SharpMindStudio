@@ -42,4 +42,9 @@ public sealed record PlanSummary(
     string? SubscriptionStatus = null,
     DateTimeOffset? CurrentPeriodEnd = null,
     bool CancelAtPeriodEnd = false,
-    int MaxCompanies = 0);
+    int MaxCompanies = 0,
+    int? MaxSessions = null,
+    int? MaxWork = null,
+    int? MaxConcurrent = null,
+    int? MaxInvites = null,
+    int SessionsUsed = 0);

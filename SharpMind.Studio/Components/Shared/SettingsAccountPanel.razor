@@ -12,6 +12,7 @@
 @inject StudioWorkspaceService Workspace
 @inject InferenceSettingsService Inference
 @inject HostedInferenceService Hosted
+@inject WorkChatEntitlementService WorkChatLimits
 @inject ShareService Shares
 @inject IJSRuntime JS
 
@@ -111,6 +112,14 @@
             <div class="kv">
                 <span class="faint">Guest seats</span>
                 <span class="mono">@GuestSeats()</span>
+            </div>
+            <div class="kv">
+                <span class="faint">Work chats</span>
+                <span class="mono">@WorkChatLimits.Get().UsageLabel</span>
+            </div>
+            <div class="kv">
+                <span class="faint">Active sessions</span>
+                <span class="mono">@SessionsText()</span>
             </div>
 
             @if (_instances is { } loaded)
@@ -847,5 +856,15 @@
         return plan.MaxGuests < 0
             ? "unlimited"
             : $"{plan.GuestsUsed} of {plan.MaxGuests}";
+    }
+
+    private string SessionsText()
+    {
+        if (Session.Plan is not { MaxSessions: { } max } plan)
+            return "-";
+
+        return max < 0
+            ? "unlimited"
+            : $"{plan.SessionsUsed} of {max}";
     }
 }

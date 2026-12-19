@@ -41,6 +41,7 @@ public sealed class StudioChatService : IAsyncDisposable
     private readonly StudioModelHost _host;
     private readonly StudioWorkService _work;
     private readonly StudioDeviceAccess _device;
+    private readonly WorkChatEntitlementService _workChatLimits;
     private readonly ShareStore _shares;
     private readonly GuestToolPolicyStore _guestTools;
     private readonly StudioPluginService _plugins;
@@ -100,6 +101,7 @@ public sealed class StudioChatService : IAsyncDisposable
         StudioAgentService agents,
         StudioAgentRunner agentRunner,
         StudioDeviceAccess device,
+        WorkChatEntitlementService workChatLimits,
         ShareStore shares,
         GuestToolPolicyStore guestTools,
         StudioPluginService plugins,
@@ -123,6 +125,7 @@ public sealed class StudioChatService : IAsyncDisposable
         _host = host;
         _work = work;
         _device = device;
+        _workChatLimits = workChatLimits;
         _shares = shares;
         _guestTools = guestTools;
         _plugins = plugins;
@@ -790,6 +793,14 @@ public sealed class StudioChatService : IAsyncDisposable
             return;
         }
 
+        if (!CanCreateWorkChat(mode, out string? workError))
+        {
+            _error = workError;
+            _status = "Choose a conversation from the sidebar.";
+            Notify();
+            return;
+        }
+
         await _gate.WaitAsync().ConfigureAwait(false);
         try
         {
@@ -832,6 +843,14 @@ public sealed class StudioChatService : IAsyncDisposable
         if (!CanGuestCreate(mode, out string createError))
         {
             _error = createError;
+            _status = "Choose a conversation from the sidebar.";
+            Notify();
+            return;
+        }
+
+        if (!CanCreateWorkChat(mode, out string? workError))
+        {
+            _error = workError;
             _status = "Choose a conversation from the sidebar.";
             Notify();
             return;
@@ -1128,6 +1147,14 @@ public sealed class StudioChatService : IAsyncDisposable
             return;
         }
 
+        if (!CanCreateWorkChat(mode, out string? workError))
+        {
+            _error = workError;
+            _status = "Choose a conversation from the sidebar.";
+            Notify();
+            return;
+        }
+
         await _gate.WaitAsync().ConfigureAwait(false);
         try
         {
@@ -1265,6 +1292,20 @@ public sealed class StudioChatService : IAsyncDisposable
             _workspace.ProjectId,
             grants,
             out error);
+    }
+
+    private bool CanCreateWorkChat(string mode, out string? error)
+    {
+        error = null;
+        if (!string.Equals(mode, "work", StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        WorkChatEntitlement entitlement = _workChatLimits.Get();
+        if (entitlement.CanCreate)
+            return true;
+
+        error = entitlement.LimitMessage;
+        return false;
     }
 
     private bool IsGuestCreator(string id)
