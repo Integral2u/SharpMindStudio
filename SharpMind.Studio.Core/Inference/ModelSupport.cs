@@ -23,6 +23,10 @@ public static class QuantizationFormats
         QuantDType.IQ1_M => "IQ1_M - 1-bit importance medium (256 elements / 56 bytes per block)",
         QuantDType.TQ1_0 => "TQ1_0 - ternary quant (256 elements / 54 bytes per block)",
         QuantDType.TQ2_0 => "TQ2_0 - ternary quant (256 elements / 66 bytes per block)",
+        QuantDType.IQ4_NL => "IQ4_NL - 4-bit non-linear (32 elements / 18 bytes per block)",
+        QuantDType.IQ4_XS => "IQ4_XS - 4-bit non-linear (256 elements / 136 bytes per block)",
+        QuantDType.IQ3_S => "IQ3_S - 3-bit grid + qh (256 elements / 110 bytes per block)",
+        QuantDType.IQ3_XXS => "IQ3_XXS - 3-bit grid (256 elements / 98 bytes per block)",
         QuantDType.Q4_K => "Q4_K - 4-bit K-quant",
         QuantDType.Q8_0 => "Q8_0 - 8-bit quant",
         QuantDType.F16 => "F16 - 16-bit float",
@@ -46,8 +50,9 @@ public static class QuantizationFormats
 }
 
 /// <summary>
-/// Capability gates for looped (Ouro / Nanbeige) models. CPU inference is the
-/// supported path; every other engine action fails loudly or is hidden in UI.
+/// Capability gates for looped models (Ouro, Nanbeige and SenseNova-Loop; any
+/// model with NumLoops &gt; 1). CPU inference is the supported path; every
+/// other engine action fails loudly or is hidden in UI.
 /// </summary>
 public static class LoopedModelPolicy
 {
@@ -90,12 +95,42 @@ public static class LoopedModelPolicy
             throw new NotSupportedException(MtpMessage);
     }
 
+    /// <summary>Whole-stack badge (Ouro / Nanbeige): physical layers repeated by loops.</summary>
     public static string Badge(int physicalLayers, int loops)
     {
         if (loops <= 1) return "";
         int logical = checked(physicalLayers * loops);
-        return $"Looped model: {physicalLayers} layers x {loops} loops ({logical} logical layers). CPU inference only in 1.1.4.";
+        return Badge(physicalLayers, loops, logical, partial: false, loopStart: 0, loopEnd: physicalLayers, mhcStreams: 0);
     }
 
-    public static string Badge(ModelConfig config) => Badge(config.NumLayers, config.NumLoops);
+    /// <summary>
+    /// Looped badge for the full 1.1.4 loop metadata. Whole-stack loops read
+    /// "N layers x L loops (M logical layers)"; partial loops (SenseNova-Loop)
+    /// read "N stored layers, interval [a,b) xL (M logical executions)" plus
+    /// the mHC stream count when present.
+    /// </summary>
+    public static string Badge(
+        int physicalLayers,
+        int loops,
+        int logicalLayers,
+        bool partial,
+        int loopStart,
+        int loopEnd,
+        int mhcStreams)
+    {
+        if (loops <= 1) return "";
+        if (logicalLayers <= 0) logicalLayers = checked(physicalLayers * loops);
+        if (!partial)
+            return $"Looped model: {physicalLayers} layers x {loops} loops ({logicalLayers} logical layers). CPU inference only in 1.1.4.";
+        string mhc = mhcStreams > 0 ? $", {mhcStreams}-stream mHC" : "";
+        return $"Looped model: {physicalLayers} stored layers, interval [{loopStart},{loopEnd}) x{loops} ({logicalLayers} logical executions){mhc}. CPU inference only in 1.1.4.";
+    }
+
+    public static string Badge(ModelConfig config) =>
+        Badge(config.NumLayers, config.NumLoops, config.NumLogicalLayers, config.HasPartialLoop,
+            config.LoopStart, config.ResolvedLoopEnd, config.MhcStreams);
+
+    public static string Badge(ModelDescriptor model) =>
+        Badge(model.NumLayers, model.NumLoops, model.NumLogicalLayers, model.HasPartialLoop,
+            model.LoopStart, model.ResolvedLoopEnd, model.HasMhc ? model.MhcStreams : 0);
 }

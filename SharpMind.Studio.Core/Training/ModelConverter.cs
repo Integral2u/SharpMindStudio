@@ -88,11 +88,9 @@ public static class ModelConverter
             if (File.Exists(destinationPath) && !overwrite)
                 throw new IOException($"Destination already exists: {destinationPath}");
 
-            if (direction == ModelConversionDirection.GgufToSmm && IsLoopedGguf(sourcePath))
-            {
-                throw new NotSupportedException(
-                    "Looped GGUF conversion to .smm is not verified in 1.1.4; keep the model as GGUF and load it directly.");
-            }
+            ModelConfig? sourceConfig = TryReadConfig(sourcePath, direction.Value);
+            if (IsConversionUnsupported(sourceConfig))
+                throw new NotSupportedException(PartialLoopConversionMessage);
 
             string? folder = Path.GetDirectoryName(destinationPath);
             if (!string.IsNullOrEmpty(folder)) Directory.CreateDirectory(folder);
@@ -143,16 +141,31 @@ public static class ModelConverter
         }
     }
 
-    private static bool IsLoopedGguf(string path)
+    /// <summary>
+    /// Refusal for conversions of partial-loop / mHC looped models
+    /// (SenseNova-Loop). Whole-stack loops (Ouro / Nanbeige) convert in both
+    /// directions in 1.1.4; only partial loops are refused, matching the
+    /// engine's SmmToGufConverter.
+    /// </summary>
+    public const string PartialLoopConversionMessage =
+        "Partial-loop / mHC looped models (SenseNova-Loop) cannot be converted between GGUF and SMM in 1.1.4; keep the source GGUF and load it directly.";
+
+    /// <summary>True when the config is a looped model that cannot be converted (partial loop or mHC).</summary>
+    public static bool IsConversionUnsupported(ModelConfig? config)
+        => config is { IsLooped: true } && (config.HasPartialLoop || config.HasMhc);
+
+    private static ModelConfig? TryReadConfig(string path, ModelConversionDirection direction)
     {
         try
         {
-            ModelConfig? config = GgufLoader.LoadConfig(GgufLoader.LoadMeta(path));
-            return config?.IsLooped == true;
+            return direction == ModelConversionDirection.SmmToGguf
+                ? SmmLoader.LoadConfig(SmmLoader.LoadMeta(path))
+                : GgufLoader.LoadConfig(GgufLoader.LoadMeta(path));
         }
         catch
         {
-            return false;
+            // Let the converter itself report a malformed or unreadable file.
+            return null;
         }
     }
 

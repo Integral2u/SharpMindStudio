@@ -22,6 +22,19 @@ _Planned for 1.1.4._
   surfaced with invalid-declaration warnings, mapped to Vault entries in Settings
   and supplied only at call time through `IAgentBuilder.ToolSecretResolver`.
 
+- **Updated 1.1.4 handoff: SenseNova-Loop, on-device 1-bit GPU and practical IQ
+  targets.** `sensenova_loop` models show the **SenseNova Loop** family, the
+  partial-loop badge (`32 stored layers, interval [4,28) x2 (56 logical
+  executions), 2-stream mHC`) and layer details, and inherit the looped gates
+  (CPU-only, Full load, no training/LoRA/MTP). Tune estimates count only the
+  full-attention logical slots as KV cache and add the fixed DeltaNet state for
+  the other slots (SenseNova-Loop: 14 KV slots + 42 DeltaNet state slots).
+  Whole-stack looped models (Ouro / Nanbeige) round-trip between GGUF and SMM
+  with their loop metadata; only partial-loop/mHC configs are refused. The
+  Quantize target list adds the practical `IQ4_NL`, `IQ4_XS`, `IQ3_S` and
+  `IQ3_XXS` encoders. The seven 1-bit/ternary formats now stay on the GPU for
+  non-looped models, so no CPU-fallback notice is shown for them.
+
 - **Studio cleanup for local models and the composer.** Local model names no
   longer fall back to GUID hashes, `models` folder names or short unusable
   metadata: unhelpful names are replaced with the clean file stem minus the

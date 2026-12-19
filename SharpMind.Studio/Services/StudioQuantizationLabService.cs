@@ -274,6 +274,10 @@ public sealed class StudioQuantizationLabService : IAsyncDisposable
             "q8k" => QuantDType.Q8_K,
             "q8_0" => QuantDType.Q8_0,
             "q4_0" => QuantDType.Q4_0,
+            "iq4nl" => QuantDType.IQ4_NL,
+            "iq4xs" => QuantDType.IQ4_XS,
+            "iq3s" => QuantDType.IQ3_S,
+            "iq3xxs" => QuantDType.IQ3_XXS,
             _ => QuantDType.F16,
         };
         QuantDType floor = dtype is QuantDType.Q2_K or QuantDType.Q3_K or QuantDType.Q4_K

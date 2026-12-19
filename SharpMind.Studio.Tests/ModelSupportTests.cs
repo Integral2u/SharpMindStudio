@@ -23,6 +23,25 @@ public sealed class ModelSupportTests
     }
 
     [Fact]
+    public void QuantizationFormats_DescribeThePracticalIqTargets()
+    {
+        Assert.Contains("32 elements / 18 bytes", QuantizationFormats.Description(QuantDType.IQ4_NL));
+        Assert.Contains("256 elements / 136 bytes", QuantizationFormats.Description(QuantDType.IQ4_XS));
+        Assert.Contains("256 elements / 110 bytes", QuantizationFormats.Description(QuantDType.IQ3_S));
+        Assert.Contains("256 elements / 98 bytes", QuantizationFormats.Description(QuantDType.IQ3_XXS));
+        // The four practical IQ encoders are valid quantize targets; the
+        // 1-bit/ternary read formats and IQ2 are still not.
+        Assert.True(TensorQuantizer.IsSupportedTarget(QuantDType.IQ4_NL));
+        Assert.True(TensorQuantizer.IsSupportedTarget(QuantDType.IQ4_XS));
+        Assert.True(TensorQuantizer.IsSupportedTarget(QuantDType.IQ3_S));
+        Assert.True(TensorQuantizer.IsSupportedTarget(QuantDType.IQ3_XXS));
+        Assert.False(TensorQuantizer.IsSupportedTarget(QuantDType.Q1_0));
+        Assert.False(TensorQuantizer.IsSupportedTarget(QuantDType.IQ1_S));
+        Assert.False(TensorQuantizer.IsSupportedTarget(QuantDType.MXFP4));
+        Assert.False(TensorQuantizer.IsSupportedTarget(QuantDType.IQ2_XXS));
+    }
+
+    [Fact]
     public void QuantizationFormats_ShowMixedFilesAsAList()
     {
         Assert.Equal("Q4_K", QuantizationFormats.Summary([QuantDType.Q4_K]));
@@ -33,10 +52,67 @@ public sealed class ModelSupportTests
     }
 
     [Fact]
-    public void FamilyDetector_NamesOuroAndNanbeige()
+    public void FamilyDetector_NamesOuroNanbeigeAndSenseNovaLoop()
     {
         Assert.Equal("Ouro", FamilyDetector.Detect("ouro", "").DisplayName);
         Assert.Equal("Nanbeige", FamilyDetector.Detect("nanbeige", "").DisplayName);
+        ModelFamily sense = FamilyDetector.Detect("sensenova_loop", "");
+        Assert.Equal("sensenova-loop", sense.Id);
+        Assert.Equal("SenseNova Loop", sense.DisplayName);
+        Assert.Equal("SenseNova Loop",
+            FamilyDetector.Detect(null, "SenseNova-Loop-9B-Q4_K_M.gguf").DisplayName);
+    }
+
+    [Fact]
+    public void LoopedPolicy_BadgeForPartialLoopReadsStoredLayersIntervalAndMhc()
+    {
+        Assert.Equal(
+            "Looped model: 32 stored layers, interval [4,28) x2 (56 logical executions), 2-stream mHC. CPU inference only in 1.1.4.",
+            LoopedModelPolicy.Badge(32, 2, 56, partial: true, loopStart: 4, loopEnd: 28, mhcStreams: 2));
+        Assert.Equal("", LoopedModelPolicy.Badge(32, 1, 32, partial: false, loopStart: 0, loopEnd: 32, mhcStreams: 0));
+
+        ModelDescriptor sense = SenseNovaDescriptor();
+        Assert.Equal(
+            "Looped model: 32 stored layers, interval [4,28) x2 (56 logical executions), 2-stream mHC. CPU inference only in 1.1.4.",
+            sense.LoopedSummary);
+    }
+
+    [Fact]
+    public void Descriptor_LayerSummary_DescribesPartialAndWholeStackLoops()
+    {
+        Assert.Equal(
+            "32 stored layers, interval [4,28) x2 = 56 logical executions, 2-stream mHC (final norm once, after the last loop)",
+            SenseNovaDescriptor().LayerSummary);
+        Assert.Equal("24 physical layers x 4 loops = 96 logical layers",
+            Model(numLayers: 24, loops: 4, logicalLayers: 96).LayerSummary);
+        Assert.Equal("24 layers", Model().LayerSummary);
+    }
+
+    [Fact]
+    public void TunePlanner_SenseNovaLoop_Uses14KvSlotsAnd42DeltaNetStateSlots()
+    {
+        ModelDescriptor model = SenseNovaDescriptor();
+        const int context = 4096;
+        long expected = 14L * 8 * (128 + 128) * 4 * context + 42L * 4096;
+        Assert.Equal(expected, TunePlanner.EstimateKvBytes(model, "KVCacherBuilder", context));
+
+        TuneRecommendation rec = TunePlanner.Recommend(
+            model, TuneTarget.Chat, TunePreset.Balanced, ["KVCacherBuilder"],
+            totalMemoryOverride: 16L * 1024 * 1024 * 1024);
+        Assert.Contains(rec.Notes, note => note.Contains(
+            "Looped model: 32 stored layers, interval [4,28) x2 (56 logical executions), 2-stream mHC"));
+        Assert.Contains(rec.Notes, note => note.Contains("14 KV slot(s) and 42 DeltaNet state slot(s)"));
+        Assert.Equal("Full", rec.Overrides.LoadMode);
+        Assert.False(rec.Overrides.MtpDraft);
+    }
+
+    [Fact]
+    public void ArchitectureTemplate_SeededFromPartialLoop_KeepsExecutionCount()
+    {
+        ModelArchitectureTemplate template = ModelArchitectureTemplate.FromDescriptor(SenseNovaDescriptor());
+        Assert.Equal(32, template.NumLayers);
+        Assert.Equal(2, template.NumLoops);
+        Assert.Equal(56, template.LogicalLayers);
     }
 
     [Fact]
@@ -131,11 +207,35 @@ public sealed class ModelSupportTests
                 "DeepSeek-R1-Distill-Qwen-1.5B-Q3_K_M.gguf"));
     }
 
+    private static ModelDescriptor SenseNovaDescriptor() => Model(
+        sizeBytes: 4L * 1024 * 1024 * 1024,
+        numLayers: 32,
+        loops: 2,
+        logicalLayers: 56,
+        loopStart: 4,
+        resolvedLoopEnd: 28,
+        hasPartialLoop: true,
+        hasMhc: true,
+        mhcStreams: 2,
+        kvSlotCount: 14,
+        recurrentSlotCount: 42,
+        recurrentStateBytes: 4096,
+        skipLoopFinalNorm: true);
+
     private static ModelDescriptor Model(
         long sizeBytes = 512L * 1024 * 1024,
         int numLayers = 24,
         int loops = 1,
-        int logicalLayers = 0) => new()
+        int logicalLayers = 0,
+        int loopStart = 0,
+        int resolvedLoopEnd = 0,
+        bool hasPartialLoop = false,
+        bool hasMhc = false,
+        int mhcStreams = 0,
+        int kvSlotCount = 0,
+        int recurrentSlotCount = 0,
+        long recurrentStateBytes = 0,
+        bool skipLoopFinalNorm = false) => new()
     {
         Path = "model.gguf",
         FileName = "model.gguf",
@@ -147,6 +247,15 @@ public sealed class ModelSupportTests
         NumLayers = numLayers,
         NumLoops = loops,
         NumLogicalLayers = logicalLayers,
+        LoopStart = loopStart,
+        ResolvedLoopEnd = resolvedLoopEnd,
+        HasPartialLoop = hasPartialLoop,
+        HasMhc = hasMhc,
+        MhcStreams = mhcStreams,
+        KvSlotCount = kvSlotCount,
+        RecurrentSlotCount = recurrentSlotCount,
+        RecurrentStateBytesPerSlot = recurrentStateBytes,
+        SkipLoopFinalNorm = skipLoopFinalNorm,
         NumKvHeads = 8,
         HiddenDim = 1024,
         NumHeads = 16,

@@ -22,8 +22,21 @@ public sealed record ModelDescriptor
     public int NumLayers { get; init; }
     public int NumLoops { get; init; } = 1;
     public int NumLogicalLayers { get; init; }
+    public int LoopStart { get; init; }
+    public int ResolvedLoopEnd { get; init; }
+    public bool HasPartialLoop { get; init; }
     public bool SkipLoopFinalNorm { get; init; }
+    public bool HasMhc { get; init; }
+    public int MhcStart { get; init; } = -1;
+    public int MhcEnd { get; init; } = -1;
+    public int MhcStreams { get; init; }
     public bool IsLooped => NumLoops > 1;
+    /// <summary>Logical execution slots whose cache is a full-attention KV cache. 0 = all execution slots (non-hybrid).</summary>
+    public int KvSlotCount { get; init; }
+    /// <summary>Logical execution slots whose cache is a fixed Gated DeltaNet state (Qwen3.5 hybrid / SenseNova-Loop).</summary>
+    public int RecurrentSlotCount { get; init; }
+    /// <summary>Bytes of Gated DeltaNet state (conv window + delta memory) for one recurrent slot.</summary>
+    public long RecurrentStateBytesPerSlot { get; init; }
     public IReadOnlyList<string> Quantizations { get; init; } = [];
     public string QuantizationTooltip { get; init; } = "";
     public int NumKvHeads { get; init; }
@@ -47,7 +60,28 @@ public sealed record ModelDescriptor
         _ => "Mixed: " + string.Join(", ", Quantizations),
     };
 
-    public string LoopedSummary => LoopedModelPolicy.Badge(NumLayers, NumLoops);
+    public string LoopedSummary => LoopedModelPolicy.Badge(this);
+
+    /// <summary>
+    /// One-line layer description for the details panel: physical count for a
+    /// plain model, layers x loops for whole-stack loops (Ouro / Nanbeige), or
+    /// stored layers + loop interval + mHC for partial loops (SenseNova-Loop).
+    /// </summary>
+    public string LayerSummary
+    {
+        get
+        {
+            if (!IsLooped) return $"{NumLayers} layers";
+            if (!HasPartialLoop)
+            {
+                return $"{NumLayers} physical layers x {NumLoops} loops = {NumLogicalLayers} logical layers" +
+                    (SkipLoopFinalNorm ? " (intermediate loop norm skipped)" : "");
+            }
+            string mhc = HasMhc ? $", {MhcStreams}-stream mHC" : "";
+            string norm = SkipLoopFinalNorm ? " (final norm once, after the last loop)" : "";
+            return $"{NumLayers} stored layers, interval [{LoopStart},{ResolvedLoopEnd}) x{NumLoops} = {NumLogicalLayers} logical executions{mhc}{norm}";
+        }
+    }
 }
 
 public sealed class ModelCatalog
@@ -144,6 +178,24 @@ public sealed class ModelCatalog
         ModelFamily family = FamilyDetector.Detect(architecture, $"{basename} {name} {finetune} {fileName}");
         SharpMind.Core.Quantization.QuantDType[] usedQuantizations = meta.GetUsedQuantizations();
 
+        // Cache slot split for hybrid Gated DeltaNet models: full-attention
+        // logical slots hold a per-token KV cache, DeltaNet slots hold a fixed
+        // conv + delta-memory state that does not grow with the context.
+        int kvSlots = 0, recurrentSlots = 0;
+        long recurrentBytesPerSlot = 0;
+        if (config.HasDeltaNet)
+        {
+            for (int slot = 0; slot < config.NumLogicalLayers; slot++)
+            {
+                int physical = config.PhysicalLayerIndex(slot);
+                if (config.IsRecurrentLayer(physical)) recurrentSlots++;
+                else kvSlots++;
+            }
+            long floats = (long)(config.SsmConvKernel - 1) * config.SsmConvDim
+                        + (long)config.SsmTimeStepRank * config.SsmStateSize * config.SsmValueHeadDim;
+            recurrentBytesPerSlot = floats * sizeof(float);
+        }
+
         return new ModelDescriptor
         {
             Path = fullPath,
@@ -157,7 +209,17 @@ public sealed class ModelCatalog
             NumLayers = config.NumLayers,
             NumLoops = config.NumLoops,
             NumLogicalLayers = config.NumLogicalLayers,
+            LoopStart = config.LoopStart,
+            ResolvedLoopEnd = config.ResolvedLoopEnd,
+            HasPartialLoop = config.HasPartialLoop,
             SkipLoopFinalNorm = config.SkipLoopFinalNorm,
+            HasMhc = config.HasMhc,
+            MhcStart = config.MhcStart,
+            MhcEnd = config.MhcEnd,
+            MhcStreams = config.MhcStreams,
+            KvSlotCount = kvSlots,
+            RecurrentSlotCount = recurrentSlots,
+            RecurrentStateBytesPerSlot = recurrentBytesPerSlot,
             Quantizations = [.. usedQuantizations.Select(QuantizationFormats.Label)],
             QuantizationTooltip = QuantizationFormats.Tooltip(usedQuantizations),
             NumKvHeads = config.NumKvHeads,
@@ -228,7 +290,7 @@ public static class FamilyDetector
 
         if (id.Length == 0)
         {
-            string[] known = ["ouro", "nanbeige", "qwen3", "qwen2", "qwen", "llama", "gemma3", "gemma", "mistral", "phi3", "phi", "deepseek", "bert", "gpt2"];
+            string[] known = ["ouro", "nanbeige", "sensenovaloop", "sensenova", "qwen3", "qwen2", "qwen", "llama", "gemma3", "gemma", "mistral", "phi3", "phi", "deepseek", "bert", "gpt2"];
             id = Normalize(known.FirstOrDefault(compact.Contains) ?? "unknown");
         }
 
@@ -250,6 +312,9 @@ public static class FamilyDetector
     {
         "ouro" => "Ouro",
         "nanbeige" => "Nanbeige",
+        "sensenova-loop" => "SenseNova Loop",
+        "sensenovaloop" => "SenseNova Loop",
+        "sensenova" => "SenseNova Loop",
         "qwen3" => "Qwen3",
         "qwen2" => "Qwen2",
         "qwen" => "Qwen",

@@ -19,7 +19,16 @@ public sealed record ModelArchitectureTemplate
     /// <summary>Repeat count of the physical decoder stack. 1 is a standard model.</summary>
     public int NumLoops { get; init; } = 1;
 
-    public int LogicalLayers => checked(NumLayers * Math.Max(1, NumLoops));
+    /// <summary>
+    /// Exact logical execution count for a template seeded from a partial-loop
+    /// model (e.g. SenseNova-Loop: 32 stored layers, 56 executions). 0 means
+    /// NumLayers x NumLoops.
+    /// </summary>
+    public int LogicalLayersOverride { get; init; }
+
+    public int LogicalLayers => LogicalLayersOverride > 0
+        ? LogicalLayersOverride
+        : checked(NumLayers * Math.Max(1, NumLoops));
     public int NumHeads { get; init; } = 8;
     public int NumKvHeads { get; init; } = 8;
     public int FfnDim { get; init; } = 512;
@@ -86,6 +95,9 @@ public sealed record ModelArchitectureTemplate
             HiddenDim = Math.Max(8, descriptor.HiddenDim),
             NumLayers = count,
             NumLoops = Math.Max(1, descriptor.NumLoops),
+            LogicalLayersOverride = descriptor.IsLooped && descriptor.NumLogicalLayers > 0
+                ? descriptor.NumLogicalLayers
+                : 0,
             NumHeads = Math.Max(1, descriptor.NumHeads),
             NumKvHeads = Math.Max(1, descriptor.NumKvHeads),
             FfnDim = Math.Max(8, descriptor.FfnDim),

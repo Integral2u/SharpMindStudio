@@ -1093,7 +1093,7 @@ else if (_tab == "models")
                     <div class="small">
                         <span class="mono" title="@selectedModel.QuantizationTooltip">Quantization: @selectedModel.QuantizationSummary</span>
                         <span class="faint">
-                            &middot; @(selectedModel.IsLooped ? $"{selectedModel.NumLayers} physical layers x {selectedModel.NumLoops} loops = {selectedModel.NumLogicalLayers} logical layers{(selectedModel.SkipLoopFinalNorm ? " (intermediate loop norm skipped)" : "")}" : $"{selectedModel.NumLayers} layers")
+                            &middot; @selectedModel.LayerSummary
                         </span>
                     </div>
                     @if (selectedModel.IsLooped)

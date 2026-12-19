@@ -117,17 +117,80 @@ public sealed class ModelConverterTests
             ModelConverter.SuggestDestination(source));
     }
 
-    private static void CreateTinySmm(string path)
+    [Fact]
+    public void Convert_RoundTripsWholeStackLoopedModel_AndKeepsLoopMetadata()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "sharpmind-loopconv-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            string smm = Path.Combine(dir, "looped.smm");
+            CreateTinySmm(smm, looped: true);
+
+            string gguf = Path.Combine(dir, "looped.gguf");
+            ModelConversionResult toGguf = ModelConverter.Convert(smm, gguf);
+            Assert.True(toGguf.Success, toGguf.Error);
+            ModelConfig? ggufConfig = GgufLoader.LoadConfig(GgufLoader.LoadMeta(gguf));
+            Assert.NotNull(ggufConfig);
+            Assert.True(ggufConfig!.IsLooped);
+            Assert.Equal(4, ggufConfig.NumLoops);
+            Assert.Equal(4, ggufConfig.NumLogicalLayers);
+            Assert.False(ModelConverter.IsConversionUnsupported(ggufConfig));
+
+            string back = Path.Combine(dir, "looped-back.smm");
+            ModelConversionResult toSmm = ModelConverter.Convert(gguf, back);
+            Assert.True(toSmm.Success, toSmm.Error);
+            ModelConfig? smmConfig = SmmLoader.LoadConfig(SmmLoader.LoadMeta(back));
+            Assert.Equal(4, smmConfig?.NumLoops);
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void LoopedConversionGate_AllowsWholeStackAndRefusesPartialLoopOrMhc()
+    {
+        var wholeStack = new ModelConfig { Architecture = "ouro", NumLayers = 24, NumLoops = 4 };
+        var nanbeige = new ModelConfig { Architecture = "nanbeige", NumLayers = 22, NumLoops = 2 };
+        var senseNova = new ModelConfig
+        {
+            Architecture = "sensenova_loop",
+            NumLayers = 32,
+            NumLoops = 2,
+            LoopStart = 4,
+            LoopEnd = 28,
+            MhcStart = 4,
+            MhcEnd = 28,
+            MhcStreams = 2,
+        };
+        var plain = new ModelConfig { Architecture = "llama", NumLayers = 24 };
+
+        Assert.True(wholeStack.IsWholeStackLoop);
+        Assert.False(ModelConverter.IsConversionUnsupported(wholeStack));
+        Assert.True(nanbeige.IsWholeStackLoop);
+        Assert.False(ModelConverter.IsConversionUnsupported(nanbeige));
+        Assert.True(senseNova.HasPartialLoop);
+        Assert.True(senseNova.HasMhc);
+        Assert.True(ModelConverter.IsConversionUnsupported(senseNova));
+        Assert.False(ModelConverter.IsConversionUnsupported(plain));
+        Assert.False(ModelConverter.IsConversionUnsupported(null));
+        Assert.Contains("SenseNova", ModelConverter.PartialLoopConversionMessage);
+    }
+
+    private static void CreateTinySmm(string path, bool looped = false)
     {
         string[] tokens = ["<unk>", "<s>", "</s>", "a", "b", "c", " ", "\n"];
         var tokenizer = Tokenizer.FromGguf(tokens, merges: null, tokenTypes: null, bosId: 1, eosId: 2);
 
         var config = new ModelConfig
         {
-            Architecture = "gpt2",
+            Architecture = looped ? "ouro" : "gpt2",
             VocabSize = tokens.Length,
             HiddenDim = 8,
             NumLayers = 1,
+            NumLoops = looped ? 4 : 1,
             NumHeads = 2,
             NumKvHeads = 2,
             FfnDim = 16,
