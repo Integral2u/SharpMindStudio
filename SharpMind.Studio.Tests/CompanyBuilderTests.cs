@@ -1,9 +1,12 @@
 using SharpMind.Studio.Core.Agents;
 using SharpMind.Studio.Core.Company;
+using SharpMind.Studio.Core.Storage;
+using SharpMind.Studio.Services.Company;
 using Xunit;
 
 namespace SharpMind.Studio.Tests;
 
+[Collection("studio-paths")]
 public sealed class CompanyBuilderTests
 {
     [Fact]
@@ -14,6 +17,7 @@ public sealed class CompanyBuilderTests
             ```json
             {
               "summary": "Drafted a small game studio.",
+              "name": "Pocket Arcade Studio",
               "mission": "Make small retro arcade games.",
               "example_directive": "Build one playable arcade game.",
               "standing_instructions": "# Handbook\nKeep scope small.",
@@ -46,6 +50,7 @@ public sealed class CompanyBuilderTests
         Assert.True(parsed, error);
         Assert.NotNull(suggestion);
         Assert.Equal("Drafted a small game studio.", suggestion!.Summary);
+        Assert.Equal("Pocket Arcade Studio", suggestion.Name);
         Assert.Equal("Make small retro arcade games.", suggestion.Mission);
         Assert.Equal("Build one playable arcade game.", suggestion.ExampleDirective);
         Assert.Contains("Keep scope small", suggestion.Handbook);
@@ -54,6 +59,31 @@ public sealed class CompanyBuilderTests
         Assert.Equal(2, suggestion.Agents.Count);
         Assert.True(suggestion.Agents[0].Executive);
         Assert.Equal("Studio Director", suggestion.Agents[1].ReportsTo);
+    }
+
+    [Fact]
+    public void ListFolder_FindsAgentWrittenFilesUnderARun()
+    {
+        string root = Path.Combine(
+            Path.GetTempPath(), "sharpmind-artifacts-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            StudioPaths.UseRoot(root);
+            CompanyStore store = CompanyWorkspaces.Create("Artifact Co");
+            string file = Path.Combine(
+                store.Root, "Artifacts", "run-1", "unit-1", "app", "calculator.html");
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            File.WriteAllText(file, "<!doctype html>");
+
+            IReadOnlyList<string> files = CompanyArtifacts.ListFolder(store, "Artifacts/run-1");
+
+            Assert.Equal(["Artifacts/run-1/unit-1/app/calculator.html"], files.ToArray());
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch { }
+        }
     }
 
     [Fact]
@@ -74,7 +104,7 @@ public sealed class CompanyBuilderTests
             Model = @"C:\Models\builder.smm",
         };
         var suggestion = new CompanyBuilderSuggestion(
-            null,
+            "Pocket Arcade Studio",
             "Make compact retro arcade games.",
             "Build and publish one small arcade game.",
             "# Handbook\nKeep every game small.",
@@ -97,6 +127,7 @@ public sealed class CompanyBuilderTests
 
         CompanyDocument built = applied.Company;
         Assert.Empty(CompanyGraph.Validate(built));
+        Assert.Equal("Pocket Arcade Studio", built.Name);
         Assert.Equal("Make compact retro arcade games.", built.Mission);
         Assert.Equal("Build and publish one small arcade game.", built.ExampleDirective);
         Assert.Equal("# Handbook\nKeep every game small.", applied.Handbook);

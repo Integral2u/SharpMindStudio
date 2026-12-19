@@ -1233,6 +1233,9 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
             });
         }
 
+        foreach (string discovered in CompanyArtifacts.ListFolder(store, runRoot))
+            artifacts.Add(discovered);
+
         bool succeeded = failures.Count == 0 && summaries.Count > 0;
         string error = succeeded
             ? ""

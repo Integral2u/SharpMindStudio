@@ -35,6 +35,23 @@ public static class CompanyArtifacts
         ];
     }
 
+    /// <summary>
+    /// Lists every file under a workspace-relative folder (for example a run's
+    /// artifact folder) so files written by agent tools are visible and previewable
+    /// even when the agent did not report their path.
+    /// </summary>
+    public static IReadOnlyList<string> ListFolder(CompanyStore store, string relativeFolder)
+    {
+        string folder = Resolve(store, relativeFolder);
+        if (!Directory.Exists(folder)) return [];
+        return
+        [
+            .. Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories)
+                .Select(path => Path.GetRelativePath(store.Root, path).Replace('\\', '/'))
+                .Order(StringComparer.OrdinalIgnoreCase),
+        ];
+    }
+
     public static void DeleteRun(CompanyStore store, string runId)
     {
         string folder = Path.Combine(store.Artifacts, Safe(runId));

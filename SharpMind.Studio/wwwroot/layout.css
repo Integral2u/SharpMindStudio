@@ -706,25 +706,25 @@ button.nav-chat-link {
     background: var(--overlay);
 }
 
-.kv-inline {
+.kv-list {
     display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: .25rem 1rem;
+    flex-direction: column;
+    gap: .16rem;
 }
 
-.kv-inline .kv-item {
-    display: inline-flex;
+.kv-list .kv {
+    display: flex;
     align-items: baseline;
-    gap: .35rem;
+    gap: .45rem;
+    line-height: 1.34;
+}
+
+.kv-list .kv .faint {
+    flex: 0 0 auto;
+}
+
+.kv-list .kv .mono {
     min-width: 0;
-}
-
-.kv-inline .kv-item .faint {
-    white-space: nowrap;
-}
-
-.kv-inline .kv-item .mono {
     overflow-wrap: anywhere;
 }
 .instance-row {

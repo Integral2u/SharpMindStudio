@@ -58,7 +58,7 @@ public static class CompanyBuilder
         outside the object, using this shape:
         {
           "summary": "one short sentence describing what changed",
-          "name": "optional company name",
+          "name": "full replacement company name (always include a concise name)",
           "mission": "full replacement mission",
           "exampleDirective": "full replacement example directive",
           "handbook": "full replacement standing instructions / handbook in Markdown",
@@ -79,6 +79,8 @@ public static class CompanyBuilder
         }
 
         Requirements:
+        - Always return a concise, distinctive company name in the name field as a full
+          replacement. Keep the current name only if it already fits the user's request.
         - Always return full replacement values for mission, exampleDirective and
           handbook, written plainly for the user to review and edit.
         - When starting from an empty company, include one executive assistant agent
