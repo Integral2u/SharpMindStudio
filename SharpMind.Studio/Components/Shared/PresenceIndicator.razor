@@ -3,11 +3,9 @@
 @using Microsoft.AspNetCore.Components.Web
 @implements IDisposable
 @inject RegistrySession Session
-@inject RegistryOptions Options
 @inject InstancePresenceService Presence
 @inject HostedInferenceService Hosted
 @inject NavigationManager Navigation
-@inject IJSRuntime JS
 
 <span class="presence-chip"
       tabindex="-1"
@@ -32,15 +30,15 @@
                 <button type="button" class="presence-menu-item" @onmousedown="OpenAccount">Account settings</button>
                 @if (Hosted.IsEnabled)
                 {
-                    <button type="button" class="presence-menu-item" @onmousedown="OpenUsage">Usage &amp; credit</button>
+                    <button type="button" class="presence-menu-item" @onmousedown="OpenPlan">Usage &amp; credit</button>
                 }
                 @if (Session.Plan?.Tier is "paid" or "remote" or "starter" or "standard" or "pro")
                 {
-                    <button type="button" class="presence-menu-item" @onmousedown="ManageBillingAsync">Manage or change plan</button>
+                    <button type="button" class="presence-menu-item" @onmousedown="OpenPlan">Manage or change plan</button>
                 }
                 else if (Session.Plan?.Tier is "free")
                 {
-                    <button type="button" class="presence-menu-item" @onmousedown="ManageBillingAsync">Choose a plan</button>
+                    <button type="button" class="presence-menu-item" @onmousedown="OpenPlan">Choose a plan</button>
                 }
                 <button type="button" class="presence-menu-item" @onmousedown="SignOutAsync">Sign out</button>
             }
@@ -135,27 +133,10 @@
         Navigation.NavigateTo("/settings?tab=account");
     }
 
-    private void OpenUsage()
+    private void OpenPlan()
     {
         _menuOpen = false;
         Navigation.NavigateTo("/account");
-    }
-
-    private async Task ManageBillingAsync()
-    {
-        _menuOpen = false;
-
-        try
-        {
-            await JS.InvokeVoidAsync(
-                "open",
-                $"{Options.BaseUrl.TrimEnd('/')}/account?web=1",
-                "_blank");
-        }
-        catch (Exception)
-        {
-            Navigation.NavigateTo("/settings?tab=account");
-        }
     }
 
     private async Task SignOutAsync()

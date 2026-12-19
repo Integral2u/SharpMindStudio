@@ -382,15 +382,9 @@
             }
 
             <div class="row">
-                @if (Hosted.IsEnabled)
-                {
-                    <a class="button" href="/account">Usage &amp; credit</a>
-                }
                 @if (Session.Plan?.Tier is "paid" or "remote" or "starter" or "standard" or "pro")
                 {
-                    <button type="button" class="button" disabled="@_busy" @onclick="ManageAsync">
-                        Manage or change plan
-                    </button>
+                    <a class="button" href="/account">Manage or change plan</a>
                 }
                 else if (Session.Plan?.Tier is "internal")
                 {
@@ -398,9 +392,7 @@
                 }
                 else
                 {
-                    <button type="button" class="button primary" disabled="@_busy" @onclick="ManageAsync">
-                        Choose a plan
-                    </button>
+                    <a class="button primary" href="/account">Choose a plan</a>
                 }
                 <button type="button" class="button" disabled="@_busy" @onclick="SignOutAsync">Sign out</button>
             </div>
@@ -812,28 +804,6 @@
         _busy = true;
         try { await Session.SignOutAsync(); }
         finally { _busy = false; }
-    }
-
-    private async Task ManageAsync()
-    {
-        _busy = true;
-        _error = null;
-
-        try
-        {
-            await JS.InvokeVoidAsync(
-                "open",
-                $"{Options.BaseUrl.TrimEnd('/')}/account?web=1",
-                "_blank");
-        }
-        catch (Exception ex)
-        {
-            _error = ex.Message;
-        }
-        finally
-        {
-            _busy = false;
-        }
     }
 
     private static bool IsRemovedGuest(GuestSummary guest) =>

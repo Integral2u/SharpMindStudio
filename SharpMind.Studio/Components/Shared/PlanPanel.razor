@@ -1,0 +1,223 @@
+@using SharpMind.Studio.Contracts.Billing
+@using SharpMind.Studio.Core.Billing
+@using SharpMind.Studio.Registry
+@inject RegistrySession Session
+@inject RegistryOptions Options
+@inject IJSRuntime JS
+
+@if (Session.IsSignedIn)
+{
+    <div class="training-subsection">
+        <div class="training-subsection-head">
+            <label class="field-label">Plan</label>
+            <span class="small faint">@StudioPlanCatalog.Name(Session.Plan?.Tier)</span>
+        </div>
+        @if (Session.Plan?.Tier is "internal")
+        {
+            <div class="small faint">Internal plan, billed by Integral2u.</div>
+        }
+        else
+        {
+            <p class="small faint">
+                Choose a plan or change your current plan. Payment and invoices are handled by Stripe.
+            </p>
+            <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(12rem,1fr)); gap:.6rem; margin:.75rem 0;">
+                @foreach (StudioPlanOption plan in StudioPlanCatalog.Plans)
+                {
+                    bool current = StudioPlanCatalog.Key(Session.Plan?.Tier) == plan.Key;
+                    <div class="panel" style="padding:.7rem;">
+                        <div class="eyebrow">@plan.Name</div>
+                        <div class="mono" style="font-size:1.2rem;">
+                            $@plan.MonthlyPrice.ToString("0")<span class="small faint">/mo</span>
+                        </div>
+                        <div class="small faint" style="margin:.35rem 0 .55rem;">@plan.LimitsSummary</div>
+                        <button type="button" class="button @(current ? "" : "primary")"
+                                disabled="@(_busy || current)"
+                                @onclick="() => ChangePlanAsync(plan.Key)">
+                            @(current ? "Current plan" : IsFree ? "Choose" : "Switch")
+                        </button>
+                    </div>
+                }
+            </div>
+
+            @if (Session.Plan?.CancelAtPeriodEnd == true && Session.Plan.CurrentPeriodEnd is { } end)
+            {
+                <p class="small faint">
+                    Cancellation scheduled for @end.LocalDateTime.ToString("d"); paid access continues until then.
+                </p>
+            }
+
+            <div class="row" style="flex-wrap:wrap; gap:.5rem;">
+                @if (IsPaid)
+                {
+                    @if (Session.Plan?.CancelAtPeriodEnd == true)
+                    {
+                        <button type="button" class="button" disabled="@_busy" @onclick="() => SetCancelAsync(false)">
+                            Resume plan
+                        </button>
+                    }
+                    else
+                    {
+                        <button type="button" class="button" disabled="@_busy" @onclick="() => SetCancelAsync(true)">
+                            Cancel plan
+                        </button>
+                    }
+                    <button type="button" class="button" disabled="@_busy" @onclick="OpenPortalAsync">
+                        Billing portal
+                    </button>
+                }
+                <button type="button" class="button" disabled="@_busy" @onclick="RefreshAsync">
+                    @(_busy ? "Working..." : "Refresh")
+                </button>
+                <a class="small faint" href="@($"{Options.BaseUrl.TrimEnd('/')}/account?web=1")"
+                   target="_blank" rel="noopener">
+                    Manage on the web
+                </a>
+            </div>
+
+            @if (_status is { Length: > 0 })
+            {
+                <div class="status-line">@_status</div>
+            }
+            @if (_error is { Length: > 0 })
+            {
+                <div class="error-line">@_error</div>
+            }
+        }
+    </div>
+}
+
+@code {
+    private bool _busy;
+    private string? _status;
+    private string? _error;
+
+    private bool IsFree => Session.Plan?.Tier is null or "free";
+    private bool IsPaid => Session.Plan?.Tier is "paid" or "remote" or "starter" or "standard" or "pro";
+
+    private async Task ChangePlanAsync(string plan)
+    {
+        _busy = true;
+        _error = null;
+        _status = null;
+        try
+        {
+            if (IsFree)
+            {
+                string? url = await Session.CreateCheckoutUrlAsync(plan);
+                if (string.IsNullOrWhiteSpace(url))
+                {
+                    _error = "Checkout could not be started. Try again.";
+                    return;
+                }
+
+                await JS.InvokeVoidAsync("open", url, "_blank");
+                _status = "Complete the checkout in the browser, then press Refresh.";
+            }
+            else
+            {
+                BillingChangeResponse? result = await Session.ChangePlanAsync(plan);
+                if (result is null)
+                {
+                    _error = "The plan could not be changed. Try again.";
+                    return;
+                }
+                if (result.Simulated)
+                {
+                    _status = $"Test mode: change to {StudioPlanCatalog.Name(plan)} simulated.";
+                    return;
+                }
+
+                await Session.RefreshAsync();
+                _status = $"Plan changed to {StudioPlanCatalog.Name(result.Tier)}.";
+            }
+        }
+        catch
+        {
+            _error = "Billing is not available right now.";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task SetCancelAsync(bool cancel)
+    {
+        _busy = true;
+        _error = null;
+        _status = null;
+        try
+        {
+            BillingChangeResponse? result = await Session.CancelPlanAsync(cancel);
+            if (result is null)
+            {
+                _error = "The plan could not be updated. Try again.";
+                return;
+            }
+            if (result.Simulated)
+            {
+                _status = $"Test mode: {(cancel ? "cancellation" : "resume")} simulated.";
+                return;
+            }
+
+            await Session.RefreshAsync();
+            _status = cancel
+                ? "Cancellation scheduled for the end of the paid period."
+                : "Plan will renew again.";
+        }
+        catch
+        {
+            _error = "Billing is not available right now.";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task OpenPortalAsync()
+    {
+        _busy = true;
+        _error = null;
+        _status = null;
+        try
+        {
+            string? url = await Session.CreatePortalUrlAsync();
+            if (string.IsNullOrWhiteSpace(url))
+            {
+                _error = "The billing portal is not available right now.";
+                return;
+            }
+            await JS.InvokeVoidAsync("open", url, "_blank");
+        }
+        catch
+        {
+            _error = "The billing portal is not available right now.";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task RefreshAsync()
+    {
+        _busy = true;
+        _error = null;
+        _status = null;
+        try
+        {
+            await Session.RefreshAsync();
+            _status = "Account refreshed.";
+        }
+        catch
+        {
+            _error = "Could not refresh the account.";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

@@ -2,21 +2,21 @@
 @implements IDisposable
 @using System.Globalization
 @using SharpMind.Studio.Contracts.Inference
+@using SharpMind.Studio.Core.Billing
 @using SharpMind.Studio.Registry
 @using SharpMind.Studio.Services.HostedInference
 @inject RegistrySession Session
 @inject RegistryOptions Options
 @inject HostedInferenceService Hosted
 @inject NavigationManager Nav
-@inject IJSRuntime JS
 
-<PageTitle>Usage & credit - SharpMind Studio</PageTitle>
+<PageTitle>Account - SharpMind Studio</PageTitle>
 
 <section class="panel" style="max-width: 1000px; margin: 1rem auto;">
     <div class="panel-head">
         <div>
             <div class="eyebrow">Account</div>
-            <h2>Usage &amp; credit</h2>
+            <h2>Plan, usage &amp; credit</h2>
         </div>
         <button type="button" class="button" @onclick="RefreshAsync" disabled="@_loading">
             @(_loading ? "Refreshing..." : "Refresh")
@@ -43,8 +43,10 @@
                     <h3>@Session.Account!.Handle</h3>
                     <span class="small faint mono">@Session.Account.Email</span>
                 </div>
-                <span class="small faint">Plan: @PlanLabel()</span>
+                <span class="small faint">Plan: @StudioPlanCatalog.Name(Session.Plan?.Tier)</span>
             </div>
+
+            <PlanPanel />
 
             <div class="training-subsection">
                 <div class="training-subsection-head">
@@ -185,10 +187,11 @@
             </div>
 
             <div class="row">
-                <button type="button" class="button" @onclick="ManagePlanAsync" disabled="@_busy">
-                    Manage plan
-                </button>
                 <a class="button" href="/settings?tab=account">Account settings</a>
+                <a class="small faint" href="@($"{Options.BaseUrl.TrimEnd('/')}/account?web=1")"
+                   target="_blank" rel="noopener">
+                    Manage on the web
+                </a>
             </div>
         }
     </div>
@@ -366,44 +369,4 @@
             _busy = false;
         }
     }
-
-    private async Task ManagePlanAsync()
-    {
-        _status = null;
-        _error = null;
-        if (Session.Plan?.Tier is "internal")
-        {
-            _status = "Internal plan, billed by Integral2u. Use the web account page to simulate plan changes.";
-            return;
-        }
-
-        _busy = true;
-        try
-        {
-            await JS.InvokeVoidAsync(
-                "open",
-                $"{Options.BaseUrl.TrimEnd('/')}/account?web=1",
-                "_blank");
-        }
-        catch
-        {
-            _error = "Billing is not available right now.";
-        }
-        finally
-        {
-            _busy = false;
-        }
-    }
-
-    private string PlanLabel() => Session.Plan?.Tier switch
-    {
-        "paid" or "remote" => "Studio Remote",
-        "starter" => "Studio Starter",
-        "standard" => "Studio Standard",
-        "pro" => "Studio Pro",
-        "internal" => "Internal",
-        "free" => "Free",
-        null => "Free",
-        { } other => other,
-    };
 }
