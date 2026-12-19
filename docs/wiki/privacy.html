@@ -35,6 +35,7 @@
         <a href="huggingface.html">HuggingFace</a>
         <a href="openrouter.html">OpenRouter</a>
         <a href="work.html">Work</a>
+        <a href="company.html">Company</a>
         <a href="labs.html">Labs</a>
         <a href="settings.html">Settings</a>
         <a href="pairing.html">Phone pairing</a>
@@ -42,7 +43,7 @@
         <a href="privacy.html">Privacy</a>
     </nav>
     <div class="sidebar-foot">
-        <span class="pill"><span class="dot"></span> 1.1.3</span>
+        <span class="pill"><span class="dot"></span> 1.1.4</span>
         <span>Local-first.<br />GPU when you need it.</span>
         <a class="github-link" href="https://github.com/Integral2u/SharpMindStudio">github.com/Integral2u/SharpMindStudio</a>
     </div>
@@ -55,6 +56,7 @@
             <a href="#summary">The short version</a>
             <a href="#local">What stays on your machine</a>
             <a href="#leaves">What leaves your machine</a>
+            <a href="#hosted">Hosted inference</a>
             <a href="#keys">Keys and secrets</a>
             <a href="#accounts">Accounts, relay and guests</a>
             <a href="#deletion">Deleting your account</a>
@@ -72,20 +74,24 @@
             <p class="lead">
                 SharpMind Studio is local-first. It runs on your machine and keeps your models and
                 work on your machine. A SharpMind account is optional: it is needed only for remote
-                access, guests and paid instances. There is no telemetry and no analytics.
+                access, guests and paid plans. There is no telemetry and no analytics.
+                Hosted inference is optional; when you use it, the service records the model,
+                token counts and cost for billing.
             </p>
             <div class="badge-row">
                 <span class="badge">no telemetry</span>
                 <span class="badge blue">account optional</span>
                 <span class="badge">local by default</span>
+                <span class="badge blue">hosted inference optional</span>
                 <span class="badge gpu">you choose the remote calls</span>
             </div>
 
             <h2 id="summary">The short version</h2>
             <ul class="checklist">
                 <li>Chats, projects, models, datasets, training output and settings are stored locally, under your Windows profile.</li>
-                <li>Prompts and attachments leave the machine only when you send them to a remote model provider that you configured.</li>
-                <li>API keys are stored encrypted and are sent only to the provider they belong to.</li>
+                <li>Prompts and attachments leave the machine only when you send them to a remote model provider that you configured, or when you choose a SharpMind hosted model.</li>
+                <li>Provider API keys are stored encrypted and are sent only to the provider they belong to. Your SharpMind inference key is sent only to SharpMind's inference service.</li>
+                <li>Hosted inference is optional. When used, SharpMind records the model, token counts and cost for billing; it does not store prompt or completion content. The request is routed to one or more third-party AI providers under their terms.</li>
                 <li>If you create an account, the account service stores your email, handle, password hash, plan, Stripe identifiers and guest invitations.</li>
                 <li>Studio does not phone home, report crashes, or measure usage.</li>
                 <li>Uninstalling does not delete your data; removing the data folder is your decision.</li>
@@ -106,6 +112,7 @@
                     <tr><td><span class="mono">Chat Sessions</span></td><td>Chat transcripts, including attachments you added.</td></tr>
                     <tr><td><span class="mono">Studio</span></td><td>Settings, inference profiles, provider configuration, project registry and gateway state.</td></tr>
                     <tr><td><span class="mono">Workspaces</span></td><td>Work sessions tied to a project folder.</td></tr>
+                    <tr><td><span class="mono">Company</span></td><td>Company workspaces, org charts, handbooks, decisions, artifacts, runs and local templates.</td></tr>
                     <tr><td><span class="mono">Compute</span></td><td>Saved compute hosts, SSH known-hosts pins and deployed-instance bookkeeping.</td></tr>
                 </tbody>
             </table>
@@ -126,6 +133,11 @@
                         <td>OpenRouter, EuroRouter, OpenCode Go</td>
                         <td>You select a remote model and send a message</td>
                         <td>The prompt, system and agent messages, and any attachments you added, plus your API key for that provider. Guardrails and retention are theirs.</td>
+                    </tr>
+                    <tr>
+                        <td>SharpMind hosted inference<br /><span class="mono">app.integral2u.com/inference</span></td>
+                        <td>You choose a hosted model and send a message</td>
+                        <td>The prompt, system and agent messages, and any attachments you added, plus your SharpMind inference key. SharpMind records the model, token counts and cost for billing; it does not store prompt or completion content. The request is routed to third-party AI providers by model and availability, including failover, under their terms; the current provider is available on request.</td>
                     </tr>
                     <tr>
                         <td>HuggingFace</td>
@@ -171,7 +183,7 @@
             </table>
             <div class="callout">
                 <strong>Studio does not check for updates on its own.</strong> It has no background
-                sync, no usage reporting and no advertising identifier.
+                sync, no background usage reporting and no advertising identifier.
             </div>
             <p>
                 Provider referral links in Settings (<span class="mono">runpod.io</span>,
@@ -179,6 +191,50 @@
                 <span class="mono">novita.ai</span>) are ordinary links. They open in your browser
                 and carry the provider's referral parameters, not your data.
             </p>
+
+            <h2 id="hosted">Hosted inference</h2>
+            <p>
+                Hosted inference is optional. Local models stay local. If you choose a hosted model,
+                Studio sends the request to SharpMind's inference service at
+                <span class="mono">app.integral2u.com/inference</span>, which authenticates your
+                SharpMind inference key, checks your balance, routes the request to a third-party
+                AI provider, and records the model, token counts and cost for billing.
+            </p>
+            <p>
+                SharpMind does not store prompt or completion content in its inference ledger. The
+                third-party providers process the request under their own terms and retention policies.
+                Each model may be routed to one or more providers for availability or failover, and
+                providers or routes may change over time. We do not publish a public subprocessor list;
+                the current provider for a model is available on request. We select providers with
+                confidentiality and security terms where available, we do not pin inference processing
+                to a specific country, and we cannot guarantee a third party's independent acts.
+            </p>
+            <h2 id="billing">Plans, credit and billing</h2>
+            <p>
+                Paid plans are processed by Stripe. SharpMind stores the plan, account status,
+                Stripe customer/subscription identifiers, billing period, cancellation flag and
+                billing webhook records; card details go directly to Stripe. Existing subscribers
+                can change plan or cancel through the Stripe Customer Portal. A cancellation takes
+                effect at the end of the current billing period unless Stripe says otherwise.
+            </p>
+            <p>
+                Hosted inference usage is recorded in a prepaid credit ledger. One-time credit
+                top-ups remain until used; the monthly allowance included with a paid plan, when
+                open, expires at the end of each billing period and does not roll over. Until the
+                monthly allowance activation is live, hosted usage is billed from prepaid credit.
+                SharpMind does not store prompt or completion content in the ledger. See the
+                <a href="legal.html#refunds">refund and cancellation policy</a> and
+                <a href="legal.html#terms">terms of service</a> for billing terms.
+            </p>
+            <p>
+                If you need everything to stay on your machine, use a local model or your own
+                provider key. Hosted inference is never required, and it is not used in the
+                background.
+            </p>
+            <div class="callout">
+                <strong>Local-first still applies.</strong> Hosted inference is an explicit choice
+                per model. It is never used for local models, and it is not a background sync.
+            </div>
 
             <h2 id="keys">Keys and secrets</h2>
             <ul>
@@ -199,7 +255,8 @@
                 <li>your plan, account status and Stripe customer/subscription identifiers and status;</li>
                 <li>the instances enrolled against the account and their presence/last-seen metadata;</li>
                 <li>guest credentials and invitations you create, including the guest's email, label, role, state and last-seen time;</li>
-                <li>short-lived sessions, email verification/reset tokens and billing webhook event records.</li>
+                <li>short-lived sessions, email verification/reset tokens and billing webhook event records;</li>
+                <li>hosted inference credit balance, ledger and top-up records, usage rows (model, token counts and cost) and hashed inference keys. Prompt and completion content are not stored.</li>
             </ul>
             <p>
                 Payment card details are handled by Stripe; SharpMind does not receive or store them.
@@ -264,7 +321,7 @@
                 <li><strong>Delete everything:</strong> close Studio and remove <span class="mono">%USERPROFILE%\SharpMind</span>. Models, chats, training runs and keys go with it.</li>
                 <li><strong>Delete your account:</strong> use the web account page. Paid plans must cancel Stripe first; guests can leave from the guest menu or web page.</li>
                 <li><strong>Remove one provider:</strong> delete its key in Settings → Providers. Its configuration entry can go too.</li>
-                <li><strong>Stop remote traffic:</strong> use a local model. Nothing leaves the machine.</li>
+                <li><strong>Stop remote traffic:</strong> use a local model, or use your own provider key. Nothing goes through SharpMind's hosted inference.</li>
                 <li><strong>Revoke access:</strong> remove paired devices, or turn LAN pairing off.</li>
                 <li><strong>Uninstall:</strong> removes the program, not your data.</li>
             </ul>
@@ -273,7 +330,7 @@
             <p>
                 Questions about this policy, or a data-handling concern, go to
                 <a href="https://github.com/Integral2u/SharpMindStudio/issues" target="_blank" rel="noopener">github.com/Integral2u/SharpMindStudio/issues</a>.
-                This page describes SharpMind Studio 1.1.3; if a later version changes what leaves
+                This page describes SharpMind Studio 1.1.4; if a later version changes what leaves
                 the machine, this page changes with it.
             </p>
 
@@ -287,8 +344,8 @@
 
     <footer>
         <div class="wrap">
-            <span>SharpMind Studio · 1.1.3</span>
-            <span><a href="index.html">Wiki</a> · <a href="providers.html">Providers</a> · <a href="privacy.html">Privacy</a> · <a href="../index.html">Home</a></span>
+            <span>SharpMind Studio · 1.1.4</span>
+            <span><a href="index.html">Wiki</a> · <a href="providers.html">Providers</a> · <a href="privacy.html">Privacy</a> · <a href="legal.html">Legal</a> · <a href="../index.html">Home</a></span>
         </div>
     </footer>
 </main>

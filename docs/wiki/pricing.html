@@ -4,9 +4,9 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Pricing — SharpMind Studio Wiki</title>
-    <meta name="description" content="SharpMind Studio pricing: local use is free, a free account includes remote login to one enrolled instance, and the $5 Remote plan adds ten enrolled instances and a guest seat." />
+    <meta name="description" content="SharpMind Studio pricing: local use is free, free accounts include one instance, two active sessions and three companies; paid plans from $5 add more instances, guest seats, Work chats, sessions and companies." />
     <meta property="og:title" content="SharpMind Studio pricing" />
-    <meta property="og:description" content="Free for local use and remote login to one machine. $5/month when you need more instances and guest access." />
+    <meta property="og:description" content="Free for local use, with paid plans from $5/month for more instances, guest seats, Work chats, sessions and Company workspaces." />
     <link rel="stylesheet" href="../styles.css" />
 </head>
 <body>
@@ -37,6 +37,7 @@
         <a href="huggingface.html">HuggingFace</a>
         <a href="openrouter.html">OpenRouter</a>
         <a href="work.html">Work</a>
+        <a href="company.html">Company</a>
         <a href="labs.html">Labs</a>
         <a href="settings.html">Settings</a>
         <a href="pairing.html">Phone pairing</a>
@@ -44,7 +45,7 @@
         <a href="privacy.html">Privacy</a>
     </nav>
     <div class="sidebar-foot">
-        <span class="pill"><span class="dot"></span> 1.1.3</span>
+        <span class="pill"><span class="dot"></span> 1.1.4</span>
         <span>Local-first.<br />GPU when you need it.</span>
         <a class="github-link" href="https://github.com/Integral2u/SharpMindStudio">github.com/Integral2u/SharpMindStudio</a>
     </div>
@@ -54,7 +55,7 @@
     <div class="wrap wiki-layout">
         <aside class="toc">
             <strong>On this page</strong>
-            <a href="#plans">Free and Remote</a>
+            <a href="#plans">Free and paid plans</a>
             <a href="#compare">Compare plans</a>
             <a href="#remote">Remote login</a>
             <a href="#instances">What counts as an instance</a>
@@ -66,43 +67,75 @@
         <article class="wiki-content">
             <div class="breadcrumb"><a href="../index.html">Home</a><span>/</span><a href="index.html">Wiki</a><span>/</span><span>Pricing</span></div>
             <span class="eyebrow">Plans · Pricing</span>
-            <h1>Free to run. $5 when your network grows.</h1>
+            <h1>Free to run. Paid plans when your network grows.</h1>
             <p class="lead">
                 SharpMind Studio itself is free, and local use needs no account. A free account
-                adds remote login to one enrolled machine. Remote is $5/month and raises the limit
-                to ten machines, with one guest seat included.
+                adds remote login to one enrolled machine, two active sessions, three Work chats
+                and three companies. Paid plans from $5/month raise those limits and add guest
+                seats, personal templates and more Company workspaces.
             </p>
             <div class="badge-row">
                 <span class="badge">local use free</span>
-                <span class="badge blue">remote login on both plans</span>
-                <span class="badge gpu">your models, your keys</span>
+                <span class="badge blue">remote login on every plan</span>
+                <span class="badge gpu">paid plans from $5</span>
+                <span class="badge">your models, your keys</span>
             </div>
 
-            <h2 id="plans">Two plans, one product</h2>
+            <h2 id="plans">Four paid plans, one product</h2>
             <p>
-                The paid plan does not unlock a different Studio or better models. It changes two
-                limits: how many machines can act as your server, and whether you can invite a
-                guest. Both plans keep the same Chat, Work, training and Lab features, and both can
-                be reached from a browser.
+                A plan changes account limits, not the Studio application. Every plan keeps the same
+                Chat, Work, training, Labs, plugins, Company mode and local/BYOK model support.
+                Hosted SharpMind inference is optional and is not enabled yet; when it opens it
+                will be separate from the Studio limits below and billed from prepaid credit.
             </p>
             <div class="guide-grid" style="margin:1rem 0 1.4rem;">
                 <article class="guide-card">
                     <span class="kicker">Free</span>
                     <h3>$0</h3>
                     <p>
-                        One enrolled instance, unlimited browser clients, full local AI and BYOK
-                        usage, and remote login. Best for a single desktop or laptop.
+                        One enrolled instance, 2 active sessions, 3 Work chats and 3 companies.
+                        Unlimited browser clients, local models, BYOK and remote login. Samples are
+                        available; personal templates are not.
                     </p>
                     <span class="meta">account optional for local use</span>
                 </article>
                 <article class="guide-card gpu">
-                    <span class="kicker">Remote</span>
+                    <span class="kicker">Studio Remote</span>
                     <h3>$5 <span style="font-size:.8rem;color:var(--muted);">/ month</span></h3>
                     <p>
-                        Ten enrolled instances and one guest seat. Best for a desktop, laptop,
-                        home server and people you share with.
+                        10 instances, 1 guest seat, 3 active sessions, 5 Work chats and 10 companies,
+                        plus personal templates. Best for a desktop, laptop, home server and people
+                        you share with.
                     </p>
-                    <span class="meta">cancel any time in the Billing Portal</span>
+                    <span class="meta">change or cancel from the account page</span>
+                </article>
+                <article class="guide-card gpu">
+                    <span class="kicker">Studio Starter</span>
+                    <h3>$10 <span style="font-size:.8rem;color:var(--muted);">/ month</span></h3>
+                    <p>
+                        10 instances, 1 guest seat, 4 active sessions, 10 Work chats and 10 companies,
+                        plus personal templates. More Work chats and an extra signed-in session over
+                        Remote.
+                    </p>
+                    <span class="meta">change or cancel from the account page</span>
+                </article>
+                <article class="guide-card gpu">
+                    <span class="kicker">Studio Standard</span>
+                    <h3>$25 <span style="font-size:.8rem;color:var(--muted);">/ month</span></h3>
+                    <p>
+                        10 instances, 3 guest seats, 5 active sessions, 25 Work chats and 25 companies,
+                        plus personal templates. Best for small teams and heavier Work/Company use.
+                    </p>
+                    <span class="meta">change or cancel from the account page</span>
+                </article>
+                <article class="guide-card gpu">
+                    <span class="kicker">Studio Pro</span>
+                    <h3>$50 <span style="font-size:.8rem;color:var(--muted);">/ month</span></h3>
+                    <p>
+                        10 instances, 5 guest seats, 10 active sessions, 50 Work chats and unlimited
+                        companies, plus personal templates. Best for power users and larger teams.
+                    </p>
+                    <span class="meta">change or cancel from the account page</span>
                 </article>
             </div>
 
@@ -113,50 +146,93 @@
                         <tr>
                             <th></th>
                             <th>Free</th>
-                            <th>Remote — $5/month</th>
+                            <th>Remote $5</th>
+                            <th>Starter $10</th>
+                            <th>Standard $25</th>
+                            <th>Pro $50</th>
                         </tr>
                     </thead>
                     <tbody>
                         <tr>
                             <td>Studio features</td>
-                            <td>Chat, Work, training, Labs, plugins and the OpenAI-style API</td>
-                            <td>Chat, Work, training, Labs, plugins and the OpenAI-style API</td>
+                            <td colspan="5">Chat, Work, training, Labs, plugins and the OpenAI-style API</td>
                         </tr>
                         <tr>
                             <td>Local models and BYOK</td>
-                            <td>Unlimited</td>
-                            <td>Unlimited</td>
+                            <td colspan="5">Unlimited</td>
                         </tr>
                         <tr>
                             <td>Enrolled instances</td>
                             <td>1 machine</td>
                             <td>10 machines</td>
+                            <td>10 machines</td>
+                            <td>10 machines</td>
+                            <td>10 machines</td>
                         </tr>
                         <tr>
                             <td>Remote login from a browser</td>
-                            <td>Included</td>
-                            <td>Included</td>
+                            <td colspan="5">Included</td>
                         </tr>
                         <tr>
                             <td>Browser clients</td>
-                            <td>Unlimited</td>
+                            <td colspan="5">Unlimited</td>
+                        </tr>
+                        <tr>
+                            <td>Active signed-in sessions</td>
+                            <td>2</td>
+                            <td>3</td>
+                            <td>4</td>
+                            <td>5</td>
+                            <td>10</td>
+                        </tr>
+                        <tr>
+                            <td>Saved Work chats</td>
+                            <td>3</td>
+                            <td>5</td>
+                            <td>10</td>
+                            <td>25</td>
+                            <td>50</td>
+                        </tr>
+                        <tr>
+                            <td>Guest seats and pending invites</td>
+                            <td>Not included</td>
+                            <td>1</td>
+                            <td>1</td>
+                            <td>3</td>
+                            <td>5</td>
+                        </tr>
+                        <tr>
+                            <td>Company workspaces</td>
+                            <td>3</td>
+                            <td>10</td>
+                            <td>10</td>
+                            <td>25</td>
                             <td>Unlimited</td>
                         </tr>
                         <tr>
-                            <td>Guest access to shared chats and projects</td>
-                            <td>Not included</td>
-                            <td>1 guest seat</td>
+                            <td>Personal Company templates</td>
+                            <td>No</td>
+                            <td>Yes</td>
+                            <td>Yes</td>
+                            <td>Yes</td>
+                            <td>Yes</td>
                         </tr>
                         <tr>
                             <td>Password reset and account recovery</td>
-                            <td>Included</td>
-                            <td>Included</td>
+                            <td colspan="5">Included</td>
                         </tr>
                     </tbody>
                 </table>
             </div>
+            <p class="note">
+                An active session is a signed-in account session on a device or browser. Pending
+                invitations hold a guest seat until they expire or are cancelled. Saved Work chats
+                are counted across Work projects, including archived projects; deleting a Work chat
+                frees a slot. Existing items stay readable if a plan changes, but new ones cannot
+                be created beyond the new plan's limits.
+            </p>
 
-            <h2 id="remote">Remote login is included on both plans</h2>
+            <h2 id="remote">Remote login is included on every plan</h2>
             <p>
                 Remote login is how you reach the Studio running on your own machine from another
                 device. Sign in at
@@ -184,14 +260,16 @@
             </p>
             <p>
                 If you reach the instance limit, remove an enrolled instance you no longer use, or
-                upgrade to Remote for ten. The account page shows how many instances are enrolled.
+                upgrade to any paid plan for ten. The account page shows how many instances are
+                enrolled.
             </p>
 
-            <h2 id="guests">Guests on the Remote plan</h2>
+            <h2 id="guests">Guests on paid plans</h2>
             <p>
-                A guest is someone you invite into a studio you own. Remote includes one active
-                guest seat. A guest signs in with their own guest credential and sees only the chats
-                and Work projects you explicitly share.
+                A guest is someone you invite into a studio you own. Paid plans include guest
+                seats: 1 on Remote and Starter, 3 on Standard and 5 on Pro. Free accounts have no
+                guest seats. A guest signs in with their own guest credential and sees only the
+                chats and Work projects you explicitly share.
             </p>
             <ul>
                 <li>Guests can always reply in chats you share.</li>
@@ -203,14 +281,15 @@
             <h2 id="billing">Billing and cancellation</h2>
             <p>
                 Payment is handled by Stripe. SharpMind does not receive or store card details.
-                Upgrade, manage or cancel from the web account page or the Studio account menu.
-                Cancellation stays in the Stripe Billing Portal.
+                Choose, change or cancel a plan from the web account page; Studio links to the same
+                page. The Stripe Billing Portal is available for payment details and invoices.
             </p>
             <ul>
-                <li>Cancelling keeps Remote access until the end of the paid period.</li>
-                <li>After that, the account returns to the Free limits: one enrolled instance and no new guest seat.</li>
-                <li>Existing instances and guests are not deleted. Remove extras or upgrade again before enrolling another instance or inviting another guest.</li>
+                <li>Plan changes are handled through Stripe with proration.</li>
+                <li>Cancelling keeps paid access until the end of the paid period; the account then returns to Free limits.</li>
+                <li>Existing instances, guests, Work chats and companies are not deleted. Remove extras or upgrade again before adding more.</li>
                 <li>Deleting an account requires cancelling a paid plan first. The master account cannot be deleted.</li>
+                <li>Hosted inference is not enabled yet. When it opens it will be optional and billed from prepaid credit; keep local models or your own provider key if you need everything to stay on your machine.</li>
             </ul>
 
             <h2 id="faq">Questions</h2>
@@ -220,27 +299,35 @@
                 and keys stay local, and there is no telemetry.
             </p>
 
-            <h3>Do I need the $5 plan for remote login?</h3>
+            <h3>Do I need a paid plan for remote login?</h3>
             <p>
-                No. A free account can log in remotely to one enrolled instance. The paid plan is
-                for more machines and guest access.
+                No. A free account can log in remotely to one enrolled instance. Paid plans are for
+                more instances, guest seats, Work chats, active sessions and companies.
             </p>
 
             <h3>Does the plan limit models?</h3>
             <p>
-                No. Both plans allow unlimited local and BYOK usage.
+                No. Every plan allows unlimited local and BYOK usage. Hosted inference is optional
+                and not enabled yet.
+            </p>
+
+            <h3>What counts as an active session?</h3>
+            <p>
+                Each signed-in Studio installation or browser login is one active session. Free
+                includes 2, Remote 3, Starter 4, Standard 5 and Pro 10. You can see and sign out
+                sessions from the account page; signing out one frees a slot for another login.
             </p>
 
             <h3>What happens to a guest when the plan changes?</h3>
             <p>
-                A guest seat requires Remote. If the plan returns to Free, existing guest access is
-                not revoked, but the account cannot invite another guest while it has no seat.
-                Upgrading restores the ability to add one.
+                Existing guest access is not revoked when a plan changes, but the account cannot
+                invite or accept a new guest beyond the new plan's guest seats. Upgrading restores
+                the ability to add more.
             </p>
 
             <h3>Can I use my own GPU host?</h3>
             <p>
-                Yes. Vultr, Runpod, Akamai and local Docker are supported on both plans. Compute
+                Yes. Vultr, Runpod, Akamai and local Docker are supported on every plan. Compute
                 costs are billed by that provider, not by SharpMind.
             </p>
 
@@ -255,7 +342,7 @@
 
     <footer>
         <div class="wrap">
-            <span>SharpMind Studio &copy; 1.1.3</span>
+            <span>SharpMind Studio &copy; 1.1.4</span>
             <span><a href="index.html">Wiki</a> &middot; <a href="pricing.html">Pricing</a> &middot; <a href="privacy.html">Privacy</a> &middot; <a href="../index.html">Home</a></span>
         </div>
     </footer>
