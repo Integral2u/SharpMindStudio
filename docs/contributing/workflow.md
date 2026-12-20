@@ -170,6 +170,7 @@ process defaults and the branch's version:
 | `Directory.Build.props` | The branch's version; `main`'s `package` default |
 | `SharpMind.References.props` | `main`'s `package` default |
 | `SharpMind.Studio.slnx` | `main`'s self-contained solution, without engine projects |
+| `SharpMind.Studio.Setup.sln` | `main`'s package-only installer solution, without engine projects |
 | `SharpMind.Studio.Package.slnx` | Deleted; `main` removed it when the solution became self-contained |
 | `README.md` | `main`'s build section; the branch's feature text |
 
