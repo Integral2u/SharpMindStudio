@@ -55,6 +55,7 @@
         <aside class="toc">
             <strong>On this page</strong>
             <a href="#what">What plugins are</a>
+            <a href="#author">Create your own</a>
             <a href="#folder">Where plugins live</a>
             <a href="#refresh">Load and refresh</a>
             <a href="#tools">Plugin tools</a>
@@ -87,6 +88,10 @@
                 non-abstract classes with a parameterless constructor and registers the interfaces
                 they implement. A single assembly can supply more than one component.
             </p>
+            <p>
+                Anyone can write one with the .NET 10 SDK: a plugin is an ordinary class library
+                that references the SharpMind packages Studio already uses. No change to Studio
+                is required. See <a href="#author">Create your own plugin</a> below.</p>
             <ul>
                 <li><strong>Tool plugins</strong> supply Work tools. Their tools sit beside the
                     built-in tools under <strong>System tools</strong> and in each Work project's
@@ -114,6 +119,151 @@
                 MCP servers are also separate from plugins: they run as external processes or HTTP
                 services. See <a href="settings.html#mcp">Settings &rarr; MCP servers</a>.
             </p>
+
+            <h2 id="author">Create your own plugin</h2>
+            <p>
+                A plugin is a normal .NET class library. Build it with the .NET 10 SDK, reference
+                the SharpMind packages that supply the attributes or interfaces you use, and drop
+                the compiled DLL into Studio's plugin folder. Studio discovers it on the next
+                <strong>Refresh plugins</strong>. No fork, rebuild or registration change is
+                needed.
+            </p>
+
+            <h3 id="author-project">1. Create a class library</h3>
+            <p>
+                Make a new class library targeting <span class="mono">net10.0</span>. For a tool
+                plugin, reference <span class="mono">SharpMind.Core</span> at the same version
+                Studio ships (1.1.4 for SharpMind Studio 1.1.4). Add
+                <span class="mono">SharpMind.Inference</span> for prompt processors, compactors
+                and generator builders, <span class="mono">SharpMind.Model</span> for cache
+                builders, or <span class="mono">SharpMind.Training</span> for training
+                accelerators.
+            </p>
+<pre><code>&lt;Project Sdk="Microsoft.NET.Sdk"&gt;
+  &lt;PropertyGroup&gt;
+    &lt;TargetFramework&gt;net10.0&lt;/TargetFramework&gt;
+    &lt;Nullable&gt;enable&lt;/Nullable&gt;
+    &lt;ImplicitUsings&gt;enable&lt;/ImplicitUsings&gt;
+  &lt;/PropertyGroup&gt;
+  &lt;ItemGroup&gt;
+    &lt;PackageReference Include="SharpMind.Core" Version="1.1.4" /&gt;
+  &lt;/ItemGroup&gt;
+&lt;/Project&gt;</code></pre>
+
+            <h3 id="author-tool">2. Add a tool class</h3>
+            <p>
+                A plugin tool is a public, non-abstract class with a public parameterless
+                constructor and one or more public methods decorated with
+                <span class="mono">[ToolDesc]</span>. Mark every model-facing parameter with its
+                own <span class="mono">[ToolDesc]</span>; the method name becomes the tool name.
+            </p>
+<pre><code>using SharpMind.Core;
+
+namespace MyPlugin;
+
+public sealed class WordCountTool
+{
+    [ToolDesc("Counts the words in a piece of text.")]
+    public string CountWords(
+        [ToolDesc("The text to count.")] string text)
+    {
+        string[] words = text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        return $"{words.Length} word(s)";
+    }
+}</code></pre>
+            <p>
+                To ask for a credential without exposing it to the model, add a
+                <span class="mono">string?</span> parameter and mark it
+                <span class="mono">[ToolSecret("key")]</span>. Studio hides the parameter from the
+                tool schema and maps the key to a Vault entry in
+                <strong>Settings &rarr; Tool secrets</strong>. With no grant the parameter stays at
+                its default (or <span class="mono">null</span>), so the tool can return a setup
+                message instead of failing.
+            </p>
+<pre><code>[ToolDesc("Sends a message through the configured webhook.")]
+public Task&lt;string&gt; SendMessage(
+    [ToolDesc("The message to send.")] string message,
+    [ToolSecret("myplugin.webhook")] string? token = null)
+{
+    if (string.IsNullOrEmpty(token))
+        return Task.FromResult("No webhook token granted. Map myplugin.webhook in Settings.");
+    // Call your webhook with token here.
+    return Task.FromResult($"Webhook token available for: {message}");
+}</code></pre>
+
+            <h3 id="author-other">3. Other plugin types</h3>
+            <p>
+                Implement one of these interfaces in the same assembly instead of, or alongside,
+                tool methods. Only public, non-abstract classes with a parameterless constructor
+                are discovered. Names are matched case-insensitively; a duplicate name is rejected
+                with a warning.
+            </p>
+            <table>
+                <thead><tr><th>Component</th><th>Interface and namespace</th><th>Package</th></tr></thead>
+                <tbody>
+                    <tr><td>Prompt pre-processor</td><td><span class="mono">IPromptPreProcessor</span> — SharpMind.Inference.Chat</td><td>SharpMind.Inference</td></tr>
+                    <tr><td>Prompt post-processor</td><td><span class="mono">IPromptPostProcessor</span> — SharpMind.Inference.Chat</td><td>SharpMind.Inference</td></tr>
+                    <tr><td>Context compactor</td><td><span class="mono">IContextCompactor</span> — SharpMind.Inference.Chat</td><td>SharpMind.Inference</td></tr>
+                    <tr><td>Generator builder</td><td><span class="mono">IGeneratorBuilder&lt;T&gt;</span> — SharpMind.Inference</td><td>SharpMind.Inference</td></tr>
+                    <tr><td>Cache builder</td><td><span class="mono">IKVCacheBuilder</span> — SharpMind.Model</td><td>SharpMind.Model</td></tr>
+                    <tr><td>Accelerator</td><td><span class="mono">IAcceleratorPlugin</span> — SharpMind.Core.Plugins</td><td>SharpMind.Core</td></tr>
+                </tbody>
+            </table>
+            <p>
+                For example, a context compactor returns a display <span class="mono">Name</span>,
+                says when to compact, then edits the history and returns whether it changed
+                anything:
+            </p>
+<pre><code>using SharpMind.Inference.Chat;
+
+namespace MyPlugin;
+
+public sealed class TrimOldestCompactor : IContextCompactor
+{
+    public string Name =&gt; "Trim oldest";
+
+    public Task&lt;bool&gt; ShouldCompactAsync(CompactionContext context, CancellationToken ct)
+        =&gt; Task.FromResult(context.CurrentTokenCount &gt; context.MaxTokens);
+
+    public Task&lt;bool&gt; CompactAsync(CompactionContext context, CancellationToken ct)
+    {
+        ChatMessage? oldest = context.History.FirstOrDefault(message =&gt;
+            message.Role == ChatRole.User &amp;&amp; !message.IsPinned &amp;&amp; !message.Ignore);
+        if (oldest is null) return Task.FromResult(false);
+        oldest.Ignore = true;
+        return Task.FromResult(true);
+    }
+}</code></pre>
+            <p>
+                An accelerator plugin implements <span class="mono">Name</span>,
+                <span class="mono">Description</span> and <span class="mono">Capabilities</span>.
+                Keep its constructor cheap and side-effect free: Studio constructs it whenever it
+                scans the plugin folder. See the interfaces in the SharpMind packages or the
+                <span class="mono">SharpMind.GPU</span> project for working implementations.
+            </p>
+
+            <h3 id="author-install">4. Build, install and test</h3>
+            <ol>
+                <li>Build the library in Release: <span class="mono">dotnet build -c Release</span>.</li>
+                <li>Copy <span class="mono">MyPlugin.dll</span> and any third-party dependency
+                    DLLs it needs into Studio's plugin folder. Do not copy
+                    <span class="mono">SharpMind.*.dll</span> or
+                    <span class="mono">SharpMind.Studio.*.dll</span>; Studio already provides them.
+                    A subfolder works and keeps the plugin's own files together.</li>
+                <li>In Studio open <strong>Settings &rarr; System tools</strong>, press
+                    <strong>Refresh plugins</strong> and check the warning line for load errors.
+                    A tool appears under the Work tool groups; another component appears in
+                    <strong>Plugin components</strong>.</li>
+                <li>Set the tool permission to <strong>Ask</strong> in System tools, open a Work
+                    project and test it with a model. For a secret, map its key in
+                    <strong>Tool secrets</strong> to a Vault entry first.</li>
+            </ol>
+            <div class="callout">
+                If a plugin does not appear, compare its target framework and SharpMind package
+                version with Studio's, make sure the class is public with a parameterless
+                constructor, and refresh again. Load failures are reported in the warning line
+                instead of crashing Studio.
+            </div>
 
             <h2 id="folder">Where plugins live</h2>
             <p>
