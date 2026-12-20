@@ -562,7 +562,7 @@
         "RemovePreviousVersions" = "11:TRUE"
         "DetectNewerInstalledVersion" = "11:TRUE"
         "InstallAllUsers" = "11:FALSE"
-        "ProductVersion" = "8:1.1.5"
+        "ProductVersion" = "8:1.1.4"
         "Manufacturer" = "8:Integral2u"
         "ARPHELPTELEPHONE" = "8:"
         "ARPHELPLINK" = "8:"

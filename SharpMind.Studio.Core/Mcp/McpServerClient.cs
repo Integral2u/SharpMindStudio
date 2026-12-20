@@ -106,7 +106,7 @@ public sealed class McpServerClient : IAsyncDisposable
                         ["clientInfo"] = new JsonObject
                         {
                             ["name"] = "SharpMind Studio",
-                            ["version"] = "1.1.5",
+                            ["version"] = "1.1.4",
                         },
                     },
                     cancellationToken)
