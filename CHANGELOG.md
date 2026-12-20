@@ -63,7 +63,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - **Build and images.** The main solution keeps the SharpMind Arcade projects,
   and the Docker image definitions carry the updated 1.1.4 labels and Compute
-  host checkpoint support.
+  host checkpoint support. The installer solution now includes the Registry and
+  Contracts projects so an MSI build compiles against the current client tree.
 
 ### Fixed
 
