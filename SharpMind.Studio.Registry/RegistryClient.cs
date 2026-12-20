@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using SharpMind.Studio.Contracts.Auth;
 using SharpMind.Studio.Contracts.Billing;
@@ -30,6 +32,15 @@ public sealed class RegistryClient
         _tokens = tokens;
         _http.BaseAddress = new Uri(options.BaseUrl.TrimEnd('/') + "/");
         _http.Timeout = TimeSpan.FromSeconds(20);
+        _http.DefaultRequestHeaders.UserAgent.ParseAdd("SharpMind-Studio/1.1.4");
+        _http.DefaultRequestHeaders.TryAddWithoutValidation("X-SharpMind-Client", StableClientKey());
+    }
+
+    private static string StableClientKey()
+    {
+        string seed = $"{Environment.MachineName}|{Environment.UserName}|SharpMind.Studio";
+        byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(seed));
+        return "studio-" + Convert.ToHexString(hash.AsSpan(0, 24)).ToLowerInvariant();
     }
 
     /// <summary>Sign in with email and password. Throws <see cref="RegistryException"/> on failure.</summary>
