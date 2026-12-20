@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Plugins - SharpMind Studio Wiki</title>
+    <meta name="description" content="SharpMind Studio plugins: the local plugin folder, refreshing, plugin tools and permissions, ToolSecret secrets through Vault, and other plugin components." />
+    <link rel="stylesheet" href="../styles.css" />
+</head>
+<body>
+<div class="top-links">
+    <a class="account" href="https://app.integral2u.com/account">Sign in</a>
+    <a class="account" href="https://app.integral2u.com/register">Sign up</a>
+    <a href="https://github.com/Integral2u/SharpMind" target="_blank" rel="noopener">Powered by SharpMind</a>
+    <a class="sponsor" href="https://github.com/sponsors/Integral2u" target="_blank" rel="noopener">&#9829; Sponsor</a>
+</div>
+<aside class="sidebar">
+    <a class="brand" href="../index.html">
+        <span class="brand-mark">S</span>
+        <span>SharpMind <em>Studio</em></span>
+    </a>
+    <nav class="nav">
+        <a href="../index.html"><span class="nav-index">01</span> Home</a>
+        <a class="active" href="index.html"><span class="nav-index">02</span> Wiki</a>
+        <a href="pricing.html">Pricing</a>
+        <span class="nav-group">Set up</span>
+        <a href="providers.html">Providers</a>
+        <a href="local-docker.html">Local Docker</a>
+        <a href="runpod.html">Runpod</a>
+        <a href="vultr.html">Vultr + SSH</a>
+        <a href="akamai.html">Akamai Cloud</a>
+        <span class="nav-group">Use</span>
+        <a href="training.html">Training</a>
+        <a href="inference.html">Models &amp; chat</a>
+        <a href="huggingface.html">HuggingFace</a>
+        <a href="openrouter.html">OpenRouter</a>
+        <a href="work.html">Work</a>
+        <a href="company.html">Company</a>
+        <a href="labs.html">Labs</a>
+        <a href="settings.html">Settings</a>
+        <a class="active" href="plugins.html">Plugins</a>
+        <a href="pairing.html">Phone pairing</a>
+        <a href="troubleshooting.html">Troubleshooting</a>
+        <a href="privacy.html">Privacy</a>
+    </nav>
+    <div class="sidebar-foot">
+        <span class="pill"><span class="dot"></span> 1.1.4</span>
+        <span>Local-first.<br />GPU when you need it.</span>
+        <a class="github-link" href="https://github.com/Integral2u/SharpMindStudio">github.com/Integral2u/SharpMindStudio</a>
+    </div>
+</aside>
+
+<main class="main">
+    <div class="wrap wiki-layout">
+        <aside class="toc">
+            <strong>On this page</strong>
+            <a href="#what">What plugins are</a>
+            <a href="#folder">Where plugins live</a>
+            <a href="#refresh">Load and refresh</a>
+            <a href="#tools">Plugin tools</a>
+            <a href="#secrets">Plugin secrets</a>
+            <a href="#components">Other components</a>
+            <a href="#trust">Trust and safety</a>
+            <a href="#problems">Problems</a>
+        </aside>
+
+        <article class="wiki-content">
+            <div class="breadcrumb"><a href="../index.html">Home</a><span>/</span><a href="index.html">Wiki</a><span>/</span><span>Plugins</span></div>
+            <span class="eyebrow">Extensibility</span>
+            <h1>Plugins</h1>
+            <p class="lead">
+                SharpMind Studio can host local .NET plugin assemblies. Plugins add Work tools,
+                context compactors, prompt processors, generator or cache builders and accelerator
+                backends. They run on this PC as part of Studio and follow the same tool
+                permissions and Vault rules as the built-in features.
+            </p>
+
+            <div class="callout">
+                Plugins are local code, not model files. A plugin assembly can read files and make
+                network calls with your Windows account permissions. Only add plugins you trust.
+            </div>
+
+            <h2 id="what">What plugins are</h2>
+            <p>
+                A plugin is a compiled .NET assembly (a <span class="mono">.dll</span>) that Studio
+                loads from its plugin folder. Studio scans the assemblies for public,
+                non-abstract classes with a parameterless constructor and registers the interfaces
+                they implement. A single assembly can supply more than one component.
+            </p>
+            <ul>
+                <li><strong>Tool plugins</strong> supply Work tools. Their tools sit beside the
+                    built-in tools under <strong>System tools</strong> and in each Work project's
+                    <strong>Tool permissions</strong>.</li>
+                <li><strong>Context compactors</strong> summarize or trim older conversation turns
+                    when the context budget is reached. They appear in the inference profile
+                    selectors beside the built-in <strong>Summarize</strong> compactor.</li>
+                <li><strong>Prompt pre-processors and post-processors</strong> inspect or adjust
+                    prompts around each model call. Studio's own artifact extraction runs first,
+                    then plugin post-processors run in discovery order.</li>
+                <li><strong>Generator and cache builders</strong> contribute architecture or cache
+                    components and appear in the inference profile selectors.</li>
+                <li><strong>Accelerator plugins</strong> provide a native GPU or compute backend.
+                    Training and Compute hosts resolve them from the plugin folder. The optional
+                    <span class="mono">SharpMind.GPU</span> plugin is the bundled example and uses
+                    a CUDA or OpenCL device; without one it declines and the CPU path runs.</li>
+            </ul>
+            <p>
+                Embedded plugins are different from folder plugins. An <span class="mono">.smm</span>
+                model container can carry plugin tools inside the file; Studio does not load an
+                embedded plugin unless it is explicitly enabled for the session. Publishing a
+                container that carries plugins, skills or a system prompt asks for confirmation
+                first. See <a href="training.html">Training</a> and
+                <a href="privacy.html#tools">Privacy &rarr; Tools, plugins and MCP</a>.
+                MCP servers are also separate from plugins: they run as external processes or HTTP
+                services. See <a href="settings.html#mcp">Settings &rarr; MCP servers</a>.
+            </p>
+
+            <h2 id="folder">Where plugins live</h2>
+            <p>
+                The plugin folder is shown in <strong>Settings &rarr; System tools</strong>, beside
+                <strong>Refresh plugins</strong>. Installed builds look in a
+                <span class="mono">plugins</span> folder beside the Studio installation; source
+                builds use the published output folder, and the Docker images use
+                <span class="mono">/app/plugins</span>. You can set a different folder with the
+                <span class="mono">Studio:PluginsFolder</span> setting.
+            </p>
+            <p>
+                Put plugin assemblies in that folder. Subfolders are scanned too, so a plugin can
+                keep its own DLLs and native libraries together. Keep dependencies beside the
+                plugin assembly; a missing dependency shows up as a load warning.
+            </p>
+
+            <h2 id="refresh">Load and refresh</h2>
+            <ol>
+                <li>Copy the plugin assembly and any dependencies into the plugin folder.</li>
+                <li>Open <strong>Settings &rarr; System tools</strong> and press
+                    <strong>Refresh plugins</strong>. The same button is on the plugin folder
+                    notice in Settings.</li>
+                <li>Check the warning line under <strong>System tools</strong> (and under
+                    <strong>Plugin components</strong>) for load or scan problems. A successful
+                    scan lists the new tool or component.</li>
+            </ol>
+            <p>
+                Studio reads the folder when it starts and whenever you refresh it. A plugin that
+                fails to load is skipped and the rest of the plugins continue to load. A non-.NET
+                DLL in the folder is ignored.
+            </p>
+
+            <h2 id="tools">Plugin tools</h2>
+            <p>
+                Plugin tools follow the same permission layers as built-in tools. Under
+                <strong>Settings &rarr; System tools</strong>, each tool has
+                <strong>Off</strong>, <strong>Never</strong>, <strong>Ask</strong> or
+                <strong>Always</strong>. These defaults apply to new Work projects and every model;
+                a Work project can override individual tools afterwards. Unset tools use
+                <strong>Ask</strong>.
+            </p>
+            <ul>
+                <li><strong>Off</strong> hides the tool from the model.</li>
+                <li><strong>Never</strong> refuses every call.</li>
+                <li><strong>Ask</strong> prompts before each call.</li>
+                <li><strong>Always</strong> permits calls without prompting. Prefer
+                    <strong>Ask</strong> for plugins that write files or use the network.</li>
+            </ul>
+            <p>
+                In a Work project, open <strong>Tool permissions</strong> to see the plugin's tools
+                alongside the built-in groups and the project's enabled state. The probe in the
+                tool list confirms that a tool's schema loads. For the Work permission model, see
+                <a href="work.html#tools">Work &rarr; Tool permissions</a>.
+            </p>
+
+            <h2 id="secrets">Plugin secrets</h2>
+            <p>
+                Plugin tools can ask Studio for a named secret instead of receiving the value from
+                the model. A plugin declares this with
+                <span class="mono">[ToolSecret("key")]</span> on a tool parameter. Studio never
+                shows that parameter to the model. Instead,
+                <strong>Settings &rarr; Plugin secrets</strong> lists each requested key (the
+                <strong>Tool secrets</strong> panel under System tools).
+            </p>
+            <ol>
+                <li>Save the credential as an entry in <a href="settings.html#vault">Vault</a>.</li>
+                <li>In <strong>Tool secrets</strong>, choose the Vault entry to map to the key and
+                    press <strong>Save</strong>. The panel shows
+                    <span class="mono">Granted: reads Vault entry ... when the tool runs</span>.</li>
+                <li>To decline the secret, choose
+                    <strong>Not granted - use the tool default</strong> and save. The plugin
+                    receives its declared default (or null). <strong>Revoke</strong> clears the
+                    mapping.</li>
+            </ol>
+            <p>
+                The value is read from Vault only when the tool is called. It does not appear in
+                prompts, tool JSON or logs, and Studio stores only the key-to-Vault-entry mapping,
+                not a second copy of the secret.
+            </p>
+            <p>
+                For plugin authors: mark only a <span class="mono">string</span> or
+                <span class="mono">string?</span> parameter, give the attribute a non-empty key up
+                to 128 characters, and prefer <span class="mono">string?</span> so the tool can fall
+                back when the secret is not granted. Invalid or unsupported declarations produce a
+                warning and are left out of the tool schema, so the model cannot see a secret
+                parameter.
+            </p>
+
+            <h2 id="components">Other plugin components</h2>
+            <p>
+                <strong>Settings &rarr; Plugin components</strong> (below System tools) lists the
+                non-tool plugin types Studio found: context compactors, prompt pre-processors,
+                prompt post-processors, generator builders, cache builders and accelerator plugins.
+                The table shows each component's name, source assembly and type, plus any scan
+                warnings.
+            </p>
+            <ul>
+                <li>Choose the <strong>Context compactor</strong> for new chat and agent sessions.
+                    Plugin compactors appear beside the built-in <strong>Summarize</strong> option
+                    in each inference profile.</li>
+                <li>Pre-processors and post-processors show as a compact list; they run in
+                    discovery order.</li>
+                <li>Generator and cache builders appear in the inference profile selectors.
+                    Accelerators are picked up by training jobs and Compute hosts from the plugin
+                    folder.</li>
+            </ul>
+            <p>
+                The detected components are a catalog. A component is only used where its selector
+                is set, or where a model or training job asks for it. See
+                <a href="inference.html">Models &amp; chat</a> for inference profiles and
+                <a href="training.html">Training</a> for accelerators and Compute jobs.
+            </p>
+
+            <h2 id="trust">Trust and safety</h2>
+            <p>
+                Plugins are not sandboxed. A plugin assembly loaded into Studio can run code with
+                your Windows account permissions, read files you can read, and make network
+                requests if its code does so. Work tool permissions gate when the model can call a
+                plugin tool; they do not stop the plugin's own code from acting when another
+                feature invokes it.
+            </p>
+            <ul>
+                <li>Add only plugin DLLs from a source you trust.</li>
+                <li>Set plugin tools to <strong>Ask</strong> unless you know exactly what they do.</li>
+                <li>Keep credentials in <a href="settings.html#vault">Vault</a> and map them
+                    through <strong>Tool secrets</strong> instead of writing values into prompts,
+                    plugin settings or files.</li>
+                <li>Remember that prompt processors and compactors see conversation content
+                    inside Studio. Review what a plugin does with it before enabling it.</li>
+                <li>Publishing a model container with embedded plugins, skills or a system prompt
+                    requires confirmation. See <a href="privacy.html">Privacy</a> for what stays
+                    local and what leaves the machine.</li>
+            </ul>
+
+            <h2 id="problems">Problems</h2>
+            <ul class="checklist">
+                <li><strong>A plugin does not appear.</strong> Press <strong>Refresh plugins</strong> and read the warning line under System tools. Confirm the DLL targets this Studio version and all dependencies sit beside it.</li>
+                <li><strong>A plugin loads but its tool is not called.</strong> Check the tool is not <strong>Off</strong> or <strong>Never</strong> in System tools and in the Work project's Tool permissions.</li>
+                <li><strong>A secret key is missing from Tool secrets.</strong> Refresh plugins; the key only appears when a loaded tool declares <span class="mono">[ToolSecret("key")]</span> on a string parameter.</li>
+                <li><strong>A plugin receives its default instead of a secret.</strong> Open Tool secrets, map the key to a Vault entry and press Save; an unmapped key is intentionally not granted.</li>
+                <li><strong>A warning mentions a [ToolSecret] declaration.</strong> Only <span class="mono">string</span>/<span class="mono">string?</span> parameters with a non-empty key of at most 128 characters are supported.</li>
+                <li><strong>An accelerator is not offered.</strong> Check the accelerator plugin is in the plugin folder and the machine has the required CUDA or OpenCL runtime; without it the plugin declines and CPU runs.</li>
+            </ul>
+
+            <div class="next">
+                <a class="button" href="index.html">&larr; Wiki index</a>
+                <a class="button primary" href="settings.html#plugin-components">Settings &rarr; Plugin components</a>
+            </div>
+        </article>
+    </div>
+
+    <footer class="footer">
+        <div class="wrap">
+            <span><a href="index.html">Wiki</a> &middot; <a href="providers.html">Providers</a> &middot; <a href="privacy.html">Privacy</a> &middot; <a href="../index.html">Home</a></span>
+            <span>SharpMind Studio 1.1.4</span>
+        </div>
+    </footer>
+</main>
+</body>
+</html>
