@@ -58,7 +58,9 @@ public sealed record ActiveSessionSummary(
     string Id,
     string? Ip,
     DateTimeOffset IssuedAt,
-    bool Current);
+    bool Current,
+    string? UserAgent = null,
+    DateTimeOffset? LastSeenAt = null);
 
 /// <summary>Active signed-in sessions and the account's plan allowance.</summary>
 public sealed record SessionsResponse(
