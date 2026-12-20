@@ -166,6 +166,33 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `scripts\ArcadeMark.ps1`) for the executable and Store tiles. Includes a Store
   MSIX build script (`scripts\build-arcade-msix.ps1`).
 
+- **Native in-app plan picker.** Studio now shows the four paid plans
+  (Studio Remote, Starter, Standard and Pro) with prices, limits and current
+  plan state directly in Settings → Account, with the web account page kept as
+  the fallback. Free accounts can start checkout, paid accounts can switch
+  plans, and cancel/resume and the Stripe billing portal are available without
+  leaving Studio. Hosted inference catalog, balance, top-up and usage panels
+  appear automatically when the server enables the `inference` feature.
+
+- **Retain compute checkpoints locally.** Training settings add **Retain
+  compute checkpoints locally** for saved jobs and Checkpoints & splits. A
+  Compute host keeps step checkpoints and Studio mirrors them into the local
+  training folder; when a local checkpoint is available, remote resume uploads
+  it automatically. ComputeHost gains checkpoint list/download endpoints, so
+  remote checkpoint retention requires the updated host image.
+
+- **Company Builder chat.** The company editor includes a collapsed **Builder**
+  group with its own prompt, history, stop/status line and the same compact
+  provider and model selects as Chat. The Builder returns a structured draft
+  that updates the company name, mission, example directive, handbook, units,
+  agents and roles as an unsaved draft until **Save company** is clicked. The
+  selected model runs the Builder chat and becomes the default model chain for
+  newly created agents when the company had no agents yet.
+
+- **Resume from checkpoints by default.** New and fine-tune training jobs now
+  start with resume enabled (fine-tune **Start fresh** is off by default), so a
+  retained or local checkpoint is picked up without changing the job first.
+
 ### Changed
 
 - **The unenforced spend limit is hidden.** The company header no longer shows a
@@ -177,6 +204,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   showcase/release agent cannot work without one; connect a repository and add a
   showcase agent if you want automated updates. The sample now uses the same
   40-call review budget as the default.
+- **Account and shell polish.** Subscription cancellation and account deletion
+  are handled in-app with warning dialogs (deletion requires the account
+  password), the non-refundable plan wording is shown in Studio, and Settings →
+  Account holds the collapsible monthly/recent usage and credit panel. Account
+  details use a compact multi-row layout. The top bar is sticky, the sidebar
+  scrolls, the Wiki link moved to the top bar, the unused footer/account links
+  were removed and the WPF window maximise size is clamped to the current
+  monitor. Hosted inference that is disabled or not yet enabled is shown as a
+  state rather than an error.
+- **Company console polish.** The mission now uses the full header width with
+  the action buttons on their own bottom row, empty missions omit the heading,
+  new blank companies open with the editor visible, and the company header
+  buttons are ordered All companies → Edit → Save as template → Delete company.
+  Delete confirmation requires a deliberate choice.
+- **Artifact discovery and preview.** Files written by company role tools under
+  a run's `Artifacts` folder are discovered recursively and included in the
+  run's product and artifact panels even when an agent did not report their
+  path. Any HTML artifact is previewable when the template `prototype/index.html`
+  is absent.
+- **Build and images.** The main solution keeps the SharpMind Arcade projects,
+  and the Docker image definitions carry the updated 1.1.4 labels and Compute
+  host checkpoint support. The installer solution now includes the Registry and
+  Contracts projects so an MSI build compiles against the current client tree.
 
 ### Fixed
 
@@ -207,6 +257,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **The company console stays live during a run.** Approving a plan or a
   checkpoint no longer blocks the page, so guidance, pause and stop remain usable
   while the units work.
+- **Builder drafts always include a company name.** Builder replies require a
+  full replacement name instead of treating it as optional, so accepting a
+  draft no longer leaves the placeholder **New company** behind.
+- **Existing runs show tool-written deliverables without re-running.** The run
+  panel reads the artifacts folder as well as the stored artifact path list, so
+  files such as a generated calculator HTML page and its README appear with
+  Preview/Open immediately.
 
 ## [1.1.3.0] - 2026-12-05
 
