@@ -7,8 +7,9 @@
 | `docker/compute` | Compute API only | Preview; local Docker and Runpod instructions included |
 
 Published combined images: `integral2u/sharpmind-server:1.1.4` (CPU), `:gpu` (current GPU tag)
-and `:1.1.4-gpu` (versioned GPU tag). The separate Compute host image is built from
-`docker/compute` as `sharpmind-compute:local`.
+and `:1.1.4-gpu` (versioned GPU tag). The separate Compute host image is published as
+`integral2u/sharpmind-compute:1.1.4` / `:latest` and built locally from `docker/compute` as
+`sharpmind-compute:local`.
 
 All are plain Docker images, so they run on local Docker or any host that
 provides a Docker daemon. The combined `server` image is the one to use for a
