@@ -53,7 +53,7 @@
 
   <Capabilities>
     <!-- The app loads the live showcase and the games from GitHub Pages. -->
-    <uap:Capability Name="internetClient" />
+    <Capability Name="internetClient" />
     <!-- The wrapper is a full-trust Win32 process and uses WebView2. -->
     <rescap:Capability Name="runFullTrust" />
   </Capabilities>
