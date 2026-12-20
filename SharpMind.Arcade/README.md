@@ -5,6 +5,11 @@ Entertainment**. It is the companion to the web showcase at
 <https://integral2u.github.io/SharpMindEntertainment/> and is intended for the
 Microsoft Store as a publicity app for SharpMind Studio.
 
+## Watch
+
+- [SharpMind Studio in 60 seconds](https://www.youtube.com/watch?v=pfgUYzt8pVY&list=PLcjsJKYG3RwU)
+- [SharpMind Studio YouTube playlist](https://www.youtube.com/playlist?list=PLcjsJKYG3RwU)
+
 ## What it does
 
 - Opens the live showcase and shows only the **Select your cabinet** section. The

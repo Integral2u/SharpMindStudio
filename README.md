@@ -10,7 +10,7 @@ sessions and checkpoints stay on your machine until you explicitly send a job to
 compute host or a prompt to a remote provider.
 
 - **Site and wiki:** <https://www.integral2u.com/>
-- **Watch:** [YouTube playlist](https://www.youtube.com/playlist?list=PLcjsJKYG3RwU)
+- **Watch:** [SharpMind Studio in 60 seconds](https://www.youtube.com/watch?v=pfgUYzt8pVY&list=PLcjsJKYG3RwU) · [YouTube playlist](https://www.youtube.com/playlist?list=PLcjsJKYG3RwU)
 - **Microsoft Store:** <https://apps.microsoft.com/detail/9n792cx03gtv>
 - **Installer:** <https://github.com/Integral2u/SharpMindStudio/releases/latest/download/SharpMind.Studio.Setup.msi.zip>
 - **Zip:** <https://github.com/Integral2u/SharpMindStudio/releases/latest/download/SharpMindStudio.zip>
