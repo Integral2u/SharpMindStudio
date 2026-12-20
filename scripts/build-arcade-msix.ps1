@@ -109,6 +109,9 @@ try {
             (Join-Path $root $project),
             '-c', 'Release',
             '-o', $stage,
+            "--property:Version=$Version",
+            "--property:AssemblyVersion=$Version",
+            "--property:FileVersion=$Version",
             '--nologo',
             '-v', 'quiet')
 
