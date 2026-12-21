@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **GPU Docker image 1.1.4.1 patch** - `integral2u/sharpmind-server:1.1.4.1-gpu`
+  (also moved to the floating `:gpu` tag) keeps the Studio 1.1.4 host and
+  SharpMind 1.1.4 packages but publishes `SharpMind.GPU` from the 1.1.5 cycle,
+  adding full from-scratch GPU pretraining (#92). The CPU `:1.1.4` image and the
+  original `:1.1.4-gpu` tag are unchanged; no Studio binaries were republished.
+  Docker image labels record Studio revision `366049b` (`v1.1.4.0`) and engine
+  revision `066d7e7` (`release/1.1.5`).
+
 ## [1.1.4.0] - 2026-12-19
 
 ### Added

@@ -6,10 +6,12 @@
 | `docker/studio` | Studio web app only | Preview; local-source build works, package build after NuGet publish |
 | `docker/compute` | Compute API only | Preview; local Docker and Runpod instructions included |
 
-Published combined images: `integral2u/sharpmind-server:1.1.4` (CPU), `:gpu` (current GPU tag)
-and `:1.1.4-gpu` (versioned GPU tag). The separate Compute host image is published as
-`integral2u/sharpmind-compute:1.1.4` / `:latest` and built locally from `docker/compute` as
-`sharpmind-compute:local`.
+Published combined images: `integral2u/sharpmind-server:1.1.4` (CPU),
+`:gpu` (current GPU tag), `:1.1.4-gpu` (original 1.1.4 GPU tag) and
+`:1.1.4.1-gpu` (GPU patch: Studio 1.1.4 host with `SharpMind.GPU` from the
+1.1.5 cycle for full from-scratch GPU training). The separate Compute host
+image is published as `integral2u/sharpmind-compute:1.1.4` / `:latest` and
+built locally from `docker/compute` as `sharpmind-compute:local`.
 
 All are plain Docker images, so they run on local Docker or any host that
 provides a Docker daemon. The combined `server` image is the one to use for a
@@ -62,8 +64,10 @@ default. The combined image does both behind the same volume.
 - `/health` reports the plugin, its backend (`CUDA · cuBLAS` / `OpenCL`) and the
   reason for any CPU fallback.
 - Inference supports RMSNorm or LayerNorm + RoPE/NoPE + gated or dense GELU FFN.
-  GPU training is **LoRA fine-tuning only** (M1) and requires a LLaMA/Qwen-style
-  base with RMSNorm + gated FFN; from-scratch pretraining stays on the CPU.
+  In `1.1.4.1-gpu` and later (`:gpu`) GPU training supports **full from-scratch
+  pretraining and LoRA fine-tuning** for RMSNorm + RoPE/NoPE + gated-FFN models;
+  the original `1.1.4-gpu` image was LoRA fine-tuning only. LayerNorm, MoE,
+  dense-FFN and quantization-aware training still run on the CPU engine.
 
 ## Build order
 

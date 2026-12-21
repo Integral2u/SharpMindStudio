@@ -168,10 +168,11 @@ small CPU inference. Vultr bills a stopped instance until it is destroyed.
 - `SHARPMIND_ACCELERATOR=auto` makes training jobs use the plugin when they do
   not name an accelerator. An explicit job accelerator is never overridden.
 - Inference supports RMSNorm or LayerNorm + RoPE/NoPE + gated or dense GELU FFN,
-  so GPT-2/BERT-style models now run on the GPU too. GPU **training is LoRA
-  fine-tuning only** (M1): it requires a LLaMA/Qwen-style base model with
-  RMSNorm + gated FFN. From-scratch pretraining stays on the CPU (the plugin
-  reports "only LoRA adapters are trainable in M1").
+  so GPT-2/BERT-style models run on the GPU too. In `1.1.4.1-gpu` and later
+  (`:gpu`) GPU training supports **full from-scratch pretraining and LoRA
+  fine-tuning** for RMSNorm + RoPE/NoPE + gated-FFN models; the original
+  `1.1.4-gpu` tag was LoRA fine-tuning only. LayerNorm, MoE, dense-FFN and
+  quantization-aware training stay on the CPU engine.
 - The NVIDIA driver is mounted by the container runtime. The image only carries
   cuBLAS/cudart; `libcuda.so.1` must come from the host.
 

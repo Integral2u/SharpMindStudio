@@ -3,6 +3,10 @@
 # Context is the parent folder that contains SharpMind/ and SharpMind.Studio/:
 #   docker build -f SharpMind.Studio/docker/server/Dockerfile.gpu.local -t sharpmind-server:gpu ..
 #
+# Patch image 1.1.4.1: Studio v1.1.4.0 host (SharpMind 1.1.4 packages) plus the
+# SharpMind.GPU plugin built from the 1.1.5 cycle, which adds full from-scratch
+# pretraining (#92). The CPU image stays 1.1.4; only this GPU image is patched.
+#
 # The NVIDIA driver (libcuda.so.1) is injected by the container runtime; this
 # image only carries the CUDA user-space libraries cuBLAS needs.
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
@@ -37,9 +41,9 @@ WORKDIR /app
 
 # Bump these when building a different release so the published image is
 # self-describing (docker inspect -> Config.Labels).
-ARG SHARPMIND_VERSION=1.1.4
-ARG SHARPMIND_REVISION=2e4984a
-ARG SHARPMIND_CORE_REVISION=e7acce9
+ARG SHARPMIND_VERSION=1.1.4.1
+ARG SHARPMIND_REVISION=366049b
+ARG SHARPMIND_CORE_REVISION=066d7e7
 LABEL org.opencontainers.image.title="SharpMind Server (GPU)" \
       org.opencontainers.image.description="SharpMind Studio web UI and Compute host with the ILGPU CUDA accelerator plugin." \
       org.opencontainers.image.version="${SHARPMIND_VERSION}" \
