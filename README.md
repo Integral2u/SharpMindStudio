@@ -87,10 +87,13 @@ regex, glob and `.gitignore` support without an external program, and the
 opt-in `ssh_run`/`ssh_probe` tools reach saved Compute hosts in-process. Project
 archive/recovery, session moves and per-agent tool-call budgets are included.
 
-GPU training is **LoRA fine-tuning only** and needs a LLaMA/Qwen-style base
-(RMSNorm + RoPE/NoPE + gated FFN). From-scratch pretraining stays on the CPU. GPU
-inference also covers LayerNorm and dense-GELU models, and falls back to the CPU
-with a reason in `/health`.
+GPU training with the `1.1.4.1-gpu` Docker image (`:gpu`) — and Studio 1.1.5
+builds — supports **full from-scratch pretraining and LoRA fine-tuning** for
+LLaMA/Qwen-style models (RMSNorm + RoPE/NoPE + gated FFN). The original
+`1.1.4-gpu` image and Studio 1.1.4 desktop builds remain LoRA-only for GPU
+training; from-scratch pretraining on those runs on the CPU. GPU inference also
+covers LayerNorm and dense-GELU models, and falls back to the CPU with a reason
+in `/health`.
 
 ## Compute hosts
 

@@ -553,7 +553,8 @@ else if (_tab == "openrouter")
                                 <span class="small faint">
                                     The NVIDIA driver itself must already be on the host; use a GPU image
                                     from the provider or install the driver first. From-scratch pretraining
-                                    still runs on the CPU.
+                                    runs on the GPU plugin too when the host image supports it, and falls
+                                    back to the CPU otherwise.
                                 </span>
                             </div>
                         }
