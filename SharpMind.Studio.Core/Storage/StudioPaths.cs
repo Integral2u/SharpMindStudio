@@ -45,6 +45,7 @@ public static class StudioPaths
     public static string HuggingFaceKeyFile => Path.Combine(Projects, "huggingface.key");
     public static string ComputeFile => Path.Combine(Projects, "compute.json");
     public static string ComputeKeyFile => Path.Combine(Projects, "compute.key");
+    public static string WorkProcessesFile => Path.Combine(Projects, "work-processes.json");
     public static string VaultFile => Path.Combine(Projects, "vault.json");
     public static string VaultKeyFile => Path.Combine(Projects, "vault.key");
     public static string ToolSecretsFile => Path.Combine(Projects, "tool-secrets.json");

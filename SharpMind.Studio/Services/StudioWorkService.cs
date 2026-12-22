@@ -78,6 +78,7 @@ public sealed class StudioWorkService : IDisposable
     private readonly ISecretResolver _secrets;
     private readonly ToolSecretGrantStore? _toolSecretGrants;
     private readonly StudioSafetyService? _safety;
+    private readonly WorkBackgroundProcessManager _backgroundProcesses;
     private readonly Lock _gate = new();
     private readonly WorkShellDirectoryStore _shells = new();
     private readonly HashSet<string> _sessionAllowedCommands = new(StringComparer.OrdinalIgnoreCase);
@@ -97,7 +98,7 @@ public sealed class StudioWorkService : IDisposable
     /// <summary>The tool-call gate for the running turn, inherited by delegated agents.</summary>
     private IToolCallFilter? _activeFilter;
 
-    public StudioWorkService(StudioWorkspaceService workspace, SystemWorkSkillsService systemSkills, WorkToolService tools, StudioDeviceAccess device, StudioAgentService agents, InferenceSettingsService inference, SharpMind.Studio.Core.Mcp.McpServerHost mcp, ISecretResolver secrets, ComputeProviderService? compute = null, SshHostService? ssh = null, StudioSafetyService? safety = null, StudioA2uiService? a2ui = null, ToolSecretGrantStore? toolSecretGrants = null)
+    public StudioWorkService(StudioWorkspaceService workspace, SystemWorkSkillsService systemSkills, WorkToolService tools, StudioDeviceAccess device, StudioAgentService agents, InferenceSettingsService inference, SharpMind.Studio.Core.Mcp.McpServerHost mcp, ISecretResolver secrets, ComputeProviderService? compute = null, SshHostService? ssh = null, StudioSafetyService? safety = null, StudioA2uiService? a2ui = null, ToolSecretGrantStore? toolSecretGrants = null, WorkBackgroundProcessManager? backgroundProcesses = null)
     {
         _workspace = workspace;
         _systemSkills = systemSkills;
@@ -112,6 +113,7 @@ public sealed class StudioWorkService : IDisposable
         _secrets = secrets ?? NullSecretResolver.Instance;
         _toolSecretGrants = toolSecretGrants;
         _safety = safety;
+        _backgroundProcesses = backgroundProcesses ?? new WorkBackgroundProcessManager();
         _store = new WorkSettingsStore(workspace.Project.Root);
         _settings = _store.Load();
         _memory = _store.ReadMemory();
@@ -228,7 +230,7 @@ public sealed class StudioWorkService : IDisposable
     {
         string[] commandTools =
         [
-            "RunShell", "RunProcess",
+            "RunShell", "RunProcess", "StartProcess",
             "git_status", "git_diff", "git_log",
             "dotnet_build", "dotnet_test", "rg_search",
         ];
@@ -402,6 +404,15 @@ public sealed class StudioWorkService : IDisposable
                 _secrets,
                 commandPolicy,
                 () => shell.Current));
+            builder.WithTools(new WorkBackgroundProcessTools(
+                _backgroundProcesses,
+                _workspace.Project.Root,
+                AllowedRoots(),
+                access => CheckAccessAsync(access, profile: effective),
+                _secrets,
+                commandPolicy,
+                () => shell.Current,
+                sessionId));
             builder.WithTools(new WorkUiTools(RequestChoiceAsync));
             if (_tools.PluginTools.Count > 0)
                 builder.WithTools([.. _tools.PluginTools]);

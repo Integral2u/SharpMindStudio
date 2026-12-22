@@ -183,6 +183,7 @@ builder.Services.AddSingleton(_ =>
 builder.Services.AddScoped<TuneRunnerService>();
 builder.Services.AddScoped<ModelTuneService>();
 builder.Services.AddSingleton<StudioTrainingService>();
+builder.Services.AddSingleton<SharpMind.Studio.Core.Work.WorkBackgroundProcessManager>();
 builder.Services.AddSingleton<StudioConversionService>();
 builder.Services.AddSingleton<StudioExamService>();
 builder.Services.AddSingleton<StudioRehearsalService>();

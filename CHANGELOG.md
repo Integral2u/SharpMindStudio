@@ -17,6 +17,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **Managed background processes and orphan cleanup.** Work adds `StartProcess`,
+  `PollProcess`, `SendProcessInput` and `StopProcess`. Start uses the same
+  command allowlist, path jail, permission gate and secret redaction as
+  `RunProcess`. Stop accepts only a job ID owned by the calling session and uses
+  the process Job Object/handle with identity verification, never a raw PID.
+  Live jobs persist identity metadata in `Studio/work-processes.json`; on startup
+  Studio lists processes left running by an earlier session and offers **Stop
+  process** or **Leave running** per entry. Orphan stop re-verifies PID, creation
+  timestamp and executable path, refuses mismatches without killing, and does not
+  expose history jobs to new chats or agent tools.
+
 - **More actionable Work tool results.** Shell and CLI wrappers now report the
   command, working directory, elapsed time, explicit timeout/truncation flags
   and truncation counts. `dotnet_build` and `dotnet_test` return parsed
