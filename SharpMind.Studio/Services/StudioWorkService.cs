@@ -619,7 +619,7 @@ public sealed class StudioWorkService : IDisposable
             buckets[permission] = [];
 
         int hiddenCount = 0;
-        var hiddenNames = new List<string>();
+        var hiddenEntries = new List<string>();
         foreach (string name in names.Distinct(StringComparer.OrdinalIgnoreCase)
                      .OrderBy(name => name, StringComparer.OrdinalIgnoreCase))
         {
@@ -659,15 +659,25 @@ public sealed class StudioWorkService : IDisposable
         foreach (WorkToolInfo tool in _tools.Tools)
         {
             if (registered.Contains(tool.Name)) continue;
-            if (live.For(tool.Name, tool.Group).Permission == WorkToolPermission.Off)
+            ToolPermissionValue hiddenValue = live.For(tool.Name, tool.Group);
+            if (hiddenValue.Permission == WorkToolPermission.Off)
             {
                 hiddenCount++;
-                hiddenNames.Add(tool.Name);
+                bool? hiddenGated = IsPermissionGated(tool.Name, tool);
+                string gatedText = hiddenGated switch
+                {
+                    true => "gated=yes",
+                    false => "gated=no",
+                    _ => "gated=unknown (plugin)",
+                };
+                hiddenEntries.Add(
+                    $"{tool.Name} [{tool.Group}] permission=Off source={hiddenValue.Source} {gatedText}");
             }
         }
 
         var text = new StringBuilder();
         text.AppendLine($"SharpMind capabilities snapshot (live, {DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss zzz})");
+        text.AppendLine("Schema: studio-capabilities/2");
         text.AppendLine($"Mode: {mode ?? "Work"}");
         if (includePaths)
         {
@@ -689,8 +699,9 @@ public sealed class StudioWorkService : IDisposable
         if (hiddenCount > 0)
         {
             text.AppendLine(
-                $"  Hidden/off tools not registered for this agent ({hiddenCount}): "
-                + string.Join(", ", hiddenNames.OrderBy(name => name, StringComparer.OrdinalIgnoreCase)));
+                $"  Hidden/off tools not registered for this agent ({hiddenCount}):");
+            foreach (string entry in hiddenEntries.OrderBy(value => value, StringComparer.OrdinalIgnoreCase))
+                text.AppendLine($"    - {entry}");
         }
 
         text.AppendLine("Command access:");
@@ -719,10 +730,24 @@ public sealed class StudioWorkService : IDisposable
         text.AppendLine($"  RunProcess available: {(IsUsable("RunProcess") ? "yes" : "no")}");
         text.AppendLine("  RunProcess runs one allow-listed program (or any program in Unrestricted mode); RunShell is the parsed softshell and is only registered when a Restricted allowlist is non-empty.");
 
+        ToolPermissionValue runShellValue = live.For("RunShell", _tools.GroupFor("RunShell"));
+        if (registered.Contains("RunShell")
+            && runShellValue.Permission == WorkToolPermission.Always
+            && !runShellValue.Escalates
+            && commandAccess.Commands.Count > 0)
+        {
+            string wrapped = string.Join(", ", commandAccess.Commands.Select(command => command.Name));
+            text.AppendLine($"  RunShell is Always: allow-listed commands ({wrapped}) can run through RunShell without the per-wrapper Ask prompts; set RunShell to Ask/Never or remove commands from the allowlist if wrapper prompts are intended.");
+        }
+        if (registered.Contains("spawn_agent") || registered.Contains("delegate"))
+        {
+            text.AppendLine("  Agent delegation: spawn_agent itself is not permission-gated and does not prompt, but the specialist's own gated tool calls still follow live tool/folder permissions and can prompt; delegate uses the stored agent's permissions.");
+        }
+
         text.AppendLine("Notes:");
         text.AppendLine("  prompts=yes means a call will show a permission prompt; prompts=no means it will not prompt (Always, refused, or not permission-gated).");
         text.AppendLine("  A folder set to Never can still refuse a gated call without prompting; path context rules still apply.");
-        text.AppendLine("  Hidden/off tools are named for visibility only; they are not registered, cannot be called, and return when re-enabled next turn.");
+        text.AppendLine("  Hidden/off tools show their group, winning Off source and gated status; they are not registered, cannot be called, and return next turn when re-enabled.");
         text.AppendLine("  Permissions are resolved live. Registered tool names are fixed for this agent/turn; start a new turn after enabling or disabling tools.");
         return text.ToString().TrimEnd();
     }

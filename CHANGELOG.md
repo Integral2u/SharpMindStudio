@@ -20,9 +20,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Live capabilities and `/capabilities` refresh.** Work adds a `ListTools`
   tool that reports the tools registered for the current agent, their live
   effective permissions and source layers, whether each gated tool will prompt,
-  hidden/off tool names, command access mode/allowed commands, and working
-  directory (local paths hidden for guests). The new `/capabilities` chat
-  command (alias `/tools`) sends a deterministic live snapshot as a user prompt
+  hidden/off tool names with group/source/gating metadata, command access
+  mode/allowed commands, agent-delegation behavior, and a RunShell always-allow
+  wrapper-prompt warning. The new `/capabilities` chat command (alias `/tools`)
+  sends a deterministic live snapshot as a user prompt
   so the agent can update its plan when permissions or tools changed after the
   initial system prompt.
 

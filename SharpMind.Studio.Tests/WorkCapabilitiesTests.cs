@@ -120,13 +120,57 @@ public sealed class WorkCapabilitiesTests : IDisposable
         Assert.Contains(lines, line =>
             line.Contains("- RunProcess [") && line.Contains("permission=Off")
             && line.Contains("prompts=no"));
+        Assert.Contains("Hidden/off tools not registered for this agent (", text);
         Assert.Contains(lines, line =>
-            line.StartsWith("  Hidden/off tools not registered for this agent (", StringComparison.Ordinal)
-            && line.Contains("CreateFile"));
+            line.Contains("- CreateFile [") && line.Contains("permission=Off")
+            && line.Contains("source=Session") && line.Contains("gated=yes"));
         Assert.Contains("Mode: Restricted", text);
         Assert.Contains("Allowed commands: dotnet, rg", text);
         Assert.Contains("RunShell available: no", text);
         Assert.Contains("RunProcess available: no", text);
+    }
+
+    [Fact]
+    public void DescribeCapabilities_WarnsWhenRunShellAlwaysBypassesWrapperPrompts()
+    {
+        var profile = new ToolPermissionProfile
+        {
+            Session = new ToolPermissionSet
+            {
+                Tools =
+                {
+                    ["RunShell"] = WorkToolPermission.Always,
+                    ["git_status"] = WorkToolPermission.Ask,
+                    ["spawn_agent"] = WorkToolPermission.Ask,
+                },
+            },
+        };
+        var access = new EffectiveCommandAccess(
+            CommandAccessMode.Restricted,
+            [
+                new AllowedCommand { Name = "dotnet", Executable = "dotnet" },
+                new AllowedCommand { Name = "git", Executable = "git" },
+                new AllowedCommand { Name = "rg", Executable = "rg" },
+            ],
+            new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+
+        string text = _work.DescribeCapabilities(
+            profile,
+            access,
+            ["RunShell", "git_status", "spawn_agent"],
+            "Work",
+            _temp.Combine("Project"),
+            includePaths: true);
+
+        Assert.Contains(
+            "RunShell is Always: allow-listed commands (dotnet, git, rg) can run "
+            + "through RunShell without the per-wrapper Ask prompts",
+            text);
+        string[] lines = text.Split('\n');
+        Assert.Contains(lines, line =>
+            line.Contains("- spawn_agent [") && line.Contains("permission=Ask")
+            && line.Contains("prompts=no (not permission-gated)"));
+        Assert.Contains("spawn_agent itself is not permission-gated", text);
     }
 
     [Fact]
