@@ -1,0 +1,271 @@
+@using SharpMind.Studio.Core.Compute
+@using SharpMind.Studio.Services
+@implements IDisposable
+@inject ComputeProviderService Hosts
+@inject StudioTrainingService Training
+@inject NavigationManager Nav
+
+@if (VisibleJobs.Count > 0 || _error is { Length: > 0 })
+{
+    <section class="panel training-host-jobs" id="training-host-jobs">
+        <div class="panel-head">
+            <div>
+                <div class="eyebrow">Compute hosts</div>
+                <h2>Training already running</h2>
+            </div>
+            <div class="row">
+                <span class="small faint">
+                    @VisibleJobs.Count active job@(VisibleJobs.Count == 1 ? "" : "s")
+                </span>
+                <button type="button" class="button compact" @onclick="RefreshAsync"
+                        disabled="@_scanning">
+                    @(_scanning ? "Checking..." : "Refresh")
+                </button>
+            </div>
+        </div>
+        <div class="panel-body stack">
+            @if (VisibleJobs.Count == 0)
+            {
+                <div class="small faint">No active host training jobs are listed now.</div>
+            }
+            @foreach (HostJob item in VisibleJobs)
+            {
+                bool current = IsCurrent(item);
+                <div class="training-job">
+                    <div style="flex:1; min-width:0;">
+                        <div class="row" style="align-items:center; gap:.5rem;">
+                            <strong class="mono">@item.Job.Id</strong>
+                            <span class="small faint">@item.HostName</span>
+                            <span class="training-chip @(item.Job.Status is "running" ? "live" : "")">
+                                @item.Job.Status
+                            </span>
+                            @if (current)
+                            {
+                                <span class="training-chip live">tracking</span>
+                            }
+                        </div>
+                        <div class="small faint">
+                            @if (item.Job.Step is int step)
+                            {
+                                <span>step @step</span>
+                            }
+                            @if (item.Job.Loss is double loss)
+                            {
+                                <span> - loss @loss.ToString("0.####")</span>
+                            }
+                            @if (item.Job.ValLoss is double valLoss)
+                            {
+                                <span> - val @valLoss.ToString("0.####")</span>
+                            }
+                            <span> - @Percent(item.Job.Progress) complete</span>
+                        </div>
+                        <div class="progress-track" style="margin-top:.35rem;">
+                            <div class="progress-fill" style="width:@Percent(item.Job.Progress)"></div>
+                        </div>
+                        @if (!current)
+                        {
+                            <div class="small faint mono">When finished, save to @ExportPath(item.Job.Id)</div>
+                        }
+                    </div>
+                    <div class="row">
+                        @if (current && Training.IsAttachedRemote)
+                        {
+                            <button type="button" class="button"
+                                    @onclick="CloseView"
+                                    title="Stop following this job in Studio. The job keeps running on its host.">
+                                Close view
+                            </button>
+                        }
+                        else if (current)
+                        {
+                            <span class="small faint">Shown above</span>
+                        }
+                        else
+                        {
+                            <button type="button" class="button primary"
+                                    @onclick="() => OpenAsync(item)"
+                                    disabled="@(_opening is not null || Training.IsRunning)"
+                                    title="@OpenTitle">
+                                @(_opening == item.Job.Id ? "Opening..." : "Open in Training")
+                            </button>
+                        }
+                    </div>
+                </div>
+            }
+            @if (_error is { Length: > 0 })
+            {
+                <div class="error-line">@_error</div>
+            }
+        </div>
+    </section>
+}
+
+@code {
+    private sealed record HostJob(string ProviderId, string HostName, ComputeJob Job);
+
+    private readonly List<HostJob> _jobs = [];
+    private System.Threading.Timer? _timer;
+    private volatile bool _disposed;
+    private bool _scanning;
+    private string? _opening;
+    private string? _error;
+
+    private IReadOnlyList<HostJob> VisibleJobs
+    {
+        get
+        {
+            lock (_jobs) return [.. _jobs];
+        }
+    }
+
+    private string OpenTitle => Training.IsRunning
+        ? "Close the current host-job view or wait for the run above to finish."
+        : "Follow this job in the Training run panel and download its export when done.";
+
+    protected override void OnInitialized()
+    {
+        Training.Changed += OnTrainingChanged;
+        _timer = new System.Threading.Timer(
+            _ => _ = RefreshAsync(),
+            null,
+            TimeSpan.Zero,
+            TimeSpan.FromSeconds(10));
+    }
+
+    private void OnTrainingChanged()
+    {
+        if (_disposed) return;
+        try { _ = InvokeAsync(StateHasChanged); }
+        catch { }
+    }
+
+    private async Task RefreshAsync()
+    {
+        if (_disposed || _scanning) return;
+        _scanning = true;
+        try
+        {
+            var probes = new List<Task<List<HostJob>>>();
+            foreach (ComputeProviderSettings settings in Hosts.Providers)
+            {
+                ComputeProvider? provider = Hosts.Resolve(settings.Id);
+                if (provider is null || !provider.IsUsable) continue;
+                probes.Add(ProbeAsync(settings.Name, provider));
+            }
+
+            List<HostJob>[] results = await Task.WhenAll(probes).ConfigureAwait(false);
+            var found = results
+                .SelectMany(jobs => jobs)
+                .OrderBy(job => job.HostName, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(job => job.Job.Id, StringComparer.Ordinal)
+                .ToList();
+            if (_disposed) return;
+
+            bool changed;
+            lock (_jobs)
+            {
+                changed = found.Count != _jobs.Count
+                    || found.Zip(_jobs).Any(pair =>
+                        pair.First.ProviderId != pair.Second.ProviderId
+                        || pair.First.Job.Id != pair.Second.Job.Id
+                        || pair.First.Job.Status != pair.Second.Job.Status
+                        || pair.First.Job.Step != pair.Second.Job.Step
+                        || pair.First.Job.Loss != pair.Second.Job.Loss
+                        || pair.First.Job.ValLoss != pair.Second.Job.ValLoss
+                        || Math.Abs(pair.First.Job.Progress - pair.Second.Job.Progress) > 0.0001);
+                if (changed)
+                {
+                    _jobs.Clear();
+                    _jobs.AddRange(found);
+                }
+            }
+
+            if (changed) await InvokeAsync(StateHasChanged);
+        }
+        finally
+        {
+            _scanning = false;
+        }
+    }
+
+    private async Task<List<HostJob>> ProbeAsync(string hostName, ComputeProvider provider)
+    {
+        var jobs = new List<HostJob>();
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+            IReadOnlyList<ComputeJob> listed = await Hosts.Client
+                .ListJobsAsync(provider, timeout.Token)
+                .ConfigureAwait(false);
+            foreach (ComputeJob job in listed)
+            {
+                if (job.Status is "queued" or "running" or "cancelling")
+                    jobs.Add(new HostJob(provider.Id, hostName, job));
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception)
+        {
+        }
+        return jobs;
+    }
+
+    private bool IsCurrent(HostJob item) =>
+        Training.IsRunning
+        && string.Equals(Training.RemoteProviderId, item.ProviderId, StringComparison.OrdinalIgnoreCase)
+        && string.Equals(Training.RemoteJobId, item.Job.Id, StringComparison.Ordinal);
+
+    private async Task OpenAsync(HostJob item)
+    {
+        if (_opening is not null || Training.IsRunning) return;
+        _opening = item.Job.Id;
+        _error = null;
+        StateHasChanged();
+        try
+        {
+            bool attached = await Training.AttachRemoteJobAsync(
+                item.ProviderId, item.Job.Id, ExportPath(item.Job.Id));
+            if (!attached)
+            {
+                _error = "Another training run is already open in Studio.";
+                return;
+            }
+            Nav.NavigateTo("/training?tab=new");
+        }
+        catch (Exception ex)
+        {
+            _error = $"{ex.GetType().Name}: {ex.Message}";
+        }
+        finally
+        {
+            _opening = null;
+            StateHasChanged();
+        }
+    }
+
+    private void CloseView()
+    {
+        _error = null;
+        Training.Detach();
+        StateHasChanged();
+    }
+
+    private string ExportPath(string jobId)
+    {
+        string safe = new([.. jobId.Select(ch =>
+            char.IsLetterOrDigit(ch) || ch is '-' or '_' ? ch : '_')]);
+        return Path.Combine(Training.Folder, $"host-{safe}.smm");
+    }
+
+    private static string Percent(double progress) =>
+        $"{Math.Clamp(progress, 0, 1) * 100:0}%";
+
+    public void Dispose()
+    {
+        _disposed = true;
+        Training.Changed -= OnTrainingChanged;
+        _timer?.Dispose();
+    }
+}

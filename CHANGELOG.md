@@ -17,6 +17,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **Recover and follow host training jobs in Studio.** The Training page now
+  lists active queued/running jobs found on configured Compute hosts, including
+  jobs left running after Studio exits or started from another client. Opening
+  one follows its progress, logs and loss curve in the live run panel and
+  downloads the finished export; closing the view stops following without
+  cancelling the job on the host. Studio still tracks one run at a time.
+
 - **GPU Docker image 1.1.4.1 patch** - `integral2u/sharpmind-server:1.1.4.1-gpu`
   (also moved to the floating `:gpu` tag) keeps the Studio 1.1.4 host and
   SharpMind 1.1.4 packages but publishes `SharpMind.GPU` from the 1.1.5 cycle,

@@ -47,6 +47,8 @@ public sealed class StudioTrainingService : IDisposable
     private double? _bestValLoss;
     private int? _bestValStep;
     private bool _running;
+    private bool _attachedRemote;
+    private volatile bool _detached;
 
     public event Action? Changed;
 
@@ -57,7 +59,9 @@ public sealed class StudioTrainingService : IDisposable
 
     /// <summary>The Compute host used by the current remote run, if any.</summary>
     public string? RemoteProviderId { get { lock (_gate) return _remoteProviderId; } }
+    public string? RemoteJobId { get { lock (_gate) return _remoteJobId; } }
     public bool IsRemoteRun => RemoteProviderId is not null;
+    public bool IsAttachedRemote { get { lock (_gate) return _attachedRemote; } }
 
     public bool IsRunning { get { lock (_gate) return _running; } }
     public string Status { get { lock (_gate) return _status; } }
@@ -178,6 +182,8 @@ public sealed class StudioTrainingService : IDisposable
             _bestValStep = null;
             _remoteProviderId = computeProviderId;
             _remoteJobId = null;
+            _attachedRemote = false;
+            _detached = false;
             _status = computeProviderId is null
                 ? "Preparing training…"
                 : "Preparing remote training…";
@@ -223,6 +229,286 @@ public sealed class StudioTrainingService : IDisposable
         }
 
         Changed?.Invoke();
+    }
+
+    /// <summary>
+    /// Stops following an attached host job without cancelling it on the host.
+    /// A run started in Studio keeps its normal Interrupt/Cancel controls.
+    /// </summary>
+    public void Detach()
+    {
+        lock (_gate)
+        {
+            if (!_running || !_attachedRemote || _cts is null) return;
+            _detached = true;
+            _cts.Cancel();
+        }
+        Changed?.Invoke();
+    }
+
+    /// <summary>
+    /// Follows a training job that is already running on a Compute host, for
+    /// example one started before Studio opened or from another client. The
+    /// live panel reads its progress and logs, and the export is downloaded to
+    /// <paramref name="localExportPath"/> when the host finishes.
+    /// Returns false when Studio is already following another run.
+    /// </summary>
+    public async Task<bool> AttachRemoteJobAsync(
+        string providerId,
+        string jobId,
+        string? localExportPath = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(providerId) || string.IsNullOrWhiteSpace(jobId))
+            return false;
+
+        ComputeProvider provider = _compute.Resolve(providerId)
+            ?? throw new InvalidOperationException("The Compute host was not found.");
+        if (!provider.IsUsable)
+            throw new InvalidOperationException(
+                "The Compute host needs a URL and token. Add them in Settings → Providers.");
+
+        ComputeJob snapshot = await _compute.Client
+            .GetJobAsync(provider, jobId, cancellationToken)
+            .ConfigureAwait(false);
+        IReadOnlyList<string> logs = await _compute.Client
+            .GetJobLogAsync(provider, jobId, cancellationToken)
+            .ConfigureAwait(false);
+
+        string exportPath = string.IsNullOrWhiteSpace(localExportPath)
+            ? Path.Combine(
+                TrainingJobSettings.DefaultFolder,
+                $"host-{Sanitize(jobId)}.smm")
+            : localExportPath;
+        int totalSteps = ParseTotalSteps(logs);
+        if (totalSteps <= 0) totalSteps = Math.Max(1, snapshot.Step ?? 1);
+
+        CancellationToken token;
+        lock (_gate)
+        {
+            if (_running) return false;
+
+            _job = null;
+            _result = null;
+            _error = null;
+            _exportPath = null;
+            _adapterPath = null;
+            _progress = (float)Math.Clamp(snapshot.Progress, 0, 1);
+            _currentStep = snapshot.Step ?? 0;
+            _totalSteps = totalSteps;
+            _loss = snapshot.Loss;
+            _valLoss = snapshot.ValLoss;
+            _learningRate = _gradNorm = _tokensPerSecond = null;
+            _bestValLoss = snapshot.ValLoss;
+            _bestValStep = snapshot.ValLoss is not null ? snapshot.Step : null;
+            _remoteProviderId = providerId;
+            _remoteJobId = jobId;
+            _attachedRemote = true;
+            _detached = false;
+            _status = snapshot.Step is int current
+                ? $"Remote {snapshot.Status} · step {current}"
+                : $"Remote {snapshot.Status}…";
+            _log.Clear();
+            _log.AddRange(logs);
+            _curve.Clear();
+            if (snapshot.Step is int curveStep)
+            {
+                _curve.Add(new TrainingCurvePoint(
+                    curveStep, snapshot.Loss ?? 0, 0, snapshot.ValLoss));
+            }
+            _running = true;
+            _clock.Restart();
+            _cts = new CancellationTokenSource();
+            token = _cts.Token;
+        }
+
+        AddLog($"Opened host job {jobId} on {provider.Name}.");
+        _run = Task.Run(() => RunAttachedRemoteCoreAsync(
+            providerId, jobId, exportPath, logs.Count, token));
+        Changed?.Invoke();
+        return true;
+    }
+
+    private async Task RunAttachedRemoteCoreAsync(
+        string providerId,
+        string jobId,
+        string localExportPath,
+        int lastLogCount,
+        CancellationToken cancellationToken)
+    {
+        TrainingRunResult result;
+        int lastStep = 0;
+        try
+        {
+            ComputeProvider provider = _compute.Resolve(providerId)
+                ?? throw new InvalidOperationException("The Compute host was not found.");
+            while (true)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(2), cancellationToken).ConfigureAwait(false);
+                ComputeJob state = await _compute.Client
+                    .GetJobAsync(provider, jobId, cancellationToken)
+                    .ConfigureAwait(false);
+                lastStep = state.Step ?? lastStep;
+
+                lock (_gate)
+                {
+                    _progress = (float)Math.Clamp(state.Progress, 0, 1);
+                    if (state.Step is int step) _currentStep = step;
+                    if (state.Loss is { } loss) _loss = loss;
+                    if (state.ValLoss is { } valLoss)
+                    {
+                        _valLoss = valLoss;
+                        if (_bestValLoss is null || valLoss < _bestValLoss)
+                        {
+                            _bestValLoss = valLoss;
+                            _bestValStep = state.Step ?? _bestValStep;
+                        }
+                    }
+                    if (state.Step is int curveStep
+                        && (_curve.Count == 0 || curveStep > _curve[^1].Step))
+                    {
+                        _curve.Add(new TrainingCurvePoint(
+                            curveStep,
+                            state.Loss ?? 0,
+                            0,
+                            state.ValLoss));
+                    }
+                    _status = state.Step is int current
+                        ? $"Remote {state.Status} · step {current}"
+                        : $"Remote {state.Status}…";
+                }
+                Changed?.Invoke();
+
+                IReadOnlyList<string> logs = await _compute.Client
+                    .GetJobLogAsync(provider, jobId, cancellationToken)
+                    .ConfigureAwait(false);
+                if (logs.Count > lastLogCount)
+                {
+                    for (int i = lastLogCount; i < logs.Count; i++)
+                        AddLog(logs[i]);
+                    lastLogCount = logs.Count;
+                }
+
+                if (string.Equals(state.Status, "succeeded", StringComparison.OrdinalIgnoreCase))
+                {
+                    AddLog("Downloading the trained model.");
+                    await DownloadArtifactAsync(
+                        provider, jobId, localExportPath, artifact: null, cancellationToken)
+                        .ConfigureAwait(false);
+                    lock (_gate)
+                    {
+                        result = new TrainingRunResult
+                        {
+                            Success = true,
+                            ExportPath = localExportPath,
+                            FinalStep = lastStep,
+                            BestValLoss = _bestValLoss,
+                            BestValStep = _bestValStep,
+                        };
+                    }
+                    break;
+                }
+
+                if (state.Status is "failed" or "cancelled")
+                {
+                    result = new TrainingRunResult
+                    {
+                        Success = false,
+                        Error = state.Error ?? state.Status,
+                        FinalStep = lastStep,
+                    };
+                    break;
+                }
+            }
+        }
+        catch (OperationCanceledException) when (_detached)
+        {
+            lock (_gate)
+            {
+                _running = false;
+                _result = null;
+                _error = null;
+                _exportPath = null;
+                _adapterPath = null;
+                _status = "Stopped watching the host job. It continues on the compute host.";
+                _clock.Stop();
+                _cts?.Dispose();
+                _cts = null;
+                _attachedRemote = false;
+                _detached = false;
+                _remoteProviderId = null;
+                _remoteJobId = null;
+                _job = null;
+            }
+            Changed?.Invoke();
+            return;
+        }
+        catch (OperationCanceledException)
+        {
+            result = new TrainingRunResult
+            {
+                Success = false,
+                Error = "cancelled",
+                FinalStep = lastStep,
+            };
+        }
+        catch (Exception ex)
+        {
+            result = new TrainingRunResult
+            {
+                Success = false,
+                Error = $"{ex.GetType().Name}: {ex.Message}",
+                FinalStep = lastStep,
+            };
+            AddLog($"Remote training failed: {result.Error}");
+        }
+
+        lock (_gate)
+        {
+            _running = false;
+            _result = result;
+            _error = result.Success ? null : result.Error;
+            _exportPath = result.Success ? result.ExportPath : null;
+            _adapterPath = null;
+            _attachedRemote = false;
+            _detached = false;
+            _status = result.Success
+                ? $"Finished on the remote host at step {result.FinalStep}. Model downloaded."
+                : string.Equals(result.Error, "cancelled", StringComparison.OrdinalIgnoreCase)
+                    ? "Remote training cancelled."
+                    : "Remote training failed.";
+            _clock.Stop();
+            _cts?.Dispose();
+            _cts = null;
+            _historyCache = null;
+        }
+
+        Changed?.Invoke();
+    }
+
+    private static int ParseTotalSteps(IReadOnlyList<string> logs)
+    {
+        foreach (string line in logs)
+        {
+            int value = NumberAfter(line, "Training ");
+            if (value > 0) return value;
+            value = NumberAfter(line, "Continuing to step ");
+            if (value > 0) return value;
+        }
+        return 0;
+    }
+
+    private static int NumberAfter(string line, string prefix)
+    {
+        int index = line.IndexOf(prefix, StringComparison.Ordinal);
+        if (index < 0) return 0;
+        index += prefix.Length;
+        int start = index;
+        while (index < line.Length && char.IsDigit(line[index])) index++;
+        return index > start
+            && int.TryParse(line.AsSpan(start, index - start), out int value)
+                ? value
+                : 0;
     }
 
     public TrainingJobSettings? LoadJob(string path, out string? error)
