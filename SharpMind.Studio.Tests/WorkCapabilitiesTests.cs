@@ -70,7 +70,8 @@ public sealed class WorkCapabilitiesTests : IDisposable
             {
                 Tools =
                 {
-                    ["ReadFile"] = WorkToolPermission.Always,
+                    ["ReadFile"] = WorkToolPermission.Ask,
+                    ["WriteFile"] = WorkToolPermission.Always,
                     ["ListTools"] = WorkToolPermission.Ask,
                     ["DeleteFile"] = WorkToolPermission.Never,
                     ["RunProcess"] = WorkToolPermission.Off,
@@ -90,25 +91,38 @@ public sealed class WorkCapabilitiesTests : IDisposable
         string text = _work.DescribeCapabilities(
             profile,
             access,
-            ["ReadFile", "ListTools", "DeleteFile", "RunProcess"],
+            ["ReadFile", "WriteFile", "ListTools", "DeleteFile", "RunProcess"],
             "Work",
             root,
             includePaths: true);
 
+        string[] lines = text.Split('\n');
         Assert.Contains("SharpMind capabilities snapshot (live,", text);
         Assert.Contains("Mode: Work", text);
         Assert.Contains($"Project: {root}", text);
         Assert.Contains($"Working directory: {root}", text);
         Assert.Contains("Always (1):", text);
-        Assert.Contains("- ReadFile [", text);
-        Assert.Contains("source: Session", text);
-        Assert.Contains("Ask (1):", text);
-        Assert.Contains("- ListTools [", text);
+        Assert.Contains(lines, line =>
+            line.Contains("- WriteFile [") && line.Contains("permission=Always")
+            && line.Contains("prompts=no") && !line.Contains("not permission-gated"));
+        Assert.Contains("Ask (2):", text);
+        Assert.Contains(lines, line =>
+            line.Contains("- ReadFile [") && line.Contains("permission=Ask")
+            && line.Contains("source=Session") && line.Contains("prompts=yes"));
+        Assert.Contains(lines, line =>
+            line.Contains("- ListTools [") && line.Contains("permission=Ask")
+            && line.Contains("prompts=no (not permission-gated)"));
         Assert.Contains("Never (1):", text);
-        Assert.Contains("- DeleteFile [", text);
+        Assert.Contains(lines, line =>
+            line.Contains("- DeleteFile [") && line.Contains("prompts=no")
+            && line.Contains("(refused)"));
         Assert.Contains("Registered this turn but now Off/refused (1):", text);
-        Assert.Contains("- RunProcess [", text);
-        Assert.Contains("Hidden/off tools not registered for this agent:", text);
+        Assert.Contains(lines, line =>
+            line.Contains("- RunProcess [") && line.Contains("permission=Off")
+            && line.Contains("prompts=no"));
+        Assert.Contains(lines, line =>
+            line.StartsWith("  Hidden/off tools not registered for this agent (", StringComparison.Ordinal)
+            && line.Contains("CreateFile"));
         Assert.Contains("Mode: Restricted", text);
         Assert.Contains("Allowed commands: dotnet, rg", text);
         Assert.Contains("RunShell available: no", text);

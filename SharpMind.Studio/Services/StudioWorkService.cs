@@ -619,13 +619,39 @@ public sealed class StudioWorkService : IDisposable
             buckets[permission] = [];
 
         int hiddenCount = 0;
+        var hiddenNames = new List<string>();
         foreach (string name in names.Distinct(StringComparer.OrdinalIgnoreCase)
                      .OrderBy(name => name, StringComparer.OrdinalIgnoreCase))
         {
-            string? group = _tools.GroupFor(name);
+            WorkToolInfo? info = _tools.Tools.FirstOrDefault(tool =>
+                string.Equals(tool.Name, name, StringComparison.OrdinalIgnoreCase));
+            string? group = info?.Group ?? _tools.GroupFor(name);
             ToolPermissionValue value = live.For(name, group);
-            string entry = $"{name} [{group ?? "Other"}] (source: {value.Source}"
-                + (value.Escalates ? ", asks before use" : "") + ")";
+            bool? gated = IsPermissionGated(name, info);
+            string prompt;
+            string gatingNote;
+            if (gated is true)
+            {
+                bool asks = value.Permission == WorkToolPermission.Ask || value.Escalates;
+                prompt = asks ? "prompts=yes" : "prompts=no";
+                gatingNote = value.Escalates ? " (agent escalation forces Ask)" : "";
+            }
+            else if (gated is false)
+            {
+                prompt = "prompts=no";
+                gatingNote = " (not permission-gated)";
+            }
+            else
+            {
+                prompt = "prompts=unknown";
+                gatingNote = " (plugin gating unknown)";
+            }
+            if (value.Permission == WorkToolPermission.Never)
+                gatingNote += " (refused)";
+            else if (value.Permission == WorkToolPermission.Off)
+                gatingNote += " (refused this turn)";
+            string entry = $"{name} [{group ?? "Other"}] permission={value.Permission} "
+                + $"source={value.Source} {prompt}{gatingNote}";
             buckets[value.Permission].Add(entry);
         }
 
@@ -634,7 +660,10 @@ public sealed class StudioWorkService : IDisposable
         {
             if (registered.Contains(tool.Name)) continue;
             if (live.For(tool.Name, tool.Group).Permission == WorkToolPermission.Off)
+            {
                 hiddenCount++;
+                hiddenNames.Add(tool.Name);
+            }
         }
 
         var text = new StringBuilder();
@@ -658,7 +687,11 @@ public sealed class StudioWorkService : IDisposable
             AppendCapabilityBucket(text, "Registered this turn but now Off/refused",
                 buckets[WorkToolPermission.Off]);
         if (hiddenCount > 0)
-            text.AppendLine($"  Hidden/off tools not registered for this agent: {hiddenCount}");
+        {
+            text.AppendLine(
+                $"  Hidden/off tools not registered for this agent ({hiddenCount}): "
+                + string.Join(", ", hiddenNames.OrderBy(name => name, StringComparer.OrdinalIgnoreCase)));
+        }
 
         text.AppendLine("Command access:");
         text.AppendLine($"  Mode: {commandAccess.Mode}");
@@ -684,11 +717,60 @@ public sealed class StudioWorkService : IDisposable
         }
         text.AppendLine($"  RunShell available: {(IsUsable("RunShell") ? "yes" : "no")}");
         text.AppendLine($"  RunProcess available: {(IsUsable("RunProcess") ? "yes" : "no")}");
+        text.AppendLine("  RunProcess runs one allow-listed program (or any program in Unrestricted mode); RunShell is the parsed softshell and is only registered when a Restricted allowlist is non-empty.");
 
         text.AppendLine("Notes:");
-        text.AppendLine("  Tool permissions come from Session/Agent/Model/Family/Project/System layers; the source shown is the winning layer.");
+        text.AppendLine("  prompts=yes means a call will show a permission prompt; prompts=no means it will not prompt (Always, refused, or not permission-gated).");
+        text.AppendLine("  A folder set to Never can still refuse a gated call without prompting; path context rules still apply.");
+        text.AppendLine("  Hidden/off tools are named for visibility only; they are not registered, cannot be called, and return when re-enabled next turn.");
         text.AppendLine("  Permissions are resolved live. Registered tool names are fixed for this agent/turn; start a new turn after enabling or disabling tools.");
         return text.ToString().TrimEnd();
+    }
+
+    /// <summary>
+    /// Whether a tool actually consults the permission gate at call time.
+    /// Unknown/plugin tools return null so the snapshot never overstates certainty.
+    /// </summary>
+    private static bool? IsPermissionGated(string name, WorkToolInfo? info)
+    {
+        if (info?.IsMcp == true) return true;
+        if (info?.IsPlugin == true) return null;
+        return name switch
+        {
+            nameof(WorkFileTools.ListFiles)
+                or nameof(WorkFileTools.ReadFile)
+                or nameof(WorkFileTools.SearchFiles)
+                or nameof(WorkFileTools.WriteFile)
+                or nameof(WorkFileTools.AppendToFile)
+                or nameof(WorkFileTools.EditFile)
+                or nameof(WorkFileTools.CreateFile)
+                or nameof(WorkFileTools.DeleteFile) => true,
+            "FetchUrl"
+                or "RunProcess"
+                or "StartProcess"
+                or "RunShell"
+                or "git_status"
+                or "git_diff"
+                or "git_log"
+                or "dotnet_build"
+                or "dotnet_test"
+                or "rg_search" => true,
+            "ListTools"
+                or "PollProcess"
+                or "SendProcessInput"
+                or "StopProcess"
+                or "UIShowOptionSelection"
+                or "UIGetFreeMemory"
+                or "UIGetSystemSpecs"
+                or "GetCurrentDateTime"
+                or "Echo"
+                or "ssh_profiles"
+                or "ssh_run"
+                or "ssh_probe"
+                or "delegate"
+                or "spawn_agent" => false,
+            _ => null,
+        };
     }
 
     private static void AppendCapabilityBucket(
