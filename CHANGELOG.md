@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Remote training uploads file globs and cached tokenizers.** Compute jobs now
+  upload every file matched by a source glob and rewrite the source pattern to
+  the host path, upload a cached tokenizer (plus prompt, skills and plugin
+  inputs), and keep directory and resume uploads on absolute host paths.
+  Reflection-wrapped training failures now surface the underlying error instead
+  of the generic "Exception has been thrown by the target of an invocation."
+
 ### Added
 
 - **GPU Docker image 1.1.4.1 patch** - `integral2u/sharpmind-server:1.1.4.1-gpu`

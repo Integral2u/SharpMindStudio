@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using SharpMind.Data.Sources;
 using SharpMind.Studio.Core.Compute;
 using SharpMind.Studio.Core.Inference;
 using SharpMind.Studio.Core.Serialization;
@@ -334,6 +335,23 @@ public sealed class StudioTrainingService : IDisposable
             remoteJob.TokenizerCachePath = $"{bucket}/tokenizer.json";
             if (remoteJob.IsFineTune)
                 remoteJob.AdapterPath = $"{bucket}/adapter.smlora";
+
+            if (!remoteJob.IsFineTune && !job.UsesCharacterTokenizer
+                && !string.IsNullOrWhiteSpace(job.TokenizerFilePath)
+                && File.Exists(job.TokenizerFilePath))
+            {
+                string tokenizerName = Path.GetFileName(job.TokenizerFilePath);
+                AddLog($"Uploading tokenizer {tokenizerName}.");
+                ComputeUploadResult tokenizer = await _compute
+                    .UploadFileAsync(
+                        provider.Id,
+                        job.TokenizerFilePath,
+                        $"{bucket}/tokenizer.json",
+                        UploadProgress(tokenizerName),
+                        cancellationToken)
+                    .ConfigureAwait(false);
+                remoteJob.TokenizerCachePath = tokenizer.Path;
+            }
 
             string? localAutoResume = RemoteCheckpointStore.FindLocalAutoResume(job);
             if (localAutoResume is not null)
@@ -692,55 +710,59 @@ public sealed class StudioTrainingService : IDisposable
         string bucket,
         CancellationToken cancellationToken)
     {
-        var uploaded = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         int files = 0;
+
+        async Task<string> UploadInputAsync(string localPath, string remotePath, string label)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            AddLog($"Uploading {label}…");
+            ComputeUploadResult result = await _compute
+                .UploadFileAsync(
+                    provider.Id, localPath, remotePath,
+                    UploadProgress(label), cancellationToken)
+                .ConfigureAwait(false);
+            files++;
+            if (files > 1 && files % 10 == 0)
+                AddLog($"Uploaded {files} input file(s).");
+            return result.Path;
+        }
+
+        async Task<string> UploadFolderAsync(string folder, string remoteRoot, string label)
+        {
+            AddLog($"Uploading folder {label}…");
+            string? fullRoot = null;
+            foreach (string file in Directory.EnumerateFiles(
+                folder, "*", SearchOption.AllDirectories))
+            {
+                string relative = Path.GetRelativePath(folder, file).Replace('\\', '/');
+                string remote = await UploadInputAsync(
+                    file, $"{remoteRoot}/{relative}", relative).ConfigureAwait(false);
+                fullRoot ??= remote[..^("/" + relative).Length];
+            }
+            return fullRoot ?? throw new InvalidOperationException(
+                $"Folder has no files to upload: {folder}");
+        }
 
         if (!string.IsNullOrWhiteSpace(job.BaseModelPath) && File.Exists(job.BaseModelPath))
         {
-            AddLog($"Uploading base model {Path.GetFileName(job.BaseModelPath)}…");
-            ComputeUploadResult result = await _compute
-                .UploadFileAsync(
-                    provider.Id,
-                    job.BaseModelPath,
-                    $"{bucket}/base/{Path.GetFileName(job.BaseModelPath)}",
-                    UploadProgress(Path.GetFileName(job.BaseModelPath)),
-                    cancellationToken)
-                .ConfigureAwait(false);
-            job.BaseModelPath = result.Path;
-            files++;
+            string name = Path.GetFileName(job.BaseModelPath);
+            job.BaseModelPath = await UploadInputAsync(
+                job.BaseModelPath, $"{bucket}/base/{name}", name).ConfigureAwait(false);
         }
 
         if (!string.IsNullOrWhiteSpace(job.ResumeFrom))
         {
             if (File.Exists(job.ResumeFrom))
             {
-                AddLog($"Uploading resume checkpoint {Path.GetFileName(job.ResumeFrom)}…");
-                ComputeUploadResult result = await _compute
-                    .UploadFileAsync(
-                        provider.Id,
-                        job.ResumeFrom,
-                        $"{bucket}/resume/{Path.GetFileName(job.ResumeFrom)}",
-                        UploadProgress(Path.GetFileName(job.ResumeFrom)),
-                        cancellationToken)
-                    .ConfigureAwait(false);
-                job.ResumeFrom = result.Path;
-                files++;
+                string name = Path.GetFileName(job.ResumeFrom);
+                job.ResumeFrom = await UploadInputAsync(
+                    job.ResumeFrom, $"{bucket}/resume/{name}", name).ConfigureAwait(false);
             }
             else if (Directory.Exists(job.ResumeFrom))
             {
-                AddLog("Uploading resume checkpoints…");
-                foreach (string file in Directory.EnumerateFiles(
-                    job.ResumeFrom, "*", SearchOption.AllDirectories))
-                {
-                    string relative = Path.GetRelativePath(job.ResumeFrom, file).Replace('\\', '/');
-                    await _compute
-                        .UploadFileAsync(
-                            provider.Id, file, $"{bucket}/resume/{relative}",
-                            UploadProgress(Path.GetFileName(file)), cancellationToken)
-                        .ConfigureAwait(false);
-                    files++;
-                }
-                job.ResumeFrom = $"{bucket}/resume";
+                job.ResumeFrom = await UploadFolderAsync(
+                    job.ResumeFrom, $"{bucket}/resume", "resume checkpoints")
+                    .ConfigureAwait(false);
             }
         }
 
@@ -754,49 +776,85 @@ public sealed class StudioTrainingService : IDisposable
 
                 if (File.Exists(value))
                 {
-                    if (!uploaded.TryGetValue(value, out string? remote))
-                    {
-                        remote = $"{bucket}/inputs/s{index}/{Path.GetFileName(value)}";
-                        AddLog($"Uploading {Path.GetFileName(value)}…");
-                        ComputeUploadResult result = await _compute
-                            .UploadFileAsync(provider.Id, value, remote,
-                            UploadProgress(Path.GetFileName(value)), cancellationToken)
-                            .ConfigureAwait(false);
-                        uploaded[value] = result.Path;
-                        remote = result.Path;
-                        files++;
-                    }
-                    component.Args[key] = remote!;
+                    string name = Path.GetFileName(value);
+                    component.Args[key] = await UploadInputAsync(
+                        value, $"{bucket}/inputs/s{index}/{name}", name).ConfigureAwait(false);
                 }
                 else if (Directory.Exists(value))
                 {
                     string folder = Path.GetFileName(
                         value.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
-                    string remoteRoot = $"{bucket}/inputs/s{index}/{folder}";
-                    AddLog($"Uploading folder {folder}…");
+                    component.Args[key] = await UploadFolderAsync(
+                        value, $"{bucket}/inputs/s{index}/{folder}", folder).ConfigureAwait(false);
+                }
+                else if (value.IndexOfAny(['*', '?']) >= 0)
+                {
+                    // A glob matches no local file or directory, so upload the
+                    // resolved files and rebuild the pattern against their remote
+                    // directory. The host resolves it with the same glob rules.
+                    string[] matches = GlobResolver.Resolve(value);
+                    if (matches.Length == 0)
+                        throw new InvalidOperationException($"Source path matched no files: {value}");
 
-                    foreach (string file in Directory.EnumerateFiles(
-                        value, "*", SearchOption.AllDirectories))
+                    (string baseDirectory, string patternTail) = SplitGlob(value);
+                    string? remoteRoot = null;
+                    foreach (string file in matches)
                     {
-                        cancellationToken.ThrowIfCancellationRequested();
-                        string relative = Path.GetRelativePath(value, file).Replace('\\', '/');
-                        ComputeUploadResult result = await _compute
-                            .UploadFileAsync(
-                                provider.Id, file, $"{remoteRoot}/{relative}",
-                                UploadProgress(relative), cancellationToken)
+                        string relative = baseDirectory.Length == 0
+                            ? Path.GetFileName(file)
+                            : Path.GetRelativePath(baseDirectory, file).Replace('\\', '/');
+                        string remote = await UploadInputAsync(
+                            file, $"{bucket}/inputs/s{index}/{key}/glob/{relative}", relative)
                             .ConfigureAwait(false);
-                        files++;
-                        if (files % 10 == 0)
-                            AddLog($"Uploaded {files} file(s)…");
-                        _ = result;
+                        remoteRoot ??= remote[..^("/" + relative).Length];
                     }
 
-                    component.Args[key] = remoteRoot;
+                    component.Args[key] = $"{remoteRoot}/{patternTail.Replace('\\', '/')}";
                 }
             }
         }
 
+        if (!string.IsNullOrWhiteSpace(job.SystemPromptPath) && File.Exists(job.SystemPromptPath))
+        {
+            string name = Path.GetFileName(job.SystemPromptPath);
+            job.SystemPromptPath = await UploadInputAsync(
+                job.SystemPromptPath, $"{bucket}/system-prompt/{name}", name).ConfigureAwait(false);
+        }
+
+        if (!string.IsNullOrWhiteSpace(job.SkillsFolder) && Directory.Exists(job.SkillsFolder))
+        {
+            job.SkillsFolder = await UploadFolderAsync(
+                job.SkillsFolder, $"{bucket}/skills", "skills").ConfigureAwait(false);
+        }
+
+        if (job.PluginDllPaths.Count > 0)
+        {
+            var remotePlugins = new List<string>(job.PluginDllPaths.Count);
+            for (int i = 0; i < job.PluginDllPaths.Count; i++)
+            {
+                string plugin = job.PluginDllPaths[i];
+                if (!File.Exists(plugin))
+                {
+                    remotePlugins.Add(plugin);
+                    continue;
+                }
+                string name = Path.GetFileName(plugin);
+                remotePlugins.Add(await UploadInputAsync(
+                    plugin, $"{bucket}/plugins/{i}/{name}", name).ConfigureAwait(false));
+            }
+            job.PluginDllPaths = remotePlugins;
+        }
+
         if (files > 0) AddLog($"Uploaded {files} input file(s).");
+    }
+
+    private static (string BaseDirectory, string PatternTail) SplitGlob(string pattern)
+    {
+        int wildcard = pattern.IndexOfAny(['*', '?']);
+        int separator = wildcard < 0 ? -1 : pattern.LastIndexOfAny(['/', '\\'], wildcard);
+        return separator < 0
+            ? ("", pattern)
+            : (pattern[..(separator + 1)], pattern[(separator + 1)..]);
     }
 
     private async Task DownloadArtifactAsync(

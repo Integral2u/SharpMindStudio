@@ -1587,8 +1587,11 @@ public static class TrainingRunner
         }
         catch (Exception ex)
         {
-            Log($"Training failed: {ex.Message}");
-            return new TrainingRunResult { Success = false, Error = ex.Message };
+            Exception cause = ex;
+            while (cause is System.Reflection.TargetInvocationException { InnerException: { } inner })
+                cause = inner;
+            Log($"Training failed: {cause.Message}");
+            return new TrainingRunResult { Success = false, Error = cause.Message };
         }
     }
 
