@@ -8,6 +8,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **Remote training monitor recovers from transient connection issues.** Poll
+  status/log requests now have a 10-second per-request timeout and retry for up to
+  two minutes, showing a retrying status instead of immediately declaring the run
+  failed while the host job is still running. Artifact downloads retry four times,
+  and lost contact or a failed final download is reported distinctly from a
+  training failure.
+
 - **Remote training uploads file globs and cached tokenizers.** Compute jobs now
   upload every file matched by a source glob and rewrite the source pattern to
   the host path, upload a cached tokenizer (plus prompt, skills and plugin

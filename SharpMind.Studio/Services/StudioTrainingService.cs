@@ -25,6 +25,10 @@ public sealed class StudioTrainingService : IDisposable
     private readonly List<TrainingCurvePoint> _curve = [];
     private IReadOnlyList<TrainingRunSummary>? _historyCache;
     private readonly Stopwatch _clock = new();
+    private const int MaxPollFailures = 30;
+    private static readonly TimeSpan RemotePollTimeout = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan MaxPollFailureDuration = TimeSpan.FromMinutes(2);
+
     private CancellationTokenSource? _cts;
 
     private TrainingJobSettings? _job;
@@ -338,6 +342,12 @@ public sealed class StudioTrainingService : IDisposable
     {
         TrainingRunResult result;
         int lastStep = 0;
+        bool connectionLost = false;
+        bool downloadFailed = false;
+        int consecutiveFailures = 0;
+        string? lastPollError = null;
+        DateTimeOffset? failureSince = null;
+        string? lastLogError = null;
         try
         {
             ComputeProvider provider = _compute.Resolve(providerId)
@@ -345,9 +355,56 @@ public sealed class StudioTrainingService : IDisposable
             while (true)
             {
                 await Task.Delay(TimeSpan.FromSeconds(2), cancellationToken).ConfigureAwait(false);
-                ComputeJob state = await _compute.Client
-                    .GetJobAsync(provider, jobId, cancellationToken)
-                    .ConfigureAwait(false);
+                ComputeJob state;
+                try
+                {
+                    state = await GetRemoteJobAsync(provider, jobId, cancellationToken)
+                        .ConfigureAwait(false);
+                    if (consecutiveFailures > 0)
+                    {
+                        AddLog($"Reconnected to {provider.Name}.");
+                        consecutiveFailures = 0;
+                        lastPollError = null;
+                        failureSince = null;
+                    }
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    consecutiveFailures++;
+                    failureSince ??= DateTimeOffset.UtcNow;
+                    if (!string.Equals(lastPollError, ex.Message, StringComparison.Ordinal))
+                    {
+                        lastPollError = ex.Message;
+                        AddLog($"Remote status check failed (will retry): {ex.Message}");
+                    }
+                    bool expired = consecutiveFailures >= MaxPollFailures
+                        || DateTimeOffset.UtcNow - failureSince >= MaxPollFailureDuration;
+                    if (expired)
+                    {
+                        connectionLost = true;
+                        result = new TrainingRunResult
+                        {
+                            Success = false,
+                            Error = $"Lost contact with {provider.Name} while checking {jobId}. "
+                                + "The job may still be running on the host; refresh or reopen "
+                                + $"Training to reconnect. Last error: {lastPollError}",
+                            FinalStep = lastStep,
+                        };
+                        break;
+                    }
+
+                    lock (_gate)
+                    {
+                        _status = $"Remote connection issue · retrying ({consecutiveFailures})";
+                    }
+                    Changed?.Invoke();
+                    continue;
+                }
+
                 lastStep = state.Step ?? lastStep;
 
                 lock (_gate)
@@ -379,22 +436,56 @@ public sealed class StudioTrainingService : IDisposable
                 }
                 Changed?.Invoke();
 
-                IReadOnlyList<string> logs = await _compute.Client
-                    .GetJobLogAsync(provider, jobId, cancellationToken)
-                    .ConfigureAwait(false);
-                if (logs.Count > lastLogCount)
+                try
                 {
-                    for (int i = lastLogCount; i < logs.Count; i++)
-                        AddLog(logs[i]);
-                    lastLogCount = logs.Count;
+                    IReadOnlyList<string> logs = await GetRemoteJobLogsAsync(
+                        provider, jobId, cancellationToken).ConfigureAwait(false);
+                    lastLogError = null;
+                    if (logs.Count > lastLogCount)
+                    {
+                        for (int i = lastLogCount; i < logs.Count; i++)
+                            AddLog(logs[i]);
+                        lastLogCount = logs.Count;
+                    }
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    if (!string.Equals(lastLogError, ex.Message, StringComparison.Ordinal))
+                    {
+                        lastLogError = ex.Message;
+                        AddLog($"Remote log check failed (will retry): {ex.Message}");
+                    }
                 }
 
                 if (string.Equals(state.Status, "succeeded", StringComparison.OrdinalIgnoreCase))
                 {
                     AddLog("Downloading the trained model.");
-                    await DownloadArtifactAsync(
-                        provider, jobId, localExportPath, artifact: null, cancellationToken)
-                        .ConfigureAwait(false);
+                    try
+                    {
+                        await DownloadArtifactWithRetryAsync(
+                            provider, jobId, localExportPath, artifact: null, cancellationToken)
+                            .ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                    {
+                        throw;
+                    }
+                    catch (Exception ex)
+                    {
+                        downloadFailed = true;
+                        result = new TrainingRunResult
+                        {
+                            Success = false,
+                            Error = "The remote job finished, but downloading the model failed: "
+                                + $"{ex.GetType().Name}: {ex.Message}",
+                            FinalStep = lastStep,
+                        };
+                        break;
+                    }
                     lock (_gate)
                     {
                         result = new TrainingRunResult
@@ -474,9 +565,13 @@ public sealed class StudioTrainingService : IDisposable
             _detached = false;
             _status = result.Success
                 ? $"Finished on the remote host at step {result.FinalStep}. Model downloaded."
-                : string.Equals(result.Error, "cancelled", StringComparison.OrdinalIgnoreCase)
-                    ? "Remote training cancelled."
-                    : "Remote training failed.";
+                : connectionLost
+                    ? "Lost contact with the remote host. The job may still be running."
+                    : downloadFailed
+                        ? "Remote job finished, but the model download failed."
+                        : string.Equals(result.Error, "cancelled", StringComparison.OrdinalIgnoreCase)
+                            ? "Remote training cancelled."
+                            : "Remote training failed.";
             _clock.Stop();
             _cts?.Dispose();
             _cts = null;
@@ -599,6 +694,8 @@ public sealed class StudioTrainingService : IDisposable
         string? localAdapter = null;
         TrainingRunResult result;
         int lastStep = 0;
+        bool connectionLost = false;
+        bool downloadFailed = false;
 
         try
         {
@@ -672,13 +769,63 @@ public sealed class StudioTrainingService : IDisposable
             try
             {
             int lastLogCount = 0;
+            int consecutiveFailures = 0;
+            string? lastPollError = null;
+            DateTimeOffset? failureSince = null;
+            string? lastLogError = null;
             while (true)
             {
                 await Task.Delay(TimeSpan.FromSeconds(2), cancellationToken).ConfigureAwait(false);
 
-                ComputeJob state = await _compute.Client
-                    .GetJobAsync(provider, created.Id, cancellationToken)
-                    .ConfigureAwait(false);
+                ComputeJob state;
+                try
+                {
+                    state = await GetRemoteJobAsync(provider, created.Id, cancellationToken)
+                        .ConfigureAwait(false);
+                    if (consecutiveFailures > 0)
+                    {
+                        AddLog($"Reconnected to {provider.Name}.");
+                        consecutiveFailures = 0;
+                        lastPollError = null;
+                        failureSince = null;
+                    }
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    consecutiveFailures++;
+                    failureSince ??= DateTimeOffset.UtcNow;
+                    if (!string.Equals(lastPollError, ex.Message, StringComparison.Ordinal))
+                    {
+                        lastPollError = ex.Message;
+                        AddLog($"Remote status check failed (will retry): {ex.Message}");
+                    }
+                    bool expired = consecutiveFailures >= MaxPollFailures
+                        || DateTimeOffset.UtcNow - failureSince >= MaxPollFailureDuration;
+                    if (expired)
+                    {
+                        connectionLost = true;
+                        result = new TrainingRunResult
+                        {
+                            Success = false,
+                            Error = $"Lost contact with {provider.Name} while checking {created.Id}. "
+                                + "The job may still be running on the host; refresh or reopen "
+                                + $"Training to reconnect. Last error: {lastPollError}",
+                            FinalStep = lastStep,
+                        };
+                        break;
+                    }
+
+                    lock (_gate)
+                    {
+                        _status = $"Remote connection issue · retrying ({consecutiveFailures})";
+                    }
+                    Changed?.Invoke();
+                    continue;
+                }
 
                 lastStep = state.Step ?? lastStep;
                 lock (_gate)
@@ -702,14 +849,29 @@ public sealed class StudioTrainingService : IDisposable
                 }
                 Changed?.Invoke();
 
-                IReadOnlyList<string> logs = await _compute.Client
-                    .GetJobLogAsync(provider, created.Id, cancellationToken)
-                    .ConfigureAwait(false);
-                if (logs.Count > lastLogCount)
+                try
                 {
-                    for (int i = lastLogCount; i < logs.Count; i++)
-                        AddLog(logs[i]);
-                    lastLogCount = logs.Count;
+                    IReadOnlyList<string> logs = await GetRemoteJobLogsAsync(
+                        provider, created.Id, cancellationToken).ConfigureAwait(false);
+                    lastLogError = null;
+                    if (logs.Count > lastLogCount)
+                    {
+                        for (int i = lastLogCount; i < logs.Count; i++)
+                            AddLog(logs[i]);
+                        lastLogCount = logs.Count;
+                    }
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    if (!string.Equals(lastLogError, ex.Message, StringComparison.Ordinal))
+                    {
+                        lastLogError = ex.Message;
+                        AddLog($"Remote log check failed (will retry): {ex.Message}");
+                    }
                 }
 
                 if (string.Equals(state.Status, "succeeded", StringComparison.OrdinalIgnoreCase))
@@ -717,9 +879,28 @@ public sealed class StudioTrainingService : IDisposable
                     if (localExport is not null)
                     {
                         AddLog("Downloading the trained model…");
-                        await DownloadArtifactAsync(
-                            provider, created.Id, localExport, artifact: null, cancellationToken)
-                            .ConfigureAwait(false);
+                        try
+                        {
+                            await DownloadArtifactWithRetryAsync(
+                                provider, created.Id, localExport, artifact: null, cancellationToken)
+                                .ConfigureAwait(false);
+                        }
+                        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                        {
+                            throw;
+                        }
+                        catch (Exception ex)
+                        {
+                            downloadFailed = true;
+                            result = new TrainingRunResult
+                            {
+                                Success = false,
+                                Error = "The remote job finished, but downloading the model failed: "
+                                    + $"{ex.GetType().Name}: {ex.Message}",
+                                FinalStep = lastStep,
+                            };
+                            break;
+                        }
                     }
 
                     if (!string.IsNullOrWhiteSpace(state.AdapterPath) && localExport is not null)
@@ -727,7 +908,7 @@ public sealed class StudioTrainingService : IDisposable
                         localAdapter = job.AdapterFilePath;
                         try
                         {
-                            await DownloadArtifactAsync(
+                            await DownloadArtifactWithRetryAsync(
                                 provider, created.Id, localAdapter, "adapter", cancellationToken)
                                 .ConfigureAwait(false);
                         }
@@ -818,9 +999,13 @@ public sealed class StudioTrainingService : IDisposable
             _adapterPath = result.Success ? result.AdapterPath : null;
             _status = result.Success
                 ? $"Finished on the remote host at step {result.FinalStep}. Model downloaded."
-                : string.Equals(result.Error, "cancelled", StringComparison.OrdinalIgnoreCase)
-                    ? "Remote training cancelled."
-                    : "Remote training failed.";
+                : connectionLost
+                    ? "Lost contact with the remote host. The job may still be running."
+                    : downloadFailed
+                        ? "Remote job finished, but the model download failed."
+                        : string.Equals(result.Error, "cancelled", StringComparison.OrdinalIgnoreCase)
+                            ? "Remote training cancelled."
+                            : "Remote training failed.";
             _clock.Stop();
             _cts?.Dispose();
             _cts = null;
@@ -1141,6 +1326,69 @@ public sealed class StudioTrainingService : IDisposable
         return separator < 0
             ? ("", pattern)
             : (pattern[..(separator + 1)], pattern[(separator + 1)..]);
+    }
+
+    private async Task<ComputeJob> GetRemoteJobAsync(
+        ComputeProvider provider,
+        string jobId,
+        CancellationToken cancellationToken)
+    {
+        using var requestTimeout =
+            CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        requestTimeout.CancelAfter(RemotePollTimeout);
+        return await _compute.Client
+            .GetJobAsync(provider, jobId, requestTimeout.Token)
+            .ConfigureAwait(false);
+    }
+
+    private async Task<IReadOnlyList<string>> GetRemoteJobLogsAsync(
+        ComputeProvider provider,
+        string jobId,
+        CancellationToken cancellationToken)
+    {
+        using var requestTimeout =
+            CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        requestTimeout.CancelAfter(RemotePollTimeout);
+        return await _compute.Client
+            .GetJobLogAsync(provider, jobId, requestTimeout.Token)
+            .ConfigureAwait(false);
+    }
+
+    private async Task DownloadArtifactWithRetryAsync(
+        ComputeProvider provider,
+        string jobId,
+        string localPath,
+        string? artifact,
+        CancellationToken cancellationToken)
+    {
+        const int attempts = 4;
+        Exception? last = null;
+        for (int attempt = 1; attempt <= attempts; attempt++)
+        {
+            try
+            {
+                await DownloadArtifactAsync(
+                    provider, jobId, localPath, artifact, cancellationToken)
+                    .ConfigureAwait(false);
+                return;
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                last = ex;
+                AddLog($"Download attempt {attempt}/{attempts} failed: {ex.Message}");
+                if (attempt < attempts)
+                {
+                    await Task.Delay(
+                        TimeSpan.FromSeconds(Math.Min(2 * attempt, 6)), cancellationToken)
+                        .ConfigureAwait(false);
+                }
+            }
+        }
+        throw new IOException($"Download failed after {attempts} attempts.", last);
     }
 
     private async Task DownloadArtifactAsync(
