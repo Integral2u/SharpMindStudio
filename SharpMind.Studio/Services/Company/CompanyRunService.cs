@@ -234,8 +234,11 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
         var runs = new CompanyRunStore(store.Root);
         CompanyRun source = runs.Load(sourceRunId)
             ?? throw new InvalidOperationException("The source run was not found.");
-        if (source.Phase != CompanyPhase.Completed)
-            throw new InvalidOperationException("Only a completed run can receive a post update.");
+        bool pendingPublish = source.Phase == CompanyPhase.AwaitingDecision
+            && source.PendingDecision is { Kind: CompanyDecisionKind.Publish };
+        if (source.Phase != CompanyPhase.Completed && !pendingPublish)
+            throw new InvalidOperationException(
+                "Only a completed run or a run waiting to publish can receive a post update.");
         if (IsRunning(source.CompanyId))
             throw new InvalidOperationException("This company is already running.");
 
@@ -248,20 +251,43 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
         CompanyUnit? showcase = PostUpdateUnit(company, "unit-showcase", "Showcase");
 
         string folder = CompanyRepositoryService.DeliverableFolder(store, source);
-        string target = $"Repository/deliverables/{folder}/index.html";
-        string directive =
-            $"Post update to the published game at {target}. "
-            + $"Requested change: {update} "
-            + "Read the published file first. Keep the existing game identity, controls, "
-            + "loop and README entry. Write the updated single-file build; do not create "
-            + "a new game, folder or duplicate showcase card.";
+        string repositoryTarget = $"Repository/deliverables/{folder}/index.html";
+        bool publishedFolder = File.Exists(Path.Combine(
+            store.RepositoryPath, "deliverables", folder, "index.html"));
+        string? sourcePrototype = source.ArtifactPaths.FirstOrDefault(path =>
+            path.EndsWith("prototype/index.html", StringComparison.OrdinalIgnoreCase));
+        string sourceBuild = sourcePrototype is not null
+            && File.Exists(CompanyArtifacts.Resolve(store, sourcePrototype))
+            ? sourcePrototype
+            : "";
+        if (!publishedFolder && sourceBuild.Length == 0)
+            throw new InvalidOperationException(
+                "No published game folder or staged prototype is available to update.");
+        string target = publishedFolder ? repositoryTarget : sourceBuild;
+        string directive = publishedFolder
+            ? $"Post update to the published game at {target}. "
+              + $"Requested change: {update} "
+              + "Read the published file first. Keep the existing game identity, controls, "
+              + "loop and README entry unless the change asks for a rename. Write the updated "
+              + "single-file build; the showcase card updates automatically. Do not create a "
+              + "new game, folder or duplicate showcase card."
+            : $"Post update to the staged game build at {target}. "
+              + $"Requested change: {update} "
+              + "Read the staged build first. Keep the existing game identity, controls, loop "
+              + "and README entry unless the change asks for a rename. Write the updated "
+              + $"single-file build; it will publish to {repositoryTarget} with the showcase "
+              + "card updated automatically. Do not create a new game or folder.";
         string previous = PreviousContext(store, source);
-        string guidance =
-            $"This is a post update to an existing published game. Target: {target}. "
-            + "Edit that game in place; keep the existing identity and README entry. "
-            + "Do not create a new deliverables folder or a duplicate showcase card. "
-            + "The existing showcase card may be updated in place with an update tag."
-            + (previous.Length > 0 ? "\n\n" + Truncate(previous, 6000) : "");
+        string guidance = publishedFolder
+            ? $"This is a post update to an existing published game. Target: {target}. "
+              + "Edit that game in place; keep the existing identity and README entry. "
+              + "Do not create a new deliverables folder or a duplicate showcase card. "
+              + "The existing showcase card may be updated in place with an update tag."
+            : $"This is a post update to a finished game build that has not been published yet. "
+              + $"Source build: {target}. Update it in place; keep the identity, README entry "
+              + "and single-file format. It will publish to the existing game folder with an "
+              + "automatic showcase card; do not create a new game or folder.";
+        guidance += previous.Length > 0 ? "\n\n" + Truncate(previous, 6000) : "";
 
         var tasks = new List<CompanyTask>();
         string? previousTask = null;
@@ -310,9 +336,14 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
             AddTask(
                 showcase,
                 "Showcase update",
-                "Updated cabinet card and release note",
-                $"The existing card for {folder} is updated in place; no duplicate card is "
-                + "added and every link still resolves.");
+                publishedFolder
+                    ? "Updated cabinet card and release note"
+                    : "Cabinet card and release note for the published game",
+                publishedFolder
+                    ? $"The existing card for {folder} is updated in place; no duplicate card is "
+                      + "added and every link still resolves."
+                    : $"The showcase card for {folder} is added automatically when the game "
+                      + "publishes; no duplicate card is added and every link still resolves.");
         }
 
         var plan = new CompanyPlan
@@ -342,7 +373,7 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
                 {
                     Kind = CompanyMessageKind.Note,
                     Subject = "Post update planned",
-                    Body = $"Update for the published game in `{folder}`:\n\n{update}",
+                    Body = $"Update for the {(publishedFolder ? "published game" : "game build")} in `{folder}`:\n\n{update}",
                 },
                 new CompanyMessage
                 {
@@ -353,6 +384,26 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
                 },
             ],
         };
+        if (pendingPublish)
+        {
+            source = source with
+            {
+                Phase = CompanyPhase.Completed,
+                CompletedUtc = source.CompletedUtc ?? DateTimeOffset.UtcNow,
+                PendingDecision = null,
+                Messages =
+                [
+                    .. source.Messages,
+                    new CompanyMessage
+                    {
+                        Kind = CompanyMessageKind.Decision,
+                        Subject = "CEO held the publish for changes",
+                        Body = "The CEO chose Make changes before publishing.",
+                    },
+                ],
+            };
+            runs.Save(source);
+        }
         runs.Save(run);
         Notify();
         return Task.FromResult(run);
@@ -869,6 +920,8 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
                             {
                                 Phase = CompanyPhase.Completed,
                                 CompletedUtc = DateTimeOffset.UtcNow,
+                                PublishedUtc = DateTimeOffset.UtcNow,
+                                PublishedCommit = published.Repository.LastCommit,
                                 Messages = [.. run.Messages, PublishMessage(published)],
                             };
                             runs.Save(run);
@@ -1368,6 +1421,12 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
                     CompletedUtc = published.Ok
                         ? DateTimeOffset.UtcNow
                         : run.CompletedUtc,
+                    PublishedUtc = published.Ok
+                        ? DateTimeOffset.UtcNow
+                        : run.PublishedUtc,
+                    PublishedCommit = published.Ok
+                        ? published.Repository.LastCommit
+                        : run.PublishedCommit,
                     PendingDecision = published.Ok
                         ? null
                         : PublishDecision(company, run, published.Message),
@@ -1414,7 +1473,9 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
             ?? throw new InvalidOperationException("The run is not waiting for a decision.");
 
         string note = string.IsNullOrWhiteSpace(feedback)
-            ? "The CEO sent this back for another pass."
+            ? decision.Kind == CompanyDecisionKind.Publish
+                ? "Held for now. Publish later from Review the result when ready."
+                : "The CEO sent this back for another pass."
             : feedback.Trim();
 
         if (decision.Kind == CompanyDecisionKind.Publish)
@@ -1422,7 +1483,7 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
             run = run with
             {
                 Phase = CompanyPhase.Completed,
-                CompletedUtc = DateTimeOffset.UtcNow,
+                CompletedUtc = run.CompletedUtc ?? DateTimeOffset.UtcNow,
                 PendingDecision = null,
                 Messages =
                 [
@@ -1722,6 +1783,54 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
         runs.Save(run);
         Notify();
         return Task.FromResult(run);
+    }
+
+    /// <summary>
+    /// Publishes a completed run now. Used for the Publish now button after a
+    /// run finished or its publish was held, without asking for a second decision.
+    /// </summary>
+    public async Task<CompanyRun> PublishCompletedAsync(
+        CompanyStore store,
+        string runId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        ArgumentException.ThrowIfNullOrWhiteSpace(runId);
+
+        CompanyDocument company = store.Load();
+        if (!company.Repository.IsConfigured)
+            throw new InvalidOperationException("The company has no repository configured.");
+        var runs = new CompanyRunStore(store.Root);
+        CompanyRun run = runs.Load(runId)
+            ?? throw new InvalidOperationException("The company run was not found.");
+        if (run.Phase != CompanyPhase.Completed)
+            throw new InvalidOperationException("Only a completed run can be published now.");
+        if (run.IsPublished) return run;
+
+        using var scope = scopes.CreateScope();
+        CompanyRepositoryResult published = await PublishRunAsync(
+            scope.ServiceProvider, store, company, run, cancellationToken)
+            .ConfigureAwait(false);
+        company = company with { Repository = published.Repository };
+        store.Save(company);
+        run = published.Ok
+            ? run with
+            {
+                Phase = CompanyPhase.Completed,
+                PendingDecision = null,
+                PublishedUtc = DateTimeOffset.UtcNow,
+                PublishedCommit = published.Repository.LastCommit,
+                Messages = [.. run.Messages, PublishMessage(published)],
+            }
+            : run with
+            {
+                Phase = CompanyPhase.AwaitingDecision,
+                PendingDecision = PublishDecision(company, run, published.Message),
+                Messages = [.. run.Messages, PublishMessage(published)],
+            };
+        runs.Save(run);
+        Notify();
+        return run;
     }
 
     /// <summary>
@@ -2054,14 +2163,14 @@ public sealed class CompanyRunService(IServiceScopeFactory scopes)
         {
             Kind = CompanyDecisionKind.Publish,
             Subject = "Publish this cycle?",
-            Question = "Publish the deliverable and README entry to the company repository, "
-                + "or hold it?",
+            Question = "Publish the deliverable and README/showcase updates to the company "
+                + "repository now, or hold it and publish later?",
             Recommendation = string.IsNullOrWhiteSpace(error)
-                ? "Publish the playable build and update the repository README index."
+                ? "Publish now. The game, README entry and showcase card are updated together."
                 : "The publish attempt failed: " + error,
             Context = company.Repository.Url,
             ArtifactPaths = prototype is null ? [] : [prototype],
-            Options = ["Publish and finish", "Hold"],
+            Options = ["Publish now", "Hold publish"],
         };
     }
 

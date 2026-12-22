@@ -189,6 +189,24 @@ public sealed record CompanyRun
     public DateTimeOffset? ApprovedUtc { get; init; }
     public DateTimeOffset? CompletedUtc { get; init; }
 
+    /// <summary>When this run's deliverable was published (null while on hold).</summary>
+    public DateTimeOffset? PublishedUtc { get; init; }
+
+    /// <summary>The repository commit created by the successful publish.</summary>
+    public string PublishedCommit { get; init; } = "";
+
+    /// <summary>
+    /// True when this run has a successful publish, including runs saved before
+    /// PublishedUtc existed.
+    /// </summary>
+    [JsonIgnore]
+    public bool IsPublished =>
+        PublishedUtc is not null
+        || Messages.Any(message =>
+            message.Kind == CompanyMessageKind.Approval
+            && string.Equals(
+                message.Subject, "Published to the repository", StringComparison.OrdinalIgnoreCase));
+
     public CompanyRun Touch() => this with { UpdatedUtc = DateTimeOffset.UtcNow };
 
     public IReadOnlyList<CompanyMessage> VisibleMessages(bool showAll) =>

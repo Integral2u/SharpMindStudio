@@ -162,6 +162,13 @@ public sealed partial class CompanyRepositoryService : ICompanyRepositoryPublish
         if (string.IsNullOrWhiteSpace(before.Output))
             StageRun(store, run, path);
 
+        // Publishing always leaves the showcase consistent with the published
+        // game: if the Showcase agent missed a card (or ran before the folder
+        // existed), add/update it here before the commit is made.
+        string folderName = DeliverableFolder(store, run);
+        if (File.Exists(Path.Combine(path, "deliverables", folderName, "index.html")))
+            UpdateShowcaseForGame(path, folderName);
+
         GitResult add = await GitAsync(path, ["add", "-A"], cancellationToken)
             .ConfigureAwait(false);
         if (!add.Ok) return Fail(repository, add.Output);
@@ -312,7 +319,8 @@ public sealed partial class CompanyRepositoryService : ICompanyRepositoryPublish
         string folderName = DeliverableFolder(store, run);
         string targetDirectory = Path.Combine(repositoryPath, folder, folderName);
         Directory.CreateDirectory(targetDirectory);
-        File.Copy(source, Path.Combine(targetDirectory, "index.html"), overwrite: true);
+        string targetIndex = Path.Combine(targetDirectory, "index.html");
+        File.Copy(source, targetIndex, overwrite: true);
 
         string? report = run.ArtifactPaths.FirstOrDefault(path =>
             path.EndsWith("exec-report.md", StringComparison.OrdinalIgnoreCase));
@@ -328,16 +336,188 @@ public sealed partial class CompanyRepositoryService : ICompanyRepositoryPublish
             }
         }
 
+        UpdateReadmeLink(
+            repositoryPath, folderName, ReadDisplayTitle(targetIndex, folderName));
+    }
+
+    /// <summary>
+    /// Keep the public showcase and README in step with a published deliverable.
+    /// Agent-authored showcase edits are preserved; any missing cabinet card is
+    /// added with the game's own title and the counters are corrected. This is
+    /// the deterministic safety net behind "publish" so a game cannot be
+    /// committed without appearing on the landing page.
+    /// </summary>
+    private static void UpdateShowcaseForGame(string repositoryPath, string folderName)
+    {
+        string gameIndex = Path.Combine(repositoryPath, "deliverables", folderName, "index.html");
+        if (!File.Exists(gameIndex)) return;
+        string title = ReadDisplayTitle(gameIndex, folderName);
+        UpdateReadmeLink(repositoryPath, folderName, title);
+
+        string showcasePath = Path.Combine(repositoryPath, "index.html");
+        if (!File.Exists(showcasePath)) return;
+        string html = File.ReadAllText(showcasePath);
+        Match sectionMatch = Regex.Match(
+            html,
+            @"<section\b[^>]*\bid\s*=\s*[""']games[""'][^>]*>.*?</section>",
+            RegexOptions.IgnoreCase | RegexOptions.Singleline);
+        if (!sectionMatch.Success) return;
+
+        string section = sectionMatch.Value;
+        string href = $"deliverables/{folderName}/index.html";
+        string encodedTitle = WebUtility.HtmlEncode(title);
+        string encodedHref = WebUtility.HtmlEncode(href);
+        string encodedUpper = WebUtility.HtmlEncode(title.ToUpperInvariant());
+
+        MatchCollection articles = Regex.Matches(
+            section,
+            @"<article\b[^>]*class\s*=\s*[""'][^""']*\bcabinet\b[^""']*[""'][^>]*>.*?</article>",
+            RegexOptions.IgnoreCase | RegexOptions.Singleline);
+        Match? existing = null;
+        foreach (Match article in articles)
+        {
+            if (article.Value.Contains(href, StringComparison.OrdinalIgnoreCase))
+            {
+                existing = article;
+                break;
+            }
+        }
+
+        if (existing is not null)
+        {
+            string updated = Regex.Replace(
+                existing.Value,
+                @"(<h3\b[^>]*>).*?(</h3>)",
+                m => m.Groups[1].Value + encodedTitle + m.Groups[2].Value,
+                RegexOptions.IgnoreCase | RegexOptions.Singleline);
+            updated = Regex.Replace(
+                updated,
+                @"(<span\b[^>]*class\s*=\s*[""']screen-title[""'][^>]*>).*?(</span>)",
+                m => m.Groups[1].Value + encodedUpper + m.Groups[2].Value,
+                RegexOptions.IgnoreCase | RegexOptions.Singleline);
+            section = section.Remove(existing.Index, existing.Length).Insert(existing.Index, updated);
+        }
+        else
+        {
+            int next = articles.Count + 1;
+            string card = "\n\n      <article class=\"cabinet auto-cabinet\">\n"
+                + "        <div class=\"cab-top\">\n"
+                + $"          <span class=\"cab-no\">{next:00}</span>\n"
+                + $"          <h3>{encodedTitle}</h3>\n"
+                + "          <span class=\"cab-badge\">playable build</span>\n"
+                + "        </div>\n"
+                + "        <div class=\"screen\" aria-hidden=\"true\">\n"
+                + $"          <span class=\"screen-title\">{encodedUpper}</span>\n"
+                + "          <span class=\"screen-sub\">Single-file arcade game</span>\n"
+                + "          <span class=\"scan\"></span>\n"
+                + "        </div>\n"
+                + $"        <p class=\"hook\">{encodedTitle} is published and ready to play.</p>\n"
+                + "        <ul class=\"tags\">\n"
+                + "          <li>Arcade</li>\n"
+                + "          <li>Single-file</li>\n"
+                + "          <li>Browser</li>\n"
+                + "        </ul>\n"
+                + "        <div class=\"cab-actions\">\n"
+                + $"          <a class=\"btn play\" href=\"{encodedHref}\">Play</a>\n"
+                + "        </div>\n"
+                + "      </article>";
+            int insertAt = section.LastIndexOf("</article>", StringComparison.OrdinalIgnoreCase);
+            if (insertAt >= 0)
+            {
+                insertAt += "</article>".Length;
+                section = section.Insert(insertAt, card);
+            }
+            else
+            {
+                Match grid = Regex.Match(
+                    section,
+                    @"<div\b[^>]*class\s*=\s*[""'][^""']*\bgrid\b[^""']*[""'][^>]*>",
+                    RegexOptions.IgnoreCase);
+                if (!grid.Success) return;
+                section = section.Insert(grid.Index + grid.Length, card);
+            }
+        }
+
+        int count = Regex.Matches(
+            section,
+            @"<article\b[^>]*class\s*=\s*[""'][^""']*\bcabinet\b[^""']*[""']",
+            RegexOptions.IgnoreCase).Count;
+        string twoDigits = count.ToString("00");
+        string machines = count == 1 ? "1 machine" : $"{count} machines";
+        section = Regex.Replace(
+            section,
+            @"(<span\b[^>]*class\s*=\s*[""']section-note[""'][^>]*>)(.*?)(</span>)",
+            m =>
+            {
+                string inner = m.Groups[2].Value;
+                return Regex.IsMatch(inner, @"\bmachines?\b", RegexOptions.IgnoreCase)
+                    ? m.Groups[1].Value
+                      + Regex.Replace(
+                          inner,
+                          @"\b\d+\s+machines?\b",
+                          machines,
+                          RegexOptions.IgnoreCase)
+                      + m.Groups[3].Value
+                    : m.Value;
+            },
+            RegexOptions.IgnoreCase | RegexOptions.Singleline);
+
+        html = html.Remove(sectionMatch.Index, sectionMatch.Length)
+            .Insert(sectionMatch.Index, section);
+        html = Regex.Replace(
+            html,
+            @"(<b>)\d{1,3}(</b>\s*games\s*</span>)",
+            m => m.Groups[1].Value + twoDigits + m.Groups[2].Value,
+            RegexOptions.IgnoreCase);
+        html = Regex.Replace(
+            html,
+            @"(<b>)\d{1,3}(</b>\s*cycles\s*</span>)",
+            m => m.Groups[1].Value + twoDigits + m.Groups[2].Value,
+            RegexOptions.IgnoreCase);
+        File.WriteAllText(showcasePath, html);
+    }
+
+    private static void UpdateReadmeLink(string repositoryPath, string folderName, string title)
+    {
         string readmePath = Path.Combine(repositoryPath, "README.md");
-        string marker = $"{folder}/{folderName}/";
+        string href = $"deliverables/{folderName}/index.html";
+        string linkText = Regex.Replace(title ?? "", @"[\r\n]+", " ").Replace("]", "\\]").Trim();
+        if (linkText.Length == 0) linkText = folderName;
         string readme = File.Exists(readmePath)
             ? File.ReadAllText(readmePath)
             : "# Deliverables\n\nPublished by this SharpMind company.\n";
-        if (!readme.Contains(marker, StringComparison.OrdinalIgnoreCase))
+        string pattern = @"(?m)^-\s*\[[^\]]*\]\(" + Regex.Escape(href) + @"\)\s*$";
+        string replacement = $"- [{linkText}]({href})";
+        string updated = Regex.IsMatch(readme, pattern, RegexOptions.IgnoreCase)
+            ? Regex.Replace(readme, pattern, replacement, RegexOptions.IgnoreCase)
+            : readme.TrimEnd() + $"\n\n{replacement}\n";
+        if (!string.Equals(readme, updated, StringComparison.Ordinal))
+            File.WriteAllText(readmePath, updated);
+    }
+
+    private static string ReadDisplayTitle(string indexPath, string fallback)
+    {
+        try
         {
-            if (!readme.EndsWith('\n')) readme += "\n";
-            readme += $"\n- [{folderName}]({marker}index.html)\n";
-            File.WriteAllText(readmePath, readme);
+            if (!File.Exists(indexPath)) return fallback;
+            Match match = Regex.Match(
+                File.ReadAllText(indexPath),
+                @"<title[^>]*>(.*?)</title>",
+                RegexOptions.IgnoreCase | RegexOptions.Singleline);
+            if (!match.Success) return fallback;
+            string value = Regex.Replace(
+                WebUtility.HtmlDecode(match.Groups[1].Value), @"\s+", " ").Trim();
+            if (value.Length == 0) return fallback;
+            int cut = value.IndexOf(" - ", StringComparison.Ordinal);
+            if (cut < 0) cut = value.IndexOf(" | ", StringComparison.Ordinal);
+            if (cut < 0) cut = value.IndexOf(" — ", StringComparison.Ordinal);
+            if (cut < 0) cut = value.IndexOf(" – ", StringComparison.Ordinal);
+            if (cut > 0) value = value[..cut].Trim();
+            return value.Length == 0 ? fallback : value;
+        }
+        catch
+        {
+            return fallback;
         }
     }
 

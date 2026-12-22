@@ -759,6 +759,9 @@ public sealed class CompanyRunTests : IDisposable
         CompanyRun published = await service.ApproveDecisionAsync(store, run.Id);
 
         Assert.Equal(CompanyPhase.Completed, published.Phase);
+        Assert.True(published.IsPublished);
+        Assert.NotNull(published.PublishedUtc);
+        Assert.Equal("test123", published.PublishedCommit);
         Assert.Equal(1, publisher.Calls);
         Assert.Contains(published.Messages, message =>
             message.Subject.Contains("Published", StringComparison.OrdinalIgnoreCase));
@@ -790,9 +793,21 @@ public sealed class CompanyRunTests : IDisposable
         CompanyRun held = await service.RejectDecisionAsync(store, run.Id, "Not yet.");
 
         Assert.Equal(CompanyPhase.Completed, held.Phase);
+        Assert.False(held.IsPublished);
+        Assert.Null(held.PublishedUtc);
         Assert.Equal(0, publisher.Calls);
         Assert.Contains(held.Messages, message =>
             message.Subject.Contains("held the publish", StringComparison.OrdinalIgnoreCase));
+
+        // The held cycle can be published later in one step.
+        CompanyRun later = await service.PublishCompletedAsync(store, held.Id);
+        Assert.Equal(CompanyPhase.Completed, later.Phase);
+        Assert.True(later.IsPublished);
+        Assert.NotNull(later.PublishedUtc);
+        Assert.Equal("test123", later.PublishedCommit);
+        Assert.Equal(1, publisher.Calls);
+        Assert.Contains(later.Messages, message =>
+            message.Subject.Contains("Published to the repository", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]

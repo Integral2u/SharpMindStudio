@@ -758,8 +758,15 @@ else
                         disabled="@(_busy || Runs.IsRunning(company.Id))">
                     Plan
                 </button>
+                @if (CanPlanPostUpdate())
+                {
+                    <button type="button" class="button" @onclick="PlanPostUpdateFromPromptAsync"
+                            disabled="@(_busy || Runs.IsRunning(company.Id) || string.IsNullOrWhiteSpace(_directive))">
+                        Make changes
+                    </button>
+                }
                 <span class="small faint">
-                    Plan a new directive. Run controls appear in the status card above when a run is active.
+                    Plan starts a new cycle. Make changes updates the selected finished game using this prompt.
                 </span>
             </div>
             @if (_run is not null)
@@ -911,14 +918,16 @@ else
                                             : "Feedback to the Executive Assistant (optional)")
                                     </label>
                                     <textarea class="input" rows="3" @bind="_decisionFeedback" @bind:event="oninput"
-                                              placeholder="What needs to change before this can continue?"></textarea>
+                                              placeholder="@(decision.Kind == CompanyDecisionKind.Publish
+                                                  ? "Optional note about this publish, or why you are holding it."
+                                                  : "What needs to change before this can continue?")"></textarea>
                                 </div>
                                 <div class="row" style="gap:.5rem; flex-wrap:wrap;">
                                     <button type="button" class="button primary" @onclick="ApproveDecisionAsync" disabled="@_busy">
                                         @(decision.Kind switch
                                         {
                                             CompanyDecisionKind.Failure => "Retry the unit",
-                                            CompanyDecisionKind.Publish => "Publish and finish",
+                                            CompanyDecisionKind.Publish => "Publish now",
                                             _ => "Approve and continue",
                                         })
                                     </button>
@@ -931,7 +940,7 @@ else
                                     @if (decision.Kind == CompanyDecisionKind.Publish)
                                     {
                                         <button type="button" class="button" @onclick="RejectDecisionAsync" disabled="@_busy">
-                                            Hold the publish
+                                            Hold publish
                                         </button>
                                     }
                                     @if (decision.Kind == CompanyDecisionKind.Failure)
@@ -951,6 +960,14 @@ else
                                         </button>
                                     }
                                 </div>
+                                @if (decision.Kind == CompanyDecisionKind.Publish)
+                                {
+                                    <div class="small faint">
+                                        Hold publish finishes the run without publishing. You can publish it later
+                                        from <strong>Review the result</strong>, or use <strong>Make changes</strong>
+                                        first.
+                                    </div>
+                                }
                             </div>
                         }
                         else if (_run.Phase == CompanyPhase.AwaitingApproval)
@@ -1007,18 +1024,10 @@ else
                         else
                         {
                             <div class="small faint">No decision is waiting.</div>
-                            @if (_run.Phase == CompanyPhase.Completed
-                                && _draftCompany.Repository.IsConfigured
-                                && _draftCompany.Repository.LastPublishedUtc is null)
+                            @if (_run.Phase is CompanyPhase.Completed or CompanyPhase.Paused)
                             {
-                                <div class="row">
-                                    <button type="button" class="button primary" @onclick="AskToPublishAsync"
-                                            disabled="@(_busy || _repositoryBusy)">
-                                        Request publish decision
-                                    </button>
-                                    <span class="small faint">
-                                        The CEO chooses whether this cycle is published.
-                                    </span>
+                                <div class="small faint">
+                                    Review the result below to publish, make changes, or start another cycle.
                                 </div>
                             }
                         }
@@ -1529,29 +1538,54 @@ else
                 @if (CanPlanPostUpdate())
                 {
                     <div class="field">
-                        <label class="field-label">Post update to this cycle</label>
+                        <label class="field-label">Make changes</label>
                         <textarea class="input" rows="2" @bind="_postUpdateNote" @bind:event="oninput"
-                                  placeholder="What should change in the published game? For example: make it faster, remove the tether line."></textarea>
+                                  placeholder="Describe the change to the game. For example: rename it to KNUCKLE HEAT, make it faster, change the hero's name."></textarea>
                         <div class="row" style="margin-top:.4rem;">
                             <button type="button" class="button" @onclick="PlanPostUpdateAsync"
                                     disabled="@(_busy || Runs.IsRunning(_run.CompanyId) || string.IsNullOrWhiteSpace(_postUpdateNote))">
-                                Plan post update
+                                Make changes
                             </button>
                         </div>
                         <span class="small faint">
-                            A focused update run for the published game. It reuses the existing
-                            deliverables folder and runs Engineering, QA and Showcase.
+                            Starts a focused update run for this game (Engineering, QA and Showcase).
+                            The README and showcase card update automatically when it publishes.
                         </span>
                     </div>
                 }
+                @if (_draftCompany.Repository.IsConfigured)
+                {
+                    <div class="company-message @(_run.IsPublished ? "" : "is-decision")">
+                        @if (_run.IsPublished)
+                        {
+                            <strong>Published</strong>
+                            <div class="small faint">
+                                @(_run.PublishedUtc?.ToLocalTime().ToString("g") ?? "This cycle has been published.")
+                                @if (!string.IsNullOrWhiteSpace(_run.PublishedCommit))
+                                {
+                                    <span> &middot; Commit <span class="mono">@_run.PublishedCommit</span></span>
+                                }
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="spread" style="gap:.75rem; flex-wrap:wrap;">
+                                <div>
+                                    <strong>Publish on hold</strong>
+                                    <div class="small faint">
+                                        This run is finished but not published yet. Publish it when you are ready,
+                                        or use Make changes first.
+                                    </div>
+                                </div>
+                                <button type="button" class="button primary" @onclick="PublishNowAsync"
+                                        disabled="@(_busy || _repositoryBusy || Runs.IsRunning(_run.CompanyId))">
+                                    Publish now
+                                </button>
+                            </div>
+                        }
+                    </div>
+                }
                 <div class="row" style="gap:.5rem; flex-wrap:wrap;">
-                    @if (_draftCompany.Repository.IsConfigured)
-                    {
-                        <button type="button" class="button primary" @onclick="AskToPublishAsync"
-                                disabled="@(_busy || _repositoryBusy)">
-                            Publish decision
-                        </button>
-                    }
                     <button type="button" class="button" @onclick="ToggleEdit">
                         Edit mission and org chart
                     </button>
@@ -2412,26 +2446,46 @@ else
 
     private bool CanPlanPostUpdate()
     {
-        if (_store is null || _run is null || _run.Phase != CompanyPhase.Completed)
-            return false;
+        if (_store is null || _run is null) return false;
+        bool finished = _run.Phase == CompanyPhase.Completed
+            || (_run.Phase == CompanyPhase.AwaitingDecision
+                && _run.PendingDecision is { Kind: CompanyDecisionKind.Publish });
+        if (!finished) return false;
         if (_draftCompany?.Repository.IsConfigured != true)
             return false;
         string folder = CompanyRepositoryService.DeliverableFolder(_store, _run);
         if (string.IsNullOrWhiteSpace(folder)) return false;
-        return System.IO.Directory.Exists(
-            System.IO.Path.Combine(_store.Root, "Repository", "deliverables", folder));
+        if (System.IO.Directory.Exists(
+            System.IO.Path.Combine(_store.Root, "Repository", "deliverables", folder)))
+            return true;
+        return PrototypePath is not null;
     }
 
     private async Task PlanPostUpdateAsync()
     {
         if (_store is null || _run is null || string.IsNullOrWhiteSpace(_postUpdateNote))
             return;
+        string note = _postUpdateNote.Trim();
+        _postUpdateNote = "";
+        await StartPostUpdateAsync(note);
+    }
+
+    private async Task PlanPostUpdateFromPromptAsync()
+    {
+        if (_store is null || _run is null || string.IsNullOrWhiteSpace(_directive))
+            return;
+        string note = _directive.Trim();
+        _directive = "";
+        await StartPostUpdateAsync(note);
+    }
+
+    private async Task StartPostUpdateAsync(string note)
+    {
+        if (_store is null || _run is null) return;
         _busy = true;
         _error = null;
         try
         {
-            string note = _postUpdateNote.Trim();
-            _postUpdateNote = "";
             _run = await Runs.PlanPostUpdateAsync(_store, _run.Id, note);
             await ReloadRunsAsync();
         }
@@ -3047,15 +3101,14 @@ else
         await Task.CompletedTask;
     }
 
-    private async Task AskToPublishAsync()
+    private async Task PublishNowAsync()
     {
         if (_store is null || _run is null) return;
         _busy = true;
         _error = null;
         try
         {
-            _run = await Runs.RequestPublishDecisionAsync(_store, _run.Id);
-            _selectedBoard = "ceo";
+            _run = await Runs.PublishCompletedAsync(_store, _run.Id);
             await ReloadRunsAsync();
         }
         catch (Exception ex)

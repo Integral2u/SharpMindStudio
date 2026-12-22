@@ -60,6 +60,55 @@ public sealed class CompanyPostUpdateTests : IDisposable
     }
 
     [Fact]
+    public async Task PlanPostUpdate_BeforePublishTargetsStagedBuildAndHoldsSource()
+    {
+        CompanyStore store = CompanyWorkspaces.CreateFromTemplate(
+            CompanyTemplates.EntertainmentGame());
+        string prototype = "Artifacts/source/prototype/index.html";
+        Directory.CreateDirectory(
+            Path.Combine(store.Root, "Artifacts", "source", "prototype"));
+        File.WriteAllText(
+            Path.Combine(store.Root, "Artifacts", "source", "prototype", "index.html"),
+            "<!doctype html><html><head><title>KNUCKLE HEAT - SharpMind Arcade cabinet 08</title></head><body></body></html>");
+        var source = new CompanyRun
+        {
+            CompanyId = store.Load().Id,
+            Directive = "Create a brawler.",
+            Phase = CompanyPhase.AwaitingDecision,
+            PendingDecision = new CompanyDecision
+            {
+                Kind = CompanyDecisionKind.Publish,
+                Subject = "Publish this cycle?",
+            },
+            Cycle = 1,
+            LockedConcept = "KNUCKLE HEAT - one-button brawler.",
+            ArtifactPaths = [prototype],
+        };
+        var runs = new CompanyRunStore(store.Root);
+        runs.Save(source);
+
+        var services = new ServiceCollection();
+        services.AddSingleton<ICompanyAgentInvoker>(new NoopInvoker());
+        using ServiceProvider provider = services.BuildServiceProvider();
+        var service = new CompanyRunService(
+            provider.GetRequiredService<IServiceScopeFactory>());
+
+        CompanyRun update = await service.PlanPostUpdateAsync(
+            store, source.Id, "Rename the hero to Jansen.");
+
+        Assert.Equal(CompanyPhase.AwaitingApproval, update.Phase);
+        Assert.Equal(source.Id, update.PostUpdateOfRunId);
+        Assert.Equal("knuckle-heat-sharpmind-arcade-cabinet-08", update.DeliverableFolder);
+        Assert.Contains(prototype, update.Directive);
+        Assert.Contains("deliverables/knuckle-heat-sharpmind-arcade-cabinet-08/index.html", update.Directive);
+        CompanyRun heldSource = runs.Load(source.Id)!;
+        Assert.Equal(CompanyPhase.Completed, heldSource.Phase);
+        Assert.Null(heldSource.PendingDecision);
+        Assert.Contains(heldSource.Messages, message =>
+            message.Subject.Contains("held the publish for changes", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
     public void DeliverableFolder_PrefersTheStoredUpdateFolder()
     {
         CompanyStore store = CompanyWorkspaces.CreateFromTemplate(
