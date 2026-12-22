@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json.Nodes;
 using SharpMind.Inference.Agent;
 using SharpMind.Studio.Core.Agents;
@@ -349,10 +350,12 @@ public sealed class StudioWorkService : IDisposable
         EffectiveCommandAccess commandAccess = ResolveCommandAccess(
             familyId, modelPath, sessionCommands);
         bool unrestricted = commandAccess.IsUnrestricted;
+        WorkShellDirectory? shellDirectory = null;
         if (work && !_device.IsMobile)
         {
             var pathPolicy = new WorkPathPolicy(_workspace.Project.Root, AllowedRoots());
             var shell = new WorkShellDirectory(_shells, sessionId, pathPolicy);
+            shellDirectory = shell;
             if (!unrestricted)
                 commandPolicy = new CommandPolicy(commandAccess.Commands, _workspace.Project.Root);
 
@@ -582,7 +585,123 @@ public sealed class StudioWorkService : IDisposable
             },
             arguments => InvokeAgentToolAsync("spawn_agent", arguments));
 
+        builder.WithTools(new WorkCapabilityTools(() => DescribeCapabilities(
+            effective,
+            commandAccess,
+            builder.RegisteredToolNames,
+            work ? "Work" : "Chat",
+            shellDirectory?.Current ?? _workspace.Project.Root,
+            includePaths: !_device.IsGuest)));
+
         return builder;
+    }
+
+    /// <summary>
+    /// Builds the live tool/permission snapshot used by the ListTools tool and
+    /// the /capabilities chat command. Permissions are re-resolved from the
+    /// current project and system layers; the registered tool list describes the
+    /// agent/turn it was captured from.
+    /// </summary>
+    public string DescribeCapabilities(
+        ToolPermissionProfile? profile,
+        EffectiveCommandAccess commandAccess,
+        IReadOnlyList<string>? registeredToolNames,
+        string? mode,
+        string? currentDirectory,
+        bool includePaths)
+    {
+        ToolPermissionProfile live = ResolveProfile(
+            (profile ?? new ToolPermissionProfile()) with { Project = null, System = null });
+        IReadOnlyList<string> names = registeredToolNames
+            ?? [.. _tools.Tools.Select(tool => tool.Name)];
+        var buckets = new Dictionary<WorkToolPermission, List<string>>();
+        foreach (WorkToolPermission permission in Enum.GetValues<WorkToolPermission>())
+            buckets[permission] = [];
+
+        int hiddenCount = 0;
+        foreach (string name in names.Distinct(StringComparer.OrdinalIgnoreCase)
+                     .OrderBy(name => name, StringComparer.OrdinalIgnoreCase))
+        {
+            string? group = _tools.GroupFor(name);
+            ToolPermissionValue value = live.For(name, group);
+            string entry = $"{name} [{group ?? "Other"}] (source: {value.Source}"
+                + (value.Escalates ? ", asks before use" : "") + ")";
+            buckets[value.Permission].Add(entry);
+        }
+
+        var registered = new HashSet<string>(names, StringComparer.OrdinalIgnoreCase);
+        foreach (WorkToolInfo tool in _tools.Tools)
+        {
+            if (registered.Contains(tool.Name)) continue;
+            if (live.For(tool.Name, tool.Group).Permission == WorkToolPermission.Off)
+                hiddenCount++;
+        }
+
+        var text = new StringBuilder();
+        text.AppendLine($"SharpMind capabilities snapshot (live, {DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss zzz})");
+        text.AppendLine($"Mode: {mode ?? "Work"}");
+        if (includePaths)
+        {
+            text.AppendLine($"Project: {_workspace.Project.Root}");
+            text.AppendLine($"Working directory: {currentDirectory ?? _workspace.Project.Root}");
+        }
+        else
+        {
+            text.AppendLine("Project: shared project (local paths hidden for this guest)");
+        }
+
+        text.AppendLine("Tool permissions (resolved live; folder rules and Ask prompts still apply per call):");
+        AppendCapabilityBucket(text, "Always", buckets[WorkToolPermission.Always]);
+        AppendCapabilityBucket(text, "Ask", buckets[WorkToolPermission.Ask]);
+        AppendCapabilityBucket(text, "Never", buckets[WorkToolPermission.Never]);
+        if (buckets[WorkToolPermission.Off].Count > 0)
+            AppendCapabilityBucket(text, "Registered this turn but now Off/refused",
+                buckets[WorkToolPermission.Off]);
+        if (hiddenCount > 0)
+            text.AppendLine($"  Hidden/off tools not registered for this agent: {hiddenCount}");
+
+        text.AppendLine("Command access:");
+        text.AppendLine($"  Mode: {commandAccess.Mode}");
+        if (commandAccess.IsUnrestricted)
+        {
+            text.AppendLine("  Allowed commands: unrestricted (tool policy still applies)");
+        }
+        else
+        {
+            string commands = commandAccess.Commands.Count == 0
+                ? "(none)"
+                : string.Join(", ", commandAccess.Commands.Select(command => command.Name));
+            text.AppendLine($"  Allowed commands: {commands}");
+        }
+        var sessionAllowed = _sessionAllowedCommands.OrderBy(name => name, StringComparer.OrdinalIgnoreCase).ToList();
+        if (sessionAllowed.Count > 0)
+            text.AppendLine($"  Session-allowed commands: {string.Join(", ", sessionAllowed)}");
+        bool IsUsable(string name)
+        {
+            if (!registered.Contains(name)) return false;
+            ToolPermissionValue value = live.For(name, _tools.GroupFor(name));
+            return value.Permission is WorkToolPermission.Always or WorkToolPermission.Ask;
+        }
+        text.AppendLine($"  RunShell available: {(IsUsable("RunShell") ? "yes" : "no")}");
+        text.AppendLine($"  RunProcess available: {(IsUsable("RunProcess") ? "yes" : "no")}");
+
+        text.AppendLine("Notes:");
+        text.AppendLine("  Tool permissions come from Session/Agent/Model/Family/Project/System layers; the source shown is the winning layer.");
+        text.AppendLine("  Permissions are resolved live. Registered tool names are fixed for this agent/turn; start a new turn after enabling or disabling tools.");
+        return text.ToString().TrimEnd();
+    }
+
+    private static void AppendCapabilityBucket(
+        StringBuilder text, string label, IReadOnlyList<string> entries)
+    {
+        text.AppendLine($"  {label} ({entries.Count}):");
+        if (entries.Count == 0)
+        {
+            text.AppendLine("    (none)");
+            return;
+        }
+        foreach (string entry in entries)
+            text.AppendLine($"    - {entry}");
     }
 
     /// <summary>

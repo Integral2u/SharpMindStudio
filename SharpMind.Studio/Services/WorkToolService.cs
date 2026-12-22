@@ -68,6 +68,7 @@ public sealed class WorkToolService
         ("UIGetFreeMemory", "System"),
         ("UIGetSystemSpecs", "System"),
         ("GetCurrentDateTime", "System"),
+        ("ListTools", "Diagnostics"),
         ("Echo", "Diagnostics"),
         ("delegate", "Agents"),
         ("spawn_agent", "Agents"),

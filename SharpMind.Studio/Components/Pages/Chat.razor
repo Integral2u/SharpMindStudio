@@ -3095,6 +3095,10 @@ else
                 await CommandSystemAsync(argument);
                 break;
 
+            case "capabilities":
+                await CommandCapabilitiesAsync();
+                return;
+
             case "rename":
                 await CommandRenameAsync(argument);
                 break;
@@ -3196,6 +3200,31 @@ else
 
         SyncFromChat();
         _commandStatus = clear ? "System prompt cleared." : "System prompt updated.";
+    }
+
+    private async Task CommandCapabilitiesAsync()
+    {
+        if (ChatService.Document is null)
+        {
+            _commandError = "Start or open a chat first.";
+            return;
+        }
+        if (ChatService.IsStreaming || ChatService.IsLoading)
+        {
+            _commandError = "Stop the current reply first.";
+            return;
+        }
+
+        string prompt = ChatService.BuildCapabilitiesPrompt();
+        if (string.IsNullOrWhiteSpace(prompt))
+        {
+            _commandError = "Could not build the current capabilities snapshot.";
+            return;
+        }
+
+        _input = "";
+        _commandStatus = "Sending current capabilities snapshot...";
+        await ChatService.SendAsync(prompt);
     }
 
     private async Task CommandRenameAsync(string argument)

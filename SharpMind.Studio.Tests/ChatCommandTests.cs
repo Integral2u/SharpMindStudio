@@ -75,4 +75,13 @@ public sealed class ChatCommandTests
         string[] names = [.. ChatCommands.All.Select(command => command.Name)];
         Assert.Equal(names.Length, names.Distinct(StringComparer.OrdinalIgnoreCase).Count());
     }
+
+    [Fact]
+    public void Catalog_HasCapabilitiesCommandWithToolsAlias()
+    {
+        Assert.Equal("capabilities", ChatCommands.Find("capabilities")?.Name);
+        Assert.Equal("capabilities", ChatCommands.Find("tools")?.Name);
+        Assert.Contains(ChatCommands.Match("capabilities"),
+            command => command.Name == "capabilities");
+    }
 }

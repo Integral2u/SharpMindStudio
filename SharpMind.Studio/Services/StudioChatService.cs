@@ -2320,6 +2320,60 @@ public sealed class StudioChatService : IAsyncDisposable
     }
 
     /// <summary>
+    /// Builds the user prompt sent by /capabilities: a deterministic live
+    /// snapshot of tools, permissions, command access and working directory.
+    /// </summary>
+    public string BuildCapabilitiesPrompt()
+    {
+        if (_document is null) return "";
+
+        bool work = string.Equals(_document.Mode, "work", StringComparison.OrdinalIgnoreCase)
+            && !_device.IsMobile;
+        ToolPermissionProfile profile = ToolProfile();
+        EffectiveCommandAccess commandAccess = _work.ResolveCommandAccess(
+            _document.FamilyId, _document.ModelPath, _document.CommandLine);
+
+        IReadOnlyList<string>? registered = null;
+        try
+        {
+            var embedded = BuildEmbeddedSelection();
+            IAgentBuilder? agent = _work.CreateAgent(
+                _document.Mode,
+                _document.Overrides.Temperature,
+                profile,
+                BuildToolCallFilter(),
+                embedded.Tools,
+                embedded.Disabled,
+                _document.Id,
+                _document.FamilyId,
+                _document.ModelPath,
+                _document.CommandLine);
+            if (agent is AgentBuilder builder)
+                registered = builder.RegisteredToolNames;
+        }
+        catch
+        {
+            // The snapshot still works from the tool catalog if probing fails.
+        }
+
+        string cwd = work
+            ? _work.GetShellDirectory(_document.Id)
+            : _work.ProjectRoot;
+        string snapshot = _work.DescribeCapabilities(
+            profile,
+            commandAccess,
+            registered,
+            _document.Mode,
+            cwd,
+            includePaths: !_device.IsGuest);
+        return "Current SharpMind capabilities (live snapshot):\n"
+            + snapshot
+            + "\n\nUse this as the current tool and permission state. Earlier tool "
+            + "descriptions or permissions in this conversation may be stale. "
+            + "Acknowledge briefly and apply the current state to the task.";
+    }
+
+    /// <summary>
     /// The session, model and family tool layers. The project and system layers
     /// are added by <see cref="StudioWorkService"/>, which owns the project's
     /// tool list.
