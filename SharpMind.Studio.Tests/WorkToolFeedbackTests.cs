@@ -208,6 +208,31 @@ public sealed class WorkToolFeedbackTests
 
         Assert.Contains("Build: succeeded.", text);
         Assert.Contains("Diagnostics: 0 (0 errors, 0 warnings).", text);
+        Assert.Contains("Artifacts: 0", text);
+        Assert.Contains("(no project outputs were reported)", text);
+    }
+
+    [Fact]
+    public void DotnetFormatter_BuildReportsArtifactsWithExistenceAndMetadata()
+    {
+        using var temp = new TempDirectory();
+        string existing = temp.Combine("bin", "Debug", "net10.0", "Hello.dll");
+        Directory.CreateDirectory(Path.GetDirectoryName(existing)!);
+        File.WriteAllBytes(existing, [1, 2, 3, 4]);
+        string missing = temp.Combine("bin", "Debug", "net10.0", "Missing.dll");
+
+        var result = WorkCommandResult.From(
+            0,
+            $"  Hello -> {existing}\n  Missing -> {missing}\nBuild succeeded.\n",
+            "",
+            [],
+            timedOut: false);
+
+        string text = DotnetToolFormatter.FormatBuild(result);
+
+        Assert.Contains("Artifacts: 2", text);
+        Assert.Contains($"- Hello -> {existing} (exists, 4 bytes, modified ", text);
+        Assert.Contains($"- Missing -> {missing} (reported by MSBuild but not found on disk)", text);
     }
 
     [Fact]

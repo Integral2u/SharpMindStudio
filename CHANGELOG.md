@@ -42,7 +42,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   command, working directory, elapsed time, explicit timeout/truncation flags
   and truncation counts. `dotnet_build` and `dotnet_test` return parsed
   diagnostics, test counts, durations and failure messages/stack traces instead
-  of raw console logs alone. `ReadFile` accepts numbered line ranges,
+  of raw console logs alone, and `dotnet_build` lists reported artifacts with
+  on-disk existence, byte size and UTC modified time. `ReadFile` accepts numbered line ranges,
   `SearchFiles` supports offset paging with clear continuation hints, and
   `EditFile` returns success diffs or ambiguous/miss line hints.
 

@@ -33,10 +33,17 @@ internal static partial class DotnetToolFormatter
 
     internal sealed record TestFailure(string Name, string Message, string StackTrace);
 
+    internal sealed record BuildArtifact(string Project, string Path);
+
     [GeneratedRegex(
         @"(?<result>Passed|Failed)!\s+-\s+Failed:\s*(?<failed>\d+),\s*Passed:\s*(?<passed>\d+),\s*Skipped:\s*(?<skipped>\d+),\s*Total:\s*(?<total>\d+),\s*Duration:\s*(?<duration>[^\r\n]+?)\s+-\s+(?<assembly>[^\r\n]+)",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex TestSummaryRegex();
+
+    [GeneratedRegex(
+        @"^\s*(?<project>[^\r\n]+?)\s+->\s+(?<path>[^\r\n]+?)\s*$",
+        RegexOptions.CultureInvariant)]
+    private static partial Regex ArtifactRegex();
 
     [GeneratedRegex(
         @"^Failed\s+(?<name>.+?)\s*\[[^\]]*\]$",
@@ -57,6 +64,8 @@ internal static partial class DotnetToolFormatter
             AppendDiagnostics(text, diagnostics);
         else
             text.Append("Diagnostics: 0 (0 errors, 0 warnings).\n");
+
+        AppendArtifacts(text, combined);
 
         if (!succeeded && diagnostics.Count == 0)
         {
@@ -151,6 +160,33 @@ internal static partial class DotnetToolFormatter
         }
 
         return text.ToString().TrimEnd();
+    }
+
+    internal static List<BuildArtifact> ParseArtifacts(string output)
+    {
+        var artifacts = new List<BuildArtifact>();
+        var seen = new HashSet<string>(
+            OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        foreach (string rawLine in output.Replace("\r\n", "\n").Split('\n'))
+        {
+            string line = rawLine.TrimEnd();
+            if (line.Length == 0) continue;
+            Match match = ArtifactRegex().Match(line);
+            if (!match.Success) continue;
+            string path = match.Groups["path"].Value.Trim();
+            if (!Path.IsPathRooted(path)) continue;
+            try
+            {
+                path = Path.GetFullPath(path);
+            }
+            catch
+            {
+                continue;
+            }
+            if (!seen.Add(path)) continue;
+            artifacts.Add(new BuildArtifact(match.Groups["project"].Value.Trim(), path));
+        }
+        return artifacts;
     }
 
     internal static List<Diagnostic> ParseDiagnostics(string output)
@@ -340,6 +376,38 @@ internal static partial class DotnetToolFormatter
         }
 
         return (text, null, null);
+    }
+
+    private static void AppendArtifacts(StringBuilder text, string output)
+    {
+        List<BuildArtifact> artifacts = ParseArtifacts(output);
+        text.Append($"Artifacts: {artifacts.Count}\n");
+        if (artifacts.Count == 0)
+        {
+            text.Append("  (no project outputs were reported)\n");
+            return;
+        }
+        foreach (BuildArtifact artifact in artifacts)
+        {
+            string status;
+            try
+            {
+                if (File.Exists(artifact.Path))
+                {
+                    var info = new FileInfo(artifact.Path);
+                    status = $"exists, {info.Length:N0} bytes, modified {info.LastWriteTimeUtc:yyyy-MM-dd HH:mm:ss}Z";
+                }
+                else
+                {
+                    status = "reported by MSBuild but not found on disk";
+                }
+            }
+            catch (Exception ex)
+            {
+                status = $"could not inspect: {ex.Message}";
+            }
+            text.Append($"- {artifact.Project} -> {artifact.Path} ({status})\n");
+        }
     }
 
     private static void AppendDiagnostics(StringBuilder text, List<Diagnostic> diagnostics)
