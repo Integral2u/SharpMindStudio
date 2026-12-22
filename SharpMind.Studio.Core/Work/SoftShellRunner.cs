@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text;
 using SharpMind.Studio.Core.Vault;
 
@@ -85,6 +86,7 @@ public sealed class SoftShellRunner(
         }
 
         var state = new RunState(cwd);
+        var clock = Stopwatch.StartNew();
         using var timeout =
             CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(timeoutSeconds, 1, 600)));
@@ -107,10 +109,10 @@ public sealed class SoftShellRunner(
                 if (result.Canceled)
                 {
                     state.LastExit = -1;
+                    clock.Stop();
                     return Format(
-                        state,
-                        "Timed out; the process tree was killed.\n" + state.Stdout,
-                        "");
+                        state, command, cwd, clock.Elapsed,
+                        state.Stdout.ToString(), state.Stderr.ToString(), timedOut: true);
                 }
 
                 if (result.Error is not null)
@@ -120,13 +122,16 @@ public sealed class SoftShellRunner(
         catch (OperationCanceledException)
         {
             state.LastExit = -1;
+            clock.Stop();
             return Format(
-                state,
-                "Timed out; the process tree was killed.\n" + state.Stdout,
-                "");
+                state, command, cwd, clock.Elapsed,
+                state.Stdout.ToString(), state.Stderr.ToString(), timedOut: true);
         }
 
-        return Format(state, state.Stdout.ToString(), state.Stderr.ToString());
+        clock.Stop();
+        return Format(
+            state, command, cwd, clock.Elapsed,
+            state.Stdout.ToString(), state.Stderr.ToString(), timedOut: false);
     }
 
     private async Task<PipelineResult> RunPipelineAsync(
@@ -579,19 +584,44 @@ public sealed class SoftShellRunner(
 
     private static string Format(
         RunState state,
+        string command,
+        string workingDirectory,
+        TimeSpan elapsed,
         string stdout,
-        string stderr)
+        string stderr,
+        bool timedOut)
     {
-        var text = new StringBuilder();
-        text.Append($"Exit code {state.LastExit}.\n");
-        if (!string.IsNullOrWhiteSpace(stdout))
-            text.Append("\nstdout:\n").Append(stdout.TrimEnd()).Append('\n');
-        if (!string.IsNullOrWhiteSpace(stderr))
-            text.Append("\nstderr:\n").Append(stderr.TrimEnd()).Append('\n');
-        if (text.Length > MaxOutput)
-            text.Length = MaxOutput;
+        var header = new StringBuilder();
+        header.Append($"Exit code {state.LastExit}.\n");
+        header.Append($"Command: {command}\n");
+        header.Append($"Working directory: {workingDirectory}\n");
+        if (!string.Equals(workingDirectory, state.Cwd, StringComparison.OrdinalIgnoreCase))
+            header.Append($"Final directory: {state.Cwd}\n");
+        header.Append($"Elapsed: {elapsed.TotalSeconds:0.00}s.\n");
+        header.Append($"Timed out: {(timedOut ? "true" : "false")}.\n");
 
-        return SecretTemplate.Redact(text.ToString().TrimEnd(), state.SecretValues);
+        var body = new StringBuilder();
+        if (timedOut) body.Append("Timed out; the process tree was killed.\n");
+        if (!string.IsNullOrWhiteSpace(stdout))
+            body.Append("\nstdout:\n").Append(stdout.TrimEnd()).Append('\n');
+        if (!string.IsNullOrWhiteSpace(stderr))
+            body.Append("\nstderr:\n").Append(stderr.TrimEnd()).Append('\n');
+
+        string bodyText = body.ToString();
+        int originalLength = bodyText.Length;
+        int budget = Math.Max(0, MaxOutput - header.Length - 160);
+        bool truncated = originalLength > budget;
+        if (truncated)
+        {
+            bodyText = bodyText[..budget]
+                + $"\n[output truncated: showing {budget:N0} of {originalLength:N0} body chars]\n";
+        }
+
+        header.Append(truncated
+            ? $"Truncated: true (showing {budget:N0} of {originalLength:N0} output chars).\n"
+            : "Truncated: false.\n");
+
+        return SecretTemplate.Redact((header + bodyText).TrimEnd(), state.SecretValues);
     }
 
     private sealed class RunState(string cwd)

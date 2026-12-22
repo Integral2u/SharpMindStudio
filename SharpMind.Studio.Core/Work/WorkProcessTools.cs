@@ -127,6 +127,7 @@ public sealed class WorkProcessTools(
                 new Dictionary<string, string>());
             startInfo.WorkingDirectory = cwd;
 
+            var clock = Stopwatch.StartNew();
             using var process = new Process { StartInfo = startInfo };
             try
             {
@@ -152,18 +153,23 @@ public sealed class WorkProcessTools(
             catch (OperationCanceledException)
             {
                 try { process.Kill(entireProcessTree: true); } catch { }
-
-                return $"Timed out after {timeoutSeconds}s; the process tree was killed."
-                       + Format(
-                           null,
-                           SecretTemplate.Redact(await stdout, secretValues),
-                           SecretTemplate.Redact(await stderr, secretValues));
+                try { await process.WaitForExitAsync(); } catch { }
+                clock.Stop();
+                string timedOutOut = SecretTemplate.Redact(await stdout, secretValues);
+                string timedOutErr = SecretTemplate.Redact(await stderr, secretValues);
+                return SecretTemplate.Redact(
+                    Format(detail, cwd, clock.Elapsed, null, timedOut: true,
+                        timeoutSeconds, timedOutOut, timedOutErr),
+                    secretValues);
             }
 
-            return Format(
-                process.ExitCode,
-                SecretTemplate.Redact(await stdout, secretValues),
-                SecretTemplate.Redact(await stderr, secretValues));
+            string outText = SecretTemplate.Redact(await stdout, secretValues);
+            string errText = SecretTemplate.Redact(await stderr, secretValues);
+            clock.Stop();
+            return SecretTemplate.Redact(
+                Format(detail, cwd, clock.Elapsed, process.ExitCode, timedOut: false,
+                    timeoutSeconds, outText, errText),
+                secretValues);
         }
         catch (Exception ex)
         {
@@ -171,20 +177,48 @@ public sealed class WorkProcessTools(
         }
     }
 
-    private static string Format(int? exitCode, string stdout, string stderr)
+    private static string Format(
+        string command,
+        string workingDirectory,
+        TimeSpan elapsed,
+        int? exitCode,
+        bool timedOut,
+        int timeoutSeconds,
+        string stdout,
+        string stderr)
     {
-        var text = new StringBuilder();
-        if (exitCode is not null) text.Append($"Exit code {exitCode}.");
-        Append(text, "stdout", stdout);
-        Append(text, "stderr", stderr);
-        return text.Length == 0 ? "No output." : text.ToString();
+        var header = new StringBuilder();
+        if (exitCode is not null) header.Append($"Exit code {exitCode}.\n");
+        header.Append($"Command: {command}\n");
+        header.Append($"Working directory: {workingDirectory}\n");
+        header.Append($"Elapsed: {elapsed.TotalSeconds:0.00}s.\n");
+        header.Append($"Timed out: {(timedOut ? "true" : "false")}.\n");
+
+        var body = new StringBuilder();
+        if (timedOut)
+            body.Append($"Timed out after {timeoutSeconds}s; the process tree was killed.\n");
+        Append(body, "stdout", stdout);
+        Append(body, "stderr", stderr);
+
+        string bodyText = body.Length == 0 ? "" : body.ToString();
+        int originalLength = bodyText.Length;
+        int budget = Math.Max(0, MaxOutput - header.Length - 160);
+        bool truncated = originalLength > budget;
+        if (truncated)
+        {
+            bodyText = bodyText[..budget]
+                + $"\n[output truncated: showing {budget:N0} of {originalLength:N0} body chars]\n";
+        }
+
+        header.Append(truncated
+            ? $"Truncated: true (showing {budget:N0} of {originalLength:N0} output chars).\n"
+            : "Truncated: false.\n");
+        return (header + bodyText).TrimEnd();
     }
 
     private static void Append(StringBuilder text, string label, string value)
     {
         if (string.IsNullOrWhiteSpace(value)) return;
-        if (value.Length > MaxOutput)
-            value = value[..MaxOutput] + "\n[output truncated]";
         text.Append('\n').Append(label).Append(":\n").Append(value.TrimEnd());
     }
 

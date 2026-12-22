@@ -68,9 +68,14 @@ public sealed class WorkFileTools(
         }
     }
 
-    [ToolDesc("Reads a UTF-8 text file inside the project. Use a relative path.")]
+    [ToolDesc(
+        "Reads a UTF-8 text file inside the project. Use a relative path. "
+        + "With no line range the full file is returned unchanged; pass startLine "
+        + "and/or maxLines for a numbered, bounded slice.")]
     public async Task<string> ReadFile(
-        [ToolDesc("Relative path to the file.")] string relativePath)
+        [ToolDesc("Relative path to the file.")] string relativePath,
+        [ToolDesc("First line to return, 1-based. Defaults to 1.")] int startLine = 1,
+        [ToolDesc("Maximum number of lines to return. 0 returns through the end of the file.")] int maxLines = 0)
     {
         try
         {
@@ -81,7 +86,32 @@ public sealed class WorkFileTools(
             if (new FileInfo(path).Length > 2 * 1024 * 1024)
                 return $"File is larger than 2 MB: {relativePath}";
 
-            return await File.ReadAllTextAsync(path);
+            string content = await File.ReadAllTextAsync(path);
+            if (startLine <= 1 && maxLines <= 0) return content;
+
+            string normalized = content.Replace("\r\n", "\n").Replace('\r', '\n');
+            string[] lines = normalized.Split('\n');
+            int total = normalized.EndsWith('\n') ? lines.Length - 1 : lines.Length;
+            if (total == 0) return $"{relativePath} is empty (0 lines).";
+
+            startLine = Math.Clamp(startLine, 1, total);
+            int count = maxLines > 0
+                ? Math.Min(maxLines, total - startLine + 1)
+                : total - startLine + 1;
+            int endLine = startLine + count - 1;
+            var output = new StringBuilder();
+            output.Append($"{relativePath} (lines {startLine}-{endLine} of {total}):\n");
+            for (int i = startLine; i <= endLine; i++)
+            {
+                output.Append(i).Append(": ").Append(lines[i - 1]);
+                if (i < endLine) output.Append('\n');
+            }
+            if (endLine < total)
+            {
+                output.Append($"\n[truncated: showing lines {startLine}-{endLine} of {total}; "
+                    + $"pass startLine={endLine + 1} to continue]");
+            }
+            return output.ToString();
         }
         catch (Exception ex)
         {
@@ -99,7 +129,8 @@ public sealed class WorkFileTools(
         [ToolDesc("Maximum number of matching lines to return.")] int maxResults = 50,
         [ToolDesc("Treat the query as a regular expression instead of literal text.")] bool regex = false,
         [ToolDesc("Match case when true. The default is case-insensitive.")] bool caseSensitive = false,
-        [ToolDesc("File glob to include, for example '*.cs'. Use '*' for every text file.")] string include = "*")
+        [ToolDesc("File glob to include, for example '*.cs'. Use '*' for every text file.")] string include = "*",
+        [ToolDesc("Number of matching lines to skip before returning results.")] int offset = 0)
     {
         try
         {
@@ -131,14 +162,17 @@ public sealed class WorkFileTools(
             }
 
             maxResults = Math.Clamp(maxResults, 1, 200);
+            offset = Math.Max(0, offset);
             var matches = new List<string>();
             bool timedOut = false;
+            bool hasMore = false;
+            int seenMatches = 0;
             string searchRoot = searchFile ? Path.GetDirectoryName(path) ?? _root : path;
 
             var pending = new Stack<(string Directory, GitIgnoreSet Ignores)>();
             pending.Push((searchRoot, GitIgnoreSet.ForDirectory(searchRoot)));
 
-            while (pending.Count > 0 && matches.Count < maxResults)
+            while (pending.Count > 0 && !hasMore)
             {
                 (string directory, GitIgnoreSet ignores) = pending.Pop();
                 string[] files;
@@ -156,7 +190,7 @@ public sealed class WorkFileTools(
                 Array.Sort(files, StringComparer.OrdinalIgnoreCase);
                 foreach (string file in files)
                 {
-                    if (matches.Count >= maxResults) break;
+                    if (hasMore) break;
                     if (searchFile && !string.Equals(file, path, StringComparison.OrdinalIgnoreCase)) continue;
                     if (BinaryExtensions.Contains(Path.GetExtension(file))) continue;
                     if (ignores.IsIgnored(file, isDirectory: false)) continue;
@@ -170,17 +204,23 @@ public sealed class WorkFileTools(
 
                     try
                     {
+                        string relative = Path.GetRelativePath(_root, file).Replace('\\', '/');
                         int lineNumber = 0;
                         await foreach (string line in File.ReadLinesAsync(file))
                         {
                             lineNumber++;
                             if (!LineMatches(line, query, pattern, caseSensitive)) continue;
 
-                            string relative = Path.GetRelativePath(_root, file).Replace('\\', '/');
+                            if (seenMatches++ < offset) continue;
+                            if (matches.Count >= maxResults)
+                            {
+                                hasMore = true;
+                                break;
+                            }
+
                             string text = line.Trim();
                             if (text.Length > 220) text = text[..220] + "...";
                             matches.Add($"{relative}:{lineNumber}: {text}");
-                            if (matches.Count >= maxResults) break;
                         }
                     }
                     catch (RegexMatchTimeoutException)
@@ -193,6 +233,7 @@ public sealed class WorkFileTools(
                     }
                 }
 
+                if (hasMore) break;
                 Array.Sort(directories, StringComparer.OrdinalIgnoreCase);
                 for (int i = directories.Length - 1; i >= 0; i--)
                 {
@@ -211,9 +252,30 @@ public sealed class WorkFileTools(
                 }
             }
 
-            string output = matches.Count == 0
-                ? $"No matches for \"{query}\"."
-                : string.Join(Environment.NewLine, matches);
+            string output;
+            if (matches.Count == 0)
+            {
+                output = offset > 0
+                    ? $"No matches for \"{query}\" at offset {offset} (after {seenMatches} matching line(s))."
+                    : $"No matches for \"{query}\".";
+            }
+            else
+            {
+                output = string.Join(Environment.NewLine, matches);
+                int first = offset + 1;
+                int last = offset + matches.Count;
+                if (hasMore)
+                {
+                    output += Environment.NewLine
+                        + $"[showing matches {first}-{last}; more matches exist. "
+                        + $"Pass offset={offset + matches.Count} to continue.]";
+                }
+                else if (offset > 0)
+                {
+                    output += Environment.NewLine
+                        + $"[showing matches {first}-{last}; end of results]";
+                }
+            }
             if (timedOut)
             {
                 output += Environment.NewLine
@@ -342,23 +404,40 @@ public sealed class WorkFileTools(
             int count = CountOccurrences(content, match);
             if (count == 0)
             {
-                return $"The old text was not found in {relativePath}. Read the file and copy the exact "
-                       + "text, including indentation and line breaks.";
+                var message = new StringBuilder(
+                    $"The old text was not found in {relativePath} (match count: 0). "
+                    + "Read the file and copy the exact text, including indentation and line breaks.");
+                IReadOnlyList<string> hints = FindNearLines(content, match);
+                if (hints.Count > 0)
+                {
+                    message.Append("\nNearest lines in the file:");
+                    foreach (string hint in hints)
+                        message.Append("\n  ").Append(hint);
+                }
+                return message.ToString();
             }
             if (count > 1 && !replaceAll)
             {
-                return $"The old text appears {count} times in {relativePath}. Include more surrounding "
-                       + "context, or set replaceAll to change every occurrence.";
+                IReadOnlyList<int> lines = FindOccurrenceLines(content, match, maxLines: 8);
+                string where = lines.Count > 0
+                    ? $" (first lines: {string.Join(", ", lines)}"
+                      + (count > lines.Count ? ", ..." : "") + ")"
+                    : "";
+                return $"The old text appears {count} times in {relativePath}{where}. Include more "
+                       + "surrounding context, or set replaceAll to change every occurrence.";
             }
 
+            int firstIndex = content.IndexOf(match, StringComparison.Ordinal);
             string updated = replaceAll
                 ? content.Replace(match, replacement, StringComparison.Ordinal)
                 : ReplaceFirst(content, match, replacement);
 
             await File.WriteAllTextAsync(path, updated);
-            return count == 1
+            string summary = count == 1
                 ? $"Edited {relativePath}."
                 : $"Edited {relativePath} ({count} replacements).";
+            string diff = BuildDiff(match, replacement, LineNumberAt(content, firstIndex));
+            return $"{summary}\nMatch count: {count}.\nDiff:\n{diff}";
         }
         catch (Exception ex)
         {
@@ -390,6 +469,93 @@ public sealed class WorkFileTools(
             newValue,
             text.AsSpan(index + oldValue.Length));
     }
+
+    private static int LineNumberAt(string content, int index)
+    {
+        int line = 1;
+        for (int i = 0; i < index && i < content.Length; i++)
+        {
+            if (content[i] == '\n') line++;
+        }
+        return line;
+    }
+
+    private static IReadOnlyList<int> FindOccurrenceLines(string content, string value, int maxLines)
+    {
+        var lines = new List<int>();
+        int index = 0;
+        while (lines.Count < maxLines
+            && (index = content.IndexOf(value, index, StringComparison.Ordinal)) >= 0)
+        {
+            lines.Add(LineNumberAt(content, index));
+            index += Math.Max(1, value.Length);
+        }
+        return lines;
+    }
+
+    private static IReadOnlyList<string> FindNearLines(string content, string wanted)
+    {
+        string[] wantedLines = wanted
+            .Replace("\r\n", "\n")
+            .Split('\n')
+            .Select(line => line.Trim())
+            .Where(line => line.Length > 0)
+            .ToArray();
+        if (wantedLines.Length == 0) return [];
+
+        var probes = wantedLines
+            .OrderByDescending(line => line.Length)
+            .Distinct(StringComparer.Ordinal)
+            .Take(3)
+            .ToArray();
+        string[] lines = content.Replace("\r\n", "\n").Split('\n');
+        var hints = new List<string>();
+        foreach (string probe in probes)
+        {
+            for (int i = 0; i < lines.Length && hints.Count < 3; i++)
+            {
+                string actual = lines[i].Trim();
+                bool near = actual.Equals(probe, StringComparison.OrdinalIgnoreCase)
+                    || (probe.Length >= 8 && actual.Contains(probe, StringComparison.OrdinalIgnoreCase))
+                    || (actual.Length >= 8 && probe.Contains(actual, StringComparison.OrdinalIgnoreCase));
+                if (!near) continue;
+                string hint = $"{i + 1}: {ClipLine(lines[i], 180)}";
+                if (!hints.Contains(hint, StringComparer.Ordinal)) hints.Add(hint);
+            }
+            if (hints.Count > 0) break;
+        }
+        return hints;
+    }
+
+    private static string BuildDiff(string oldText, string newText, int startLine)
+    {
+        string[] oldLines = DiffLines(oldText);
+        string[] newLines = DiffLines(newText);
+        var text = new StringBuilder();
+        text.Append($"@@ -{startLine},{oldLines.Length} +{startLine},{newLines.Length} @@\n");
+
+        const int MaxPerSide = 40;
+        bool truncated = false;
+        foreach (string line in oldLines.Take(MaxPerSide))
+            text.Append('-').Append(ClipLine(line, 240)).Append('\n');
+        if (oldLines.Length > MaxPerSide) truncated = true;
+        foreach (string line in newLines.Take(MaxPerSide))
+            text.Append('+').Append(ClipLine(line, 240)).Append('\n');
+        if (newLines.Length > MaxPerSide) truncated = true;
+        if (truncated) text.Append("[diff truncated]\n");
+        return text.ToString().TrimEnd();
+    }
+
+    private static string[] DiffLines(string text)
+    {
+        string normalized = text.Replace("\r\n", "\n").Replace('\r', '\n');
+        if (normalized.Length == 0) return [];
+        if (normalized.EndsWith('\n')) normalized = normalized[..^1];
+        return normalized.Split('\n');
+    }
+
+    private static string ClipLine(string line, int max) =>
+        line.Length <= max ? line : line[..max] + "...";
 
     [ToolDesc("Creates an empty file inside the project, creating parent directories when needed.")]
     public async Task<string> CreateFile(

@@ -89,7 +89,13 @@ public sealed class DotnetCliTools(CliToolRunner runner)
         };
         if (noRestore) arguments.Add("--no-restore");
 
-        return runner.RunAsync("dotnet_build", "dotnet", arguments, workingDirectory, 300);
+        return runner.RunAsync(
+            "dotnet_build",
+            "dotnet",
+            arguments,
+            workingDirectory,
+            300,
+            DotnetToolFormatter.FormatBuild);
     }
 
     [ToolDesc(
@@ -106,9 +112,18 @@ public sealed class DotnetCliTools(CliToolRunner runner)
         runner.RunAsync(
             "dotnet_test",
             "dotnet",
-            ["test", project, "--nologo", "-c", configuration],
+            [
+                "test",
+                project,
+                "--nologo",
+                "-c",
+                configuration,
+                "--logger",
+                "console;verbosity=normal",
+            ],
             workingDirectory,
-            300);
+            300,
+            DotnetToolFormatter.FormatTest);
 }
 
 /// <summary>Ripgrep search without a shell or glob expansion.</summary>

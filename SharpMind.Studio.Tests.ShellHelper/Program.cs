@@ -12,6 +12,14 @@ switch (mode)
         Console.Out.WriteLine(string.Join(' ', rest));
         break;
 
+    case "repeat":
+        int count = rest.Length > 0 && int.TryParse(rest[0], out int parsed) ? parsed : 1;
+        string token = rest.Length > 1 ? rest[1] : "x";
+        var line = token + Environment.NewLine;
+        for (int i = 0; i < count; i++)
+            Console.Out.Write(line);
+        break;
+
     case "cat":
         Console.Out.Write(Console.In.ReadToEnd());
         break;

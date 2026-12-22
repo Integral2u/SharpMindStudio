@@ -51,7 +51,7 @@ public sealed class SoftShellRunnerTests
         SoftShellRunner runner = Runner(temp);
 
         string andResult = await runner.RunAsync("helper exit 1 && helper echo no");
-        Assert.DoesNotContain("no", andResult);
+        Assert.DoesNotContain("stdout:\nno", andResult);
 
         string orResult = await runner.RunAsync("helper exit 1 || helper echo yes");
         Assert.Contains("yes", orResult);

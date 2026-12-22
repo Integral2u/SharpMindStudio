@@ -13,6 +13,13 @@ public sealed record WorkCommandResult(
     bool TimedOut,
     string? Error)
 {
+    public bool StdoutTruncated { get; init; }
+    public bool StderrTruncated { get; init; }
+    public long StdoutTotalChars { get; init; }
+    public long StderrTotalChars { get; init; }
+    public string? WorkingDirectory { get; init; }
+    public TimeSpan Duration { get; init; }
+
     public static WorkCommandResult Failed(string error) =>
         new(-1, "", "", [], false, error);
 
@@ -178,6 +185,7 @@ public sealed class WorkCommandRunner(
                 SecretTemplate.Redact($"Could not prepare {executable}: {ex.Message}", secretValues));
         }
 
+        var clock = Stopwatch.StartNew();
         using var process = new Process { StartInfo = startInfo };
         try
         {
@@ -224,6 +232,7 @@ public sealed class WorkCommandRunner(
 
         CapturedText outText = await stdout.ConfigureAwait(false);
         CapturedText errText = await stderr.ConfigureAwait(false);
+        clock.Stop();
         int exitCode = timedOut ? -1 : process.ExitCode;
 
         return WorkCommandResult.From(
@@ -231,7 +240,15 @@ public sealed class WorkCommandRunner(
             outText.Text,
             errText.Text,
             secretValues,
-            timedOut);
+            timedOut) with
+        {
+            StdoutTruncated = outText.Truncated,
+            StderrTruncated = errText.Truncated,
+            StdoutTotalChars = outText.TotalChars,
+            StderrTotalChars = errText.TotalChars,
+            WorkingDirectory = cwd,
+            Duration = clock.Elapsed,
+        };
     }
 
     private static void Collect(
@@ -248,11 +265,13 @@ public sealed class WorkCommandRunner(
         var text = new StringBuilder();
         var buffer = new char[8192];
         bool truncated = false;
+        long total = 0;
 
         while (true)
         {
             int read = await reader.ReadAsync(buffer.AsMemory()).ConfigureAwait(false);
             if (read == 0) break;
+            total += read;
 
             if (text.Length < MaxCaptured)
             {
@@ -267,8 +286,8 @@ public sealed class WorkCommandRunner(
         }
 
         if (truncated) text.Append("\n[output truncated]");
-        return new CapturedText(text.ToString(), truncated);
+        return new CapturedText(text.ToString(), truncated, total);
     }
 
-    private sealed record CapturedText(string Text, bool Truncated);
+    private sealed record CapturedText(string Text, bool Truncated, long TotalChars);
 }

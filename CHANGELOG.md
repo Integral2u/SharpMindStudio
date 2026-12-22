@@ -17,6 +17,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **More actionable Work tool results.** Shell and CLI wrappers now report the
+  command, working directory, elapsed time, explicit timeout/truncation flags
+  and truncation counts. `dotnet_build` and `dotnet_test` return parsed
+  diagnostics, test counts, durations and failure messages/stack traces instead
+  of raw console logs alone. `ReadFile` accepts numbered line ranges,
+  `SearchFiles` supports offset paging with clear continuation hints, and
+  `EditFile` returns success diffs or ambiguous/miss line hints.
+
 - **Recover and follow host training jobs in Studio.** The Training page now
   lists active queued/running jobs found on configured Compute hosts, including
   jobs left running after Studio exits or started from another client. Opening
