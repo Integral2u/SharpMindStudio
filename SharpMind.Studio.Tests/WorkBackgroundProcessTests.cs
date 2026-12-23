@@ -279,6 +279,55 @@ public sealed class WorkBackgroundProcessTests
         Assert.Contains("Stopped: true", stop);
     }
 
+    [Fact]
+    public async Task Tools_NeverRefusesSessionOperationsWithoutPrompting()
+    {
+        using var temp = new TempDirectory();
+        using var manager = new WorkBackgroundProcessManager(temp.Combine("work-processes.json"));
+        var policy = new CommandPolicy([ShellHelper.Command()], temp.Path);
+        int permissionChecks = 0;
+        var tools = new WorkBackgroundProcessTools(
+            manager,
+            temp.Path,
+            [temp.Path],
+            _ =>
+            {
+                permissionChecks++;
+                return Task.FromResult(true);
+            },
+            policy: policy,
+            currentDirectory: () => temp.Path,
+            sessionId: "session-1",
+            refused: name => name is "PollProcess" or "SendProcessInput" or "StopProcess");
+        string start = await tools.StartProcess("helper", "sleep 30000");
+        string jobId = start
+            .Split('\n')
+            .First(line => line.StartsWith("Job: ", StringComparison.Ordinal))["Job: ".Length..]
+            .Trim();
+        Assert.Equal(1, permissionChecks);
+
+        Assert.Contains("Permission denied", await tools.PollProcess(jobId));
+        Assert.Contains("Permission denied", await tools.SendProcessInput(jobId, "x"));
+        Assert.Contains("Permission denied", await tools.StopProcess(jobId));
+        Assert.Equal(1, permissionChecks);
+
+        WorkBackgroundPollResult? running = await manager.PollAsync(
+            jobId, temp.Path, "session-1");
+        Assert.NotNull(running);
+        Assert.Equal("running", running.Status);
+
+        var cleanup = new WorkBackgroundProcessTools(
+            manager,
+            temp.Path,
+            [temp.Path],
+            _ => Task.FromResult(true),
+            policy: policy,
+            currentDirectory: () => temp.Path,
+            sessionId: "session-1");
+        string stopped = await cleanup.StopProcess(jobId);
+        Assert.Contains("Stopped: true", stopped);
+    }
+
     private static ProcessStartInfo StartInfo(TempDirectory temp, string mode, params string[] args)
     {
         string[] command = [ShellHelper.DllPath, mode, .. args];

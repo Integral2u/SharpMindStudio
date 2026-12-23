@@ -8,6 +8,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **Permission gates for SSH and agent delegation.** `ssh_run`, `ssh_probe`,
+  `delegate` and `spawn_agent` now consult the Work permission gate, so `Ask`
+  prompts, `Never`/`Off` refuse, and `Always` runs; `ssh_profiles` remains an
+  ungated read-only listing. `PollProcess`, `SendProcessInput` and `StopProcess`
+  still need no prompt for their own session-owned jobs, but now refuse when set
+  to `Off` or `Never`. The capabilities snapshot reflects the updated gating.
+
 - **Remote training monitor recovers from transient connection issues.** Poll
   status/log requests now have a 10-second per-request timeout and retry for up to
   two minutes, showing a retrying status instead of immediately declaring the run

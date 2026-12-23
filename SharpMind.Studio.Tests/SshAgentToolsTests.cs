@@ -89,6 +89,80 @@ public sealed class SshAgentToolsTests
         Assert.Contains("Docker 27.0", result);
     }
 
+    [Fact]
+    public async Task Run_IsBlockedWhenPermissionIsDenied()
+    {
+        var ssh = new FakeSsh();
+        WorkToolAccess? seen = null;
+        var tools = new SshAgentTools(
+            () => [Host],
+            _ => Credentials(),
+            ssh,
+            access =>
+            {
+                seen = access;
+                return Task.FromResult(false);
+            },
+            @"C:\workspace\project");
+
+        string result = await tools.ssh_run("Akamai Cloud", "rm -rf /tmp/example");
+
+        Assert.Contains("Permission denied", result);
+        Assert.Null(ssh.LastCommand);
+        Assert.NotNull(seen);
+        Assert.Equal("ssh_run", seen!.Tool);
+        Assert.Equal(WorkToolCategory.Execute, seen.Category);
+        Assert.Equal(@"C:\workspace\project", seen.Path);
+        Assert.Contains("rm -rf /tmp/example", seen.Detail);
+    }
+
+    [Fact]
+    public async Task Probe_IsBlockedWhenPermissionIsDenied()
+    {
+        var ssh = new FakeSsh();
+        WorkToolAccess? seen = null;
+        var tools = new SshAgentTools(
+            () => [Host],
+            _ => Credentials(),
+            ssh,
+            access =>
+            {
+                seen = access;
+                return Task.FromResult(false);
+            },
+            @"C:\workspace\project");
+
+        string result = await tools.ssh_probe("Akamai Cloud");
+
+        Assert.Contains("Permission denied", result);
+        Assert.NotNull(seen);
+        Assert.Equal("ssh_probe", seen!.Tool);
+        Assert.Equal(WorkToolCategory.Execute, seen.Category);
+    }
+
+    [Fact]
+    public async Task Run_ProceedsWhenPermissionIsGranted()
+    {
+        var ssh = new FakeSsh { Result = new SshRunResult(0, "ok", "") };
+        int checks = 0;
+        var tools = new SshAgentTools(
+            () => [Host],
+            _ => Credentials(),
+            ssh,
+            _ =>
+            {
+                checks++;
+                return Task.FromResult(true);
+            },
+            @"C:\workspace\project");
+
+        string result = await tools.ssh_run("Akamai Cloud", "echo ok");
+
+        Assert.Contains("Exit code 0.", result);
+        Assert.Equal(1, checks);
+        Assert.Equal("echo ok", ssh.LastCommand);
+    }
+
     private sealed class FakeSsh : ISshCommandRunner
     {
         public SshRunResult Result { get; init; } = new(0, "ok", "");

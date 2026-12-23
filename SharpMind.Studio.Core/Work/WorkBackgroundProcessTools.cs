@@ -20,7 +20,8 @@ public sealed class WorkBackgroundProcessTools(
     ISecretResolver? secrets = null,
     CommandPolicy? policy = null,
     Func<string>? currentDirectory = null,
-    string? sessionId = null)
+    string? sessionId = null,
+    Func<string, bool>? refused = null)
 {
     private readonly WorkPathPolicy _paths = new(projectRoot, allowedRoots);
     private readonly string _workspaceRoot = Path.GetFullPath(projectRoot);
@@ -28,6 +29,7 @@ public sealed class WorkBackgroundProcessTools(
     private readonly CommandPolicy? _policy = policy;
     private readonly Func<string>? _currentDirectory = currentDirectory;
     private readonly string _sessionId = sessionId ?? "";
+    private readonly Func<string, bool>? _refused = refused;
 
     [ToolDesc(
         "Starts a program in the background inside an allowed context folder and returns its job ID. "
@@ -150,6 +152,8 @@ public sealed class WorkBackgroundProcessTools(
         [ToolDesc("Seconds to wait for exit before returning the current snapshot. 0 does not wait.")] int waitSeconds = 0)
     {
         if (string.IsNullOrWhiteSpace(jobId)) return "A job ID is required.";
+        if (_refused?.Invoke(nameof(PollProcess)) == true)
+            return "Permission denied: PollProcess is set to Off or Never for this session.";
         WorkBackgroundPollResult? result = await manager.PollAsync(
             jobId, _workspaceRoot, _sessionId,
             stdoutOffset, stderrOffset, waitSeconds).ConfigureAwait(false);
@@ -183,6 +187,8 @@ public sealed class WorkBackgroundProcessTools(
         [ToolDesc("Close stdin after writing the text.")] bool closeStdin = false)
     {
         if (string.IsNullOrWhiteSpace(jobId)) return "A job ID is required.";
+        if (_refused?.Invoke(nameof(SendProcessInput)) == true)
+            return "Permission denied: SendProcessInput is set to Off or Never for this session.";
         WorkBackgroundInputResult result = await manager.WriteInputAsync(
             jobId, _workspaceRoot, _sessionId, text ?? "", closeStdin).ConfigureAwait(false);
         return result.Success ? result.Message : $"Input not sent: {result.Message}";
@@ -197,6 +203,8 @@ public sealed class WorkBackgroundProcessTools(
         [ToolDesc("Seconds to wait for the process tree to exit.")] int timeoutSeconds = 5)
     {
         if (string.IsNullOrWhiteSpace(jobId)) return "A job ID is required.";
+        if (_refused?.Invoke(nameof(StopProcess)) == true)
+            return "Permission denied: StopProcess is set to Off or Never for this session.";
         WorkBackgroundStopResult result = await manager.StopAsync(
             jobId, _workspaceRoot, _sessionId, timeoutSeconds).ConfigureAwait(false);
         return $"Stopped: {(result.Stopped ? "true" : "false")}\n"

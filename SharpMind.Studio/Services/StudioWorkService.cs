@@ -284,8 +284,15 @@ public sealed class StudioWorkService : IDisposable
             + "Call GetCurrentDateTime if you need the exact time later in the conversation.";
     }
 
-    private SshAgentTools? CreateSshTools() =>
-        _ssh is null ? null : new SshAgentTools(SshProfiles, ResolveSshProfile, _ssh);
+    private SshAgentTools? CreateSshTools(Func<WorkToolAccess, Task<bool>>? permission = null) =>
+        _ssh is null
+            ? null
+            : new SshAgentTools(
+                SshProfiles,
+                ResolveSshProfile,
+                _ssh,
+                permission,
+                _workspace.Project.Root);
 
     private IReadOnlyList<SshToolProfile> SshProfiles()
     {
@@ -397,7 +404,7 @@ public sealed class StudioWorkService : IDisposable
                 _workspace.Project.Root,
                 AllowedRoots(),
                 access => CheckAccessAsync(access, profile: effective)));
-            if (CreateSshTools() is { } sshTools)
+            if (CreateSshTools(access => CheckAccessAsync(access, profile: effective)) is { } sshTools)
                 builder.WithTools(sshTools);
             builder.WithTools(new WorkWebTools(access => CheckAccessAsync(access, profile: effective)));
             builder.WithTools(new WorkProcessTools(
@@ -415,7 +422,8 @@ public sealed class StudioWorkService : IDisposable
                 _secrets,
                 commandPolicy,
                 () => shell.Current,
-                sessionId));
+                sessionId,
+                name => IsToolRefusedWithoutPrompt(effective, name)));
             builder.WithTools(new WorkUiTools(RequestChoiceAsync));
             if (_tools.PluginTools.Count > 0)
                 builder.WithTools([.. _tools.PluginTools]);
@@ -528,7 +536,7 @@ public sealed class StudioWorkService : IDisposable
                     },
                     ["required"] = new JsonArray("agent", "task"),
                 },
-                arguments => InvokeAgentToolAsync("delegate", arguments));
+                arguments => CheckAndInvokeAgentToolAsync("delegate", arguments, effective));
         }
 
         // The model can also create a temporary specialist when none of the
@@ -583,7 +591,7 @@ public sealed class StudioWorkService : IDisposable
                 },
                 ["required"] = new JsonArray("name", "rules", "task"),
             },
-            arguments => InvokeAgentToolAsync("spawn_agent", arguments));
+            arguments => CheckAndInvokeAgentToolAsync("spawn_agent", arguments, effective));
 
         builder.WithTools(new WorkCapabilityTools(() => DescribeCapabilities(
             effective,
@@ -741,7 +749,7 @@ public sealed class StudioWorkService : IDisposable
         }
         if (registered.Contains("spawn_agent") || registered.Contains("delegate"))
         {
-            text.AppendLine("  Agent delegation: spawn_agent itself is not permission-gated and does not prompt, but the specialist's own gated tool calls still follow live tool/folder permissions and can prompt; delegate uses the stored agent's permissions.");
+            text.AppendLine("  Agent delegation: spawn_agent and delegate are permission-gated (Ask prompts); the specialist's own gated tool calls still follow live tool/folder permissions and may prompt separately.");
         }
 
         text.AppendLine("Notes:");
@@ -774,6 +782,10 @@ public sealed class StudioWorkService : IDisposable
                 or "RunProcess"
                 or "StartProcess"
                 or "RunShell"
+                or "ssh_run"
+                or "ssh_probe"
+                or "delegate"
+                or "spawn_agent"
                 or "git_status"
                 or "git_diff"
                 or "git_log"
@@ -789,11 +801,7 @@ public sealed class StudioWorkService : IDisposable
                 or "UIGetSystemSpecs"
                 or "GetCurrentDateTime"
                 or "Echo"
-                or "ssh_profiles"
-                or "ssh_run"
-                or "ssh_probe"
-                or "delegate"
-                or "spawn_agent" => false,
+                or "ssh_profiles" => false,
             _ => null,
         };
     }
@@ -940,11 +948,45 @@ public sealed class StudioWorkService : IDisposable
         }
     }
 
-    private Task<string> InvokeAgentToolAsync(string toolName, JsonObject arguments)    {
+    private async Task<string> CheckAndInvokeAgentToolAsync(
+        string toolName,
+        JsonObject arguments,
+        ToolPermissionProfile effective)
+    {
+        string key = toolName == "delegate" ? "agent" : "name";
+        string detail = toolName;
+        if (arguments.TryGetPropertyValue(key, out JsonNode? node)
+            && node is JsonValue value
+            && value.TryGetValue(out string? name)
+            && !string.IsNullOrWhiteSpace(name))
+        {
+            detail += " " + name.Trim();
+        }
+        bool allowed = await CheckAccessAsync(
+            new WorkToolAccess(toolName, WorkToolCategory.Execute, _workspace.Project.Root)
+            {
+                Detail = detail,
+            },
+            profile: effective).ConfigureAwait(false);
+        return allowed
+            ? await InvokeAgentToolAsync(toolName, arguments).ConfigureAwait(false)
+            : $"Permission denied for {toolName}. Set {toolName} to Ask or Always under Enabled tools.";
+    }
+
+    private Task<string> InvokeAgentToolAsync(string toolName, JsonObject arguments)
+    {
         Func<string, JsonObject, CancellationToken, Task<string>>? executor = AgentToolExecutor;
         return executor is null
             ? Task.FromResult("[agent runner is not available]")
             : executor(toolName, arguments, CancellationToken.None);
+    }
+
+    private bool IsToolRefusedWithoutPrompt(ToolPermissionProfile effective, string toolName)
+    {
+        ToolPermissionProfile live = ResolveProfile(
+            effective with { Project = null, System = null });
+        ToolPermissionValue value = live.For(toolName, _tools.GroupFor(toolName));
+        return value.Permission is WorkToolPermission.Off or WorkToolPermission.Never;
     }
 
     public bool IsToolEnabled(string name)
@@ -1178,7 +1220,7 @@ public sealed class StudioWorkService : IDisposable
                 commandPolicy,
                 () => shell.Current),
         };
-        if (CreateSshTools() is { } sshTools) toolObjects.Add(sshTools);
+        if (CreateSshTools(Permission) is { } sshTools) toolObjects.Add(sshTools);
         toolObjects.AddRange(_tools.PluginTools);
         var probe = new AgentBuilder(agent.Name);
         probe.WithTools([.. toolObjects]);

@@ -7,6 +7,7 @@ using SharpMind.Studio;
 using SharpMind.Studio.Core.Agents;
 using SharpMind.Studio.Core.Storage;
 using SharpMind.Studio.Core.Vault;
+using SharpMind.Studio.Core.Work;
 using SharpMind.Studio.Services;
 using Xunit;
 
@@ -65,8 +66,19 @@ public sealed class StudioAgentToolTests : IDisposable
             return Task.FromResult("agent answer");
         };
 
-        IAgentBuilder builder = _work.CreateAgent("chat")
-            ?? throw new InvalidOperationException("No agent builder.");
+        IAgentBuilder builder = _work.CreateAgent(
+            "chat",
+            profile: new ToolPermissionProfile
+            {
+                Session = new ToolPermissionSet
+                {
+                    Tools =
+                    {
+                        ["delegate"] = WorkToolPermission.Always,
+                        ["spawn_agent"] = WorkToolPermission.Always,
+                    },
+                },
+            }) ?? throw new InvalidOperationException("No agent builder.");
 
         JsonObject delegated = await builder.CallToolAsync(new JsonObject
         {
@@ -96,6 +108,43 @@ public sealed class StudioAgentToolTests : IDisposable
         Assert.Equal("Temp", calls[1].Arguments["name"]!.GetValue<string>());
         Assert.Contains("agent answer", delegated.ToJsonString());
         Assert.Contains("agent answer", spawned.ToJsonString());
+    }
+
+    [Fact]
+    public async Task DelegateAndSpawn_PermissionNeverRefusesBeforeExecutor()
+    {
+        int calls = 0;
+        _work.AgentToolExecutor = (tool, arguments, _) =>
+        {
+            calls++;
+            return Task.FromResult("agent answer");
+        };
+        IAgentBuilder builder = _work.CreateAgent(
+            "chat",
+            profile: new ToolPermissionProfile
+            {
+                Session = new ToolPermissionSet
+                {
+                    Tools =
+                    {
+                        ["delegate"] = WorkToolPermission.Never,
+                        ["spawn_agent"] = WorkToolPermission.Never,
+                    },
+                },
+            }) ?? throw new InvalidOperationException("No agent builder.");
+
+        JsonObject result = await builder.CallToolAsync(new JsonObject
+        {
+            ["tool"] = "delegate",
+            ["arguments"] = new JsonObject
+            {
+                ["agent"] = "Reviewer",
+                ["task"] = "Check this loop.",
+            },
+        });
+
+        Assert.Contains("Permission denied", result.ToJsonString());
+        Assert.Equal(0, calls);
     }
 
     [Fact]

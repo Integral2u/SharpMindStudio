@@ -15,7 +15,9 @@ public sealed record SshToolProfile(string Id, string Name, string Target);
 public sealed class SshAgentTools(
     Func<IReadOnlyList<SshToolProfile>> profiles,
     Func<string, SshCredentials?> resolve,
-    ISshCommandRunner ssh)
+    ISshCommandRunner ssh,
+    Func<WorkToolAccess, Task<bool>>? permission = null,
+    string? workspaceRoot = null)
 {
     public const string Group = "Remote · SSH";
     private const int MaxOutput = 12_000;
@@ -52,6 +54,12 @@ public sealed class SshAgentTools(
 
         SshCredentials? credentials = Resolve(profile, out string? error);
         if (credentials is null) return error!;
+        if (!await IsAllowedAsync(
+                "ssh_run", $"{profile?.Trim()}: {Truncate(command)}").ConfigureAwait(false))
+        {
+            return "Permission denied for ssh_run. Set ssh_run to Ask or Always and allow "
+                + "Run permission for the workspace.";
+        }
 
         int timeout = Math.Clamp(timeoutSeconds, 5, 600);
         try
@@ -85,6 +93,11 @@ public sealed class SshAgentTools(
     {
         SshCredentials? credentials = Resolve(profile, out string? error);
         if (credentials is null) return error!;
+        if (!await IsAllowedAsync("ssh_probe", profile?.Trim() ?? "").ConfigureAwait(false))
+        {
+            return "Permission denied for ssh_probe. Set ssh_probe to Ask or Always and allow "
+                + "Run permission for the workspace.";
+        }
 
         try
         {
@@ -96,6 +109,16 @@ public sealed class SshAgentTools(
         {
             return $"SSH probe failed: {ex.Message}";
         }
+    }
+
+    private async Task<bool> IsAllowedAsync(string toolName, string detail)
+    {
+        if (permission is null) return true;
+        string root = string.IsNullOrWhiteSpace(workspaceRoot)
+            ? Directory.GetCurrentDirectory()
+            : workspaceRoot;
+        return await permission(new WorkToolAccess(
+            toolName, WorkToolCategory.Execute, root) { Detail = detail }).ConfigureAwait(false);
     }
 
     private SshCredentials? Resolve(string profile, out string? error)

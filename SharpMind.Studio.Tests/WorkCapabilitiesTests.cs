@@ -169,8 +169,8 @@ public sealed class WorkCapabilitiesTests : IDisposable
         string[] lines = text.Split('\n');
         Assert.Contains(lines, line =>
             line.Contains("- spawn_agent [") && line.Contains("permission=Ask")
-            && line.Contains("prompts=no (not permission-gated)"));
-        Assert.Contains("spawn_agent itself is not permission-gated", text);
+            && line.Contains("prompts=yes"));
+        Assert.Contains("spawn_agent and delegate are permission-gated", text);
     }
 
     [Fact]
