@@ -363,6 +363,7 @@ public partial class Training
 
     private async Task ChatWithCatalogModelAsync(FileInfo file)
     {
+        _modelError = null;
         if (!await AddModelToCatalogAsync(file)) return;
 
         string modelPath = ModelListPath(file);
@@ -370,8 +371,30 @@ public partial class Training
 
         try
         {
-            await Theme.SetLastChatModelAsync(modelPath);
-            Nav.NavigateTo("/chat");
+            ModelDescriptor? model = Catalog.Find(modelPath);
+            if (model is null)
+            {
+                _modelError = $"Could not read the model at {modelPath}.";
+                return;
+            }
+
+            await Theme.SetLastChatModelAsync(model.Path);
+            TuneProfile? tune = Inference.TuneProfile(
+                model.Path, TuneTarget.Chat, TunePreset.Balanced);
+            await ChatService.NewChatAsync(
+                model,
+                systemPrompt: null,
+                overrides: tune?.Overrides,
+                mode: "chat",
+                tunePreset: tune is null ? null : TunePreset.Balanced.ToString(),
+                tuneTarget: TuneTarget.Chat.ToString());
+            if (ChatService.Document is null || ChatService.Status != "Ready.")
+            {
+                _modelError = ChatService.Error ?? ChatService.Status;
+                return;
+            }
+
+            Nav.NavigateTo($"/chat/{ChatService.Document.Id}");
         }
         catch (Exception ex)
         {
