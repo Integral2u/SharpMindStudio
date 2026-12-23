@@ -6,7 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.1.5.0] - 2026-12-24
+
 ### Fixed
+
+- **Training → Chat opens the trained model.** The Chat buttons on the Training
+  page and training run panel now create a fresh local chat with the chosen
+  `.smm` model instead of navigating to `/chat` and restoring the previous
+  remote or local session.
 
 - **Attached remote training metrics.** ComputeHost job snapshots now include
   learning rate, gradient norm, tokens/s and elapsed seconds from job start.
@@ -81,6 +88,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   original `:1.1.4-gpu` tag are unchanged; no Studio binaries were republished.
   Docker image labels record Studio revision `366049b` (`v1.1.4.0`) and engine
   revision `066d7e7` (`release/1.1.5`).
+
+- **1.1.5 Docker images.** `integral2u/sharpmind-server:1.1.5` (CPU),
+  `:1.1.5-gpu` / `:gpu` (GPU with `SharpMind.GPU` from 1.1.5) and
+  `integral2u/sharpmind-compute:1.1.5` / `:latest` carry Studio 1.1.5 against
+  the published SharpMind 1.1.5 packages. The 1.1.4.1-gpu patch remains
+  available for hosts still on Studio 1.1.4.
 
 ## [1.1.4.0] - 2026-12-19
 
