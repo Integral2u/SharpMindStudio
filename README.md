@@ -71,7 +71,7 @@ or connect a remote provider or a SharpMind Compute host.
 |---|---|
 | **Chat** | Local models, a remote provider or a Compute host; saved sessions, system prompt, tools drawer. |
 | **Work** | Project spaces with scoped file/web tools, skills, memory, explicit permissions, a shell-shaped command line, typed git/dotnet/rg wrappers and Vault-backed secrets. |
-| **Training** | New model (pretrain), Improve (LoRA/SFT), Playbooks, Data, Runs and Models. |
+| **Training** | New model (pretrain), Improve (LoRA/SFT), Playbooks, Data, Runs, Evals and Models. |
 | **Data Factory** | Source → clean/filter → provider transform → review → chat or text JSONL. |
 | **Models** | HuggingFace GGUF browser, resume, `.gguf` → `.smm`, `.smlora` adapters. |
 | **Phone pairing** | A phone on your LAN can use Chat and a small Work scope after pairing. |

@@ -1,0 +1,6 @@
+{"id":"csharp-add","prompt":"Write a C# method named Add that takes two int parameters and returns their sum.","requireAll":["int","Add","+"]}
+{"id":"csharp-reverse","prompt":"Write a C# method that reverses a string.","requireAll":["string","Reverse"]}
+{"id":"python-double","prompt":"Write a Python function named double that returns twice its argument.","scorer":"regex","expected":"def\\s+double\\s*\\([^)]*\\)[\\s\\S]*return[\\s\\S]*(\\*\\s*2|2\\s*\\*)"}
+{"id":"sql-select","prompt":"Write a SQL query that selects all columns from a table named users.","scorer":"regex","expected":"select\\b[^;]*\\bfrom\\s+users\\b"}
+{"id":"csharp-async","prompt":"In C#, what keyword marks a method as asynchronous? Answer with one word.","scorer":"exact","expected":"async"}
+{"id":"html-phrase","prompt":"What does HTML stand for? Give the full phrase.","expected":"hypertext markup language"}

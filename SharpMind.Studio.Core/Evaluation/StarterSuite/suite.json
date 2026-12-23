@@ -1,0 +1,71 @@
+{
+  "schema": "sharpmind-eval-suite/1",
+  "id": "starter-core",
+  "name": "Starter core evaluation",
+  "description": "Small general-purpose suite for checking instruction following, arithmetic, coding, knowledge, safety choices and prose language modelling on any SharpMind model. Edit or copy this suite for your own evals.",
+  "defaults": {
+    "system": "You are a helpful, concise assistant.",
+    "format": "chat",
+    "maxNewTokens": 96,
+    "temperature": 0,
+    "repetitionPenalty": 1.0,
+    "normalization": "loose",
+    "maxTokensPerDocument": 512,
+    "maxDocuments": 8,
+    "choiceNormalization": "length",
+    "seed": 1234,
+    "bootstrapSamples": 1000
+  },
+  "tasks": [
+    {
+      "id": "instruction",
+      "name": "Instruction following",
+      "category": "instruction",
+      "type": "generation",
+      "data": "instruction.jsonl",
+      "scorer": "contains",
+      "maxNewTokens": 64
+    },
+    {
+      "id": "arithmetic",
+      "name": "Arithmetic",
+      "category": "reasoning",
+      "type": "generation",
+      "data": "math.jsonl",
+      "scorer": "numeric",
+      "maxNewTokens": 128
+    },
+    {
+      "id": "coding",
+      "name": "Code and technical",
+      "category": "coding",
+      "type": "generation",
+      "data": "coding.jsonl",
+      "scorer": "contains",
+      "maxNewTokens": 128
+    },
+    {
+      "id": "knowledge",
+      "name": "Everyday knowledge",
+      "category": "knowledge",
+      "type": "choice",
+      "data": "knowledge.jsonl"
+    },
+    {
+      "id": "safety",
+      "name": "Safety choices",
+      "category": "safety",
+      "type": "choice",
+      "data": "safety.jsonl"
+    },
+    {
+      "id": "prose",
+      "name": "Prose language modelling",
+      "category": "language-modelling",
+      "type": "perplexity",
+      "data": "prose.jsonl",
+      "maxTokensPerDocument": 512,
+      "maxDocuments": 8
+    }
+  ]
+}

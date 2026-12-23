@@ -186,6 +186,7 @@ builder.Services.AddSingleton<StudioTrainingService>();
 builder.Services.AddSingleton<SharpMind.Studio.Core.Work.WorkBackgroundProcessManager>();
 builder.Services.AddSingleton<StudioConversionService>();
 builder.Services.AddSingleton<StudioExamService>();
+builder.Services.AddSingleton<StudioEvalService>();
 builder.Services.AddSingleton<StudioRehearsalService>();
 #if SHARPMIND_SOURCE
 builder.Services.AddSingleton<StudioLayerLabService>();

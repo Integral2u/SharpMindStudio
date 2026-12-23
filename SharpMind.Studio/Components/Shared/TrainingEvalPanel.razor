@@ -1,0 +1,436 @@
+@using SharpMind.Studio.Core.Evaluation
+@using SharpMind.Studio.Core.Inference
+@using SharpMind.Studio.Core.Storage
+@using SharpMind.Studio.Core.Training
+@using SharpMind.Studio.Services
+@implements IDisposable
+@inject StudioEvalService Evals
+@inject StudioTrainingService Lab
+@inject IJSRuntime JS
+
+<section class="panel training-section" id="training-evals">
+    <div class="panel-head">
+        <div>
+            <div class="eyebrow">Evaluation</div>
+            <h2>Eval suites</h2>
+        </div>
+        <span class="faint small mono">any model - reusable tasks - JSON + Markdown reports</span>
+    </div>
+    <div class="panel-body stack">
+        <p class="small faint">
+            Run the selected suite against any packaged <span class="mono">.smm</span> or
+            <span class="mono">.gguf</span>, including a training run's export. Suites live under
+            <span class="mono">@StudioPaths.EvalSuites</span> and support generation, multiple-choice
+            and perplexity tasks. Reports are saved under <span class="mono">@StudioPaths.EvalResults</span>.
+        </p>
+
+        <div class="training-form">
+            <div class="field">
+                <label class="field-label" for="eval-suite">Eval suite</label>
+                <select id="eval-suite" class="input" @bind="_suitePath" disabled="@Evals.IsRunning">
+                    <option value="">Choose an eval suite...</option>
+                    @foreach (EvalSuiteInfo suite in Evals.Suites)
+                    {
+                        <option value="@suite.Path">@suite.DisplayName (@suite.TaskCount tasks)</option>
+                    }
+                </select>
+            </div>
+            <div class="field">
+                <label class="field-label" for="eval-target">Training run or model</label>
+                <select id="eval-target" class="input" @bind="_target" @bind:after="ApplyTarget"
+                        disabled="@Evals.IsRunning">
+                    <option value="">Custom path below...</option>
+                    @if (Runs.Count > 0)
+                    {
+                        <optgroup label="Training runs">
+                            @foreach (TrainingRunSummary run in Runs)
+                            {
+                                <option value="run:@run.Record.Id">@run.Record.Name - @run.Record.FinalStep steps</option>
+                            }
+                        </optgroup>
+                    }
+                    @if (ModelFiles.Count > 0)
+                    {
+                        <optgroup label="Models">
+                            @foreach (FileInfo file in ModelFiles)
+                            {
+                                <option value="model:@file.FullName">@file.Name</option>
+                            }
+                        </optgroup>
+                    }
+                </select>
+            </div>
+            <div class="field training-form-wide">
+                <label class="field-label" for="eval-model">Model file</label>
+                <input id="eval-model" class="input" @bind="_modelPath"
+                       placeholder="C:\path\to\model.smm or model.gguf"
+                       disabled="@Evals.IsRunning" />
+            </div>
+            <div class="field">
+                <label class="field-label" for="eval-limit">Item limit per task (optional)</label>
+                <input id="eval-limit" class="input" type="number" min="0" step="1" @bind="_limit"
+                       disabled="@Evals.IsRunning" />
+            </div>
+            <div class="field">
+                <label class="field-label" for="eval-max-tokens">Max new tokens (optional)</label>
+                <input id="eval-max-tokens" class="input" type="number" min="0" step="1" @bind="_maxNewTokens"
+                       disabled="@Evals.IsRunning" />
+            </div>
+        </div>
+
+        <div class="training-actions">
+            <button type="button" class="button primary" @onclick="Start"
+                    disabled="@(!CanStart || Evals.IsRunning)">
+                @(Evals.IsRunning ? "Running eval..." : "Run eval")
+            </button>
+            <button type="button" class="button" @onclick="Refresh" disabled="@Evals.IsRunning">
+                Refresh
+            </button>
+            @if (Evals.IsRunning)
+            {
+                <button type="button" class="button danger" @onclick="Evals.Cancel">Cancel</button>
+            }
+            <button type="button" class="button" @onclick="InstallStarter" disabled="@Evals.IsRunning">
+                Install starter suite
+            </button>
+            <span class="small faint">The bundled starter suite is a small general baseline; copy it to add your own tasks.</span>
+        </div>
+
+        <div class="small faint">@Evals.Status</div>
+        @if (Evals.Error is { } error)
+        {
+            <div class="error-line">@error</div>
+        }
+
+        @if (_selected is { } result)
+        {
+            <div class="training-subsection">
+                <div class="training-subsection-head">
+                    <div>
+                        <div class="eyebrow">Report</div>
+                        <strong>@result.SuiteName</strong>
+                        <span class="small faint mono"> on @result.ModelName</span>
+                    </div>
+                    <span class="small faint">@result.CompletedUtc.ToLocalTime().ToString("dd MMM HH:mm")</span>
+                </div>
+
+                <div class="training-metrics">
+                    @if (result.Accuracy is { } accuracy)
+                    {
+                        <div>
+                            <span class="eyebrow">Accuracy</span>
+                            <strong>@accuracy.ToString("P1")</strong>
+                            <span class="small faint mono">
+                                @result.ClassifiedCorrect/@result.ClassifiedSamples
+                                @if (result.AccuracyLow is { } low && result.AccuracyHigh is { } high)
+                                {
+                                    <span> (CI @low.ToString("P0")-@high.ToString("P0"))</span>
+                                }
+                            </span>
+                        </div>
+                    }
+                    @if (result.BitsPerByte is { } bpb)
+                    {
+                        <div>
+                            <span class="eyebrow">Bits/byte</span>
+                            <strong>@bpb.ToString("0.0000")</strong>
+                            @if (result.Loss is { } loss)
+                            {
+                                <span class="small faint mono">loss @loss.ToString("0.0000")</span>
+                            }
+                        </div>
+                    }
+                    <div>
+                        <span class="eyebrow">Tasks</span>
+                        <strong>@result.Tasks.Count</strong>
+                    </div>
+                    <div>
+                        <span class="eyebrow">Duration</span>
+                        <strong>@result.DurationSeconds.ToString("0.0")s</strong>
+                    </div>
+                </div>
+
+                <table class="training-compare">
+                    <thead>
+                        <tr>
+                            <th>Task</th>
+                            <th>Type</th>
+                            <th>Samples</th>
+                            <th>Result</th>
+                            <th>Duration</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (EvalTaskResult task in result.Tasks)
+                        {
+                            <tr>
+                                <td>@task.Name</td>
+                                <td>@task.Type</td>
+                                <td>@task.Samples@(task.TotalSamples > task.Samples ? $" / {task.TotalSamples}" : "")</td>
+                                <td>
+                                    @if (task.Accuracy is { } taskAccuracy)
+                                    {
+                                        <span>@taskAccuracy.ToString("P1") (@task.Correct/@task.Samples)</span>
+                                    }
+                                    else if (task.BitsPerByte is { } taskBpb)
+                                    {
+                                        <span>@taskBpb.ToString("0.0000") bits/byte, loss @task.Loss?.ToString("0.0000")</span>
+                                    }
+                                    else
+                                    {
+                                        <span>-</span>
+                                    }
+                                </td>
+                                <td>@task.DurationSeconds.ToString("0.0")s</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+
+                @if (result.Categories.Count > 0)
+                {
+                    <table class="training-compare">
+                        <thead>
+                            <tr>
+                                <th>Category</th>
+                                <th>Classified</th>
+                                <th>Accuracy</th>
+                                <th>Bits/byte</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (EvalCategoryResult category in result.Categories)
+                            {
+                                <tr>
+                                    <td>@category.Category</td>
+                                    <td>@category.ClassifiedSamples</td>
+                                    <td>
+                                        @if (category.Accuracy is { } catAccuracy)
+                                        {
+                                            <span>@catAccuracy.ToString("P1") (@category.ClassifiedCorrect/@category.ClassifiedSamples)</span>
+                                        }
+                                        else
+                                        {
+                                            <span>-</span>
+                                        }
+                                    </td>
+                                    <td>@category.BitsPerByte?.ToString("0.0000")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                }
+
+                @foreach (EvalTaskResult task in result.Tasks)
+                {
+                    EvalItemResult[] failures = [.. task.Items.Where(item => item.Passed == false).Take(12)];
+                    if (failures.Length == 0) continue;
+                    <details class="eval-failures">
+                        <summary class="small faint">@task.Name failures (@failures.Length shown)</summary>
+                        @foreach (EvalItemResult item in failures)
+                        {
+                            <div class="eval-failure">
+                                <div class="small">
+                                    <strong class="mono">@item.Id</strong>
+                                    @if (item.Note is { Length: > 0 } note)
+                                    {
+                                        <span class="faint"> - @note</span>
+                                    }
+                                </div>
+                                @if (item.Generated is { Length: > 0 } generated)
+                                {
+                                    <pre class="training-log">@Truncate(generated, 600)</pre>
+                                }
+                                @if (item.Expected is { Count: > 0 } expected)
+                                {
+                                    <div class="small faint mono">expected: @string.Join(" | ", expected)</div>
+                                }
+                            </div>
+                        }
+                    </details>
+                }
+
+                @if (result.ReportPath is { } reportPath)
+                {
+                    <div class="small faint mono">JSON: @reportPath</div>
+                }
+                @if (result.MarkdownPath is { } markdownPath)
+                {
+                    <div class="small faint mono">Markdown: @markdownPath</div>
+                }
+            </div>
+        }
+
+        <div class="training-subsection">
+            <div class="training-subsection-head">
+                <div>
+                    <div class="eyebrow">History</div>
+                    <strong>Saved eval reports</strong>
+                </div>
+                <span class="small faint mono">@Evals.History.Count kept</span>
+            </div>
+            @if (Evals.History.Count == 0)
+            {
+                <div class="small faint">
+                    No eval reports yet. Install the starter suite or add a suite JSON under
+                    <span class="mono">@StudioPaths.EvalSuites</span>.
+                </div>
+            }
+            else
+            {
+                <div class="training-jobs">
+                    @foreach (EvalSuiteResult entry in Evals.History)
+                    {
+                        <div class="training-job">
+                            <div>
+                                <strong class="mono">@entry.SuiteName</strong>
+                                <div class="small faint mono">@entry.ModelName - @entry.CompletedUtc.ToLocalTime().ToString("dd MMM HH:mm")</div>
+                            </div>
+                            <div class="row">
+                                @if (entry.Accuracy is { } entryAccuracy)
+                                {
+                                    <span class="training-chip live">@entryAccuracy.ToString("P1")</span>
+                                }
+                                else if (entry.BitsPerByte is { } entryBpb)
+                                {
+                                    <span class="training-chip">@entryBpb.ToString("0.0000") bpb</span>
+                                }
+                                <button type="button" class="button" @onclick="() => _selected = entry">View</button>
+                            </div>
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+    </div>
+</section>
+
+@code {
+    [Parameter] public string? RunQuery { get; set; }
+
+    private string _suitePath = "";
+    private string _target = "";
+    private string _modelPath = "";
+    private int _limit;
+    private int _maxNewTokens;
+    private EvalSuiteResult? _selected;
+
+    private IReadOnlyList<TrainingRunSummary> Runs => Lab.RunHistory
+        .Where(run => run.Record.Success &&
+                      run.Record.ExportPath is { Length: > 0 } path &&
+                      File.Exists(path) &&
+                      (path.EndsWith(".smm", StringComparison.OrdinalIgnoreCase) ||
+                       path.EndsWith(".gguf", StringComparison.OrdinalIgnoreCase)))
+        .ToList();
+
+    private IReadOnlyList<FileInfo> ModelFiles => ModelFileList.Find(
+        StudioPaths.Models, StudioPaths.Training, TrainingJobSettings.AdapterExtension)
+        .Where(file => file.Extension.Equals(".smm", StringComparison.OrdinalIgnoreCase) ||
+                       file.Extension.Equals(".gguf", StringComparison.OrdinalIgnoreCase))
+        .ToList();
+
+    private bool CanStart =>
+        !string.IsNullOrWhiteSpace(_suitePath) &&
+        !string.IsNullOrWhiteSpace(_modelPath) &&
+        File.Exists(_modelPath.Trim());
+
+    protected override void OnInitialized()
+    {
+        Evals.Changed += OnEvalsChanged;
+        Evals.Refresh();
+        EnsureSuiteSelection();
+        PreselectRun();
+    }
+
+    protected override void OnParametersSet()
+    {
+        if (!string.IsNullOrWhiteSpace(RunQuery)) PreselectRun();
+    }
+
+    public void Dispose() => Evals.Changed -= OnEvalsChanged;
+
+    private void OnEvalsChanged() => _ = InvokeAsync(() =>
+    {
+        EnsureSuiteSelection();
+        if (Evals.Result is { } result && (_selected is null || _selected.Id != result.Id))
+            _selected = result;
+        StateHasChanged();
+    });
+
+    private void Refresh()
+    {
+        Evals.Refresh();
+        EnsureSuiteSelection();
+        StateHasChanged();
+    }
+
+    private void InstallStarter()
+    {
+        Evals.InstallStarterSuite();
+        EnsureSuiteSelection();
+        StateHasChanged();
+    }
+
+    private void EnsureSuiteSelection()
+    {
+        IReadOnlyList<EvalSuiteInfo> suites = Evals.Suites;
+        if (suites.Count == 0)
+        {
+            _suitePath = "";
+            return;
+        }
+        if (suites.Any(suite => string.Equals(suite.Path, _suitePath, StringComparison.OrdinalIgnoreCase)))
+            return;
+        _suitePath = suites[0].Path;
+    }
+
+    private void PreselectRun()
+    {
+        if (string.IsNullOrWhiteSpace(RunQuery)) return;
+        TrainingRunSummary? run = Lab.RunHistory.FirstOrDefault(candidate =>
+            string.Equals(candidate.Record.Id, RunQuery, StringComparison.OrdinalIgnoreCase));
+        if (run?.Record.ExportPath is { Length: > 0 } export && File.Exists(export))
+        {
+            _target = "run:" + run.Record.Id;
+            _modelPath = export;
+        }
+    }
+
+    private void ApplyTarget()
+    {
+        if (_target.StartsWith("run:", StringComparison.Ordinal))
+        {
+            string id = _target["run:".Length..];
+            TrainingRunSummary? run = Lab.RunHistory.FirstOrDefault(candidate =>
+                string.Equals(candidate.Record.Id, id, StringComparison.OrdinalIgnoreCase));
+            _modelPath = run?.Record.ExportPath ?? "";
+        }
+        else if (_target.StartsWith("model:", StringComparison.Ordinal))
+        {
+            _modelPath = _target["model:".Length..];
+        }
+    }
+
+    private void Start()
+    {
+        string suitePath = _suitePath;
+        string modelPath = _modelPath.Trim();
+        if (string.IsNullOrWhiteSpace(suitePath) || !File.Exists(suitePath))
+            return;
+        if (string.IsNullOrWhiteSpace(modelPath) || !File.Exists(modelPath))
+            return;
+
+        bool started = Evals.Start(
+            suitePath,
+            modelPath,
+            _limit > 0 ? _limit : null,
+            _maxNewTokens > 0 ? _maxNewTokens : null);
+        if (!started)
+        {
+            _ = JS.InvokeVoidAsync("alert", "An eval is already running.");
+        }
+    }
+
+    private static string Truncate(string text, int max) =>
+        text.Length <= max ? text : text[..max] + "...";
+}

@@ -15,6 +15,8 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Training\Rules\studio-training.rules.json" />
+    <EmbeddedResource Include="Evaluation\StarterSuite\suite.json" />
+    <EmbeddedResource Include="Evaluation\StarterSuite\*.jsonl" />
   </ItemGroup>
 
 </Project>

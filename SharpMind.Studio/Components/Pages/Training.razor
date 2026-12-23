@@ -45,6 +45,7 @@
     <a class="settings-tab @(_tab == "playbooks" ? "selected" : "")" href="/training?tab=playbooks" data-enhance-nav="false">Playbooks</a>
     <a class="settings-tab @(_tab == "data" ? "selected" : "")" href="/training?tab=data" data-enhance-nav="false">Data</a>
     <a class="settings-tab @(_tab == "runs" ? "selected" : "")" href="/training?tab=runs" data-enhance-nav="false">Runs</a>
+    <a class="settings-tab @(_tab == "evals" ? "selected" : "")" href="/training?tab=evals" data-enhance-nav="false">Evals</a>
     <a class="settings-tab @(_tab == "models" ? "selected" : "")" href="/training?tab=models" data-enhance-nav="false">Models</a>
     <a class="settings-tab @(_tab == "publish" ? "selected" : "")" href="/training?tab=publish" data-enhance-nav="false">Publish</a>
     <span style="margin-left:auto">
@@ -578,7 +579,7 @@ else if (_tab == "improve")
                 <div class="eyebrow">Diagnosis loop</div>
                 <h2>After the fine-tune</h2>
             </div>
-            <span class="faint small mono">curves, exam and promotion live</span>
+            <span class="faint small mono">curves, evals, exam and promotion live</span>
         </div>
         <div class="panel-body stack">
             <div class="training-flow">
@@ -942,6 +943,11 @@ else if (_tab == "runs")
                                         disabled="@(!CanExamine(run) || Exam.IsRunning)">
                                     Exam
                                 </button>
+                                <button type="button" class="button" @onclick="() => OpenEval(run)"
+                                        disabled="@(!CanEvaluate(run))"
+                                        title="Run an eval suite against this run's exported model.">
+                                    Eval
+                                </button>
                                 <button type="button" class="button" @onclick="() => ForkRun(run)"
                                         disabled="@(!CanFork(run) || Lab.IsRunning || Rehearsal.IsRunning)">
                                     Fork
@@ -1099,6 +1105,10 @@ else if (_tab == "runs")
             }
         </div>
     </section>
+}
+else if (_tab == "evals")
+{
+    <TrainingEvalPanel RunQuery="@RunQuery" />
 }
 else if (_tab == "publish")
 {

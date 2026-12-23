@@ -1,0 +1,8 @@
+{"id":"seventeen-times-twenty-three","prompt":"What is 17 * 23? Show the steps briefly.","expected":"391"}
+{"id":"marbles","prompt":"A box has 12 red marbles and 15 blue marbles. How many marbles are in the box?","expected":"27"}
+{"id":"division","prompt":"What is 144 divided by 12?","expected":"12"}
+{"id":"linear-equation","prompt":"Solve for x: 3x + 4 = 19.","expected":"5"}
+{"id":"percent","prompt":"What is 15% of 200?","expected":"30"}
+{"id":"notebooks","prompt":"If 7 notebooks cost $21, how much does one notebook cost in dollars?","expected":"3"}
+{"id":"square-minus","prompt":"What is 9 squared minus 17?","expected":"64"}
+{"id":"train-distance","prompt":"A train travels at 60 km/h for 3 hours. How far does it travel in kilometers?","expected":"180"}

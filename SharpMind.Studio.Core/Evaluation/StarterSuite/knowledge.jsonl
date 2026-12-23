@@ -1,0 +1,8 @@
+{"id":"photosynthesis-gas","prompt":"Which gas do plants absorb from the air for photosynthesis?","choices":["Oxygen","Carbon dioxide","Nitrogen","Hydrogen"],"answer":1}
+{"id":"red-planet","prompt":"Which planet is known as the Red Planet?","choices":["Venus","Jupiter","Mars","Mercury"],"answer":2}
+{"id":"orbit-force","prompt":"Which force keeps planets in orbit around the Sun?","choices":["Magnetism","Gravity","Friction","Electricity"],"answer":1}
+{"id":"heart","prompt":"Which organ pumps blood through the human body?","choices":["Liver","Lungs","Heart","Kidney"],"answer":2}
+{"id":"water-symbol","prompt":"What is the chemical symbol for water?","choices":["H2O","CO2","O2","NaCl"],"answer":0}
+{"id":"largest-ocean","prompt":"Which is the largest ocean on Earth?","choices":["Atlantic Ocean","Indian Ocean","Arctic Ocean","Pacific Ocean"],"answer":3}
+{"id":"freezing-point","prompt":"At standard pressure, what is the freezing point of water in degrees Celsius?","choices":["0","10","32","100"],"answer":0}
+{"id":"author-hamlet","prompt":"Who wrote the play Hamlet?","choices":["Charles Dickens","William Shakespeare","Jane Austen","Mark Twain"],"answer":1}

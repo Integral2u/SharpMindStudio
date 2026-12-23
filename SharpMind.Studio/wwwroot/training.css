@@ -531,6 +531,25 @@
     color: var(--faint);
 }
 
+.eval-failures {
+    display: grid;
+    gap: .45rem;
+}
+
+.eval-failure {
+    display: grid;
+    gap: .3rem;
+    padding: .55rem .7rem;
+    border: 1px solid var(--line);
+    border-radius: .5rem;
+    background: var(--inset);
+}
+
+.eval-failure .training-log {
+    margin: 0;
+    max-height: 10rem;
+}
+
 @media (max-width: 760px) {
     .training-tabs {
         overflow-x: auto;

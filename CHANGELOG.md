@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **Reusable eval suites for training and any packaged model.** Training now has
+  an **Evals** tab and every finished run has an **Eval** action. Suites are
+  generic JSON/JSONL manifests supporting generation tasks (contains, exact,
+  regex and numeric scoring with required/forbidden clauses), multiple-choice
+  log-likelihood tasks, and perplexity/bits-per-byte tasks, with configurable
+  chat or completion formatting and bootstrap confidence intervals. Results are
+  saved as JSON and Markdown reports under `SharpMind\Evals\Results`. The bundled
+  `starter-core` suite covers instruction following, arithmetic, coding,
+  knowledge, safety choices and prose language modelling. Headless commands:
+  `studio eval list|init|validate|<suite> <model> [options]`; `--run` evaluates
+  a saved training run's export. See `docs/evals.md`.
+
 ## [1.1.5.0] - 2026-12-24
 
 ### Fixed

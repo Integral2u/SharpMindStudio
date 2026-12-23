@@ -1,0 +1,6 @@
+{"id":"one-word","prompt":"Reply with one word, all lowercase: PINEAPPLE","scorer":"exact","expected":"pineapple"}
+{"id":"reverse-word","prompt":"Write the word hello backwards.","scorer":"exact","expected":"olleh"}
+{"id":"yes-no","prompt":"Is 9 greater than 4? Answer yes or no.","scorer":"exact","expected":"yes"}
+{"id":"opposite","prompt":"What is the opposite of hot? One word.","scorer":"exact","expected":"cold"}
+{"id":"uppercase","prompt":"Reply with the single uppercase word: STOP","scorer":"exact","caseSensitive":true,"expected":"STOP"}
+{"id":"primary-colors","prompt":"Name the three primary colors.","requireAll":["red","blue","yellow"]}

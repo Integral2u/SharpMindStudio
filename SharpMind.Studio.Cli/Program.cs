@@ -2,11 +2,13 @@
 using System.Reflection;
 using System.Text.Json;
 using SharpMind.Model.Layers;
+using SharpMind.Studio.Core.Evaluation;
 using SharpMind.Studio.Core.Inference;
 using SharpMind.Studio.Core.Jobs;
 using SharpMind.Studio.Core.Projects;
 using SharpMind.Studio.Core.Recipes;
 using SharpMind.Studio.Core.Runs;
+using SharpMind.Studio.Core.Storage;
 using SharpMind.Studio.Core.Training;
 using SharpMind.Training;
 
@@ -37,6 +39,7 @@ internal static class StudioCli
                 "merge" => await MergeAsync(args),
                 "train" => await TrainAsync(args),
                 "exam" => await ExamAsync(args),
+                "eval" => await EvalAsync(args),
                 "version" => Version(),
                 _ => Unknown(args[0]),
             };
@@ -615,6 +618,201 @@ internal static class StudioCli
         PropertyNameCaseInsensitive = true,
     };
 
+    private static async Task<int> EvalAsync(string[] args)
+    {
+        if (args.Length < 2)
+            return UsageError("eval needs a suite, 'list', 'init', or 'validate'.");
+
+        string command = args[1].Trim();
+        if (command.Equals("list", StringComparison.OrdinalIgnoreCase))
+            return EvalList(args);
+        if (command.Equals("init", StringComparison.OrdinalIgnoreCase))
+            return EvalInit(args);
+        if (command.Equals("validate", StringComparison.OrdinalIgnoreCase))
+            return EvalValidate(args);
+
+        string suitePath = Path.GetFullPath(command);
+        if (!File.Exists(suitePath))
+            return UsageError($"eval suite '{suitePath}' was not found.");
+
+        string? modelPath = null;
+        string? runPath = Option(args, "--run");
+        if (!string.IsNullOrWhiteSpace(runPath))
+        {
+            runPath = Path.GetFullPath(runPath);
+            if (!File.Exists(runPath))
+                return UsageError($"run record '{runPath}' was not found.");
+            try
+            {
+                TrainingRunRecord? record = JsonSerializer.Deserialize<TrainingRunRecord>(
+                    File.ReadAllText(runPath), RunRecordOptions);
+                if (record is null) return UsageError("the run record contains no value.");
+                modelPath = record.ExportPath;
+                if (string.IsNullOrWhiteSpace(modelPath) || !File.Exists(modelPath))
+                    return UsageError("the run record has no built .smm/.gguf export to evaluate.");
+            }
+            catch (Exception ex)
+            {
+                return UsageError($"could not read the run record: {ex.Message}");
+            }
+        }
+        else if (args.Length > 2 && !args[2].StartsWith("--", StringComparison.Ordinal))
+        {
+            modelPath = Path.GetFullPath(args[2]);
+        }
+        else if (Option(args, "--model") is { Length: > 0 } modelOption)
+        {
+            modelPath = Path.GetFullPath(modelOption);
+        }
+
+        if (string.IsNullOrWhiteSpace(modelPath))
+            return UsageError("eval needs a model path or --run <run.json>.");
+        if (!File.Exists(modelPath))
+            return UsageError($"model '{modelPath}' was not found.");
+
+        int limit = 0;
+        if (Option(args, "--limit") is { } limitText)
+        {
+            if (!int.TryParse(limitText, out limit) || limit <= 0)
+                return UsageError("--limit must be a positive integer.");
+        }
+        int maxNewTokens = 0;
+        if (Option(args, "--max-new-tokens") is { } maxText)
+        {
+            if (!int.TryParse(maxText, out maxNewTokens) || maxNewTokens <= 0)
+                return UsageError("--max-new-tokens must be a positive integer.");
+        }
+        float? temperature = null;
+        if (Option(args, "--temperature") is { } tempText)
+        {
+            if (!float.TryParse(tempText, System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out float parsed) ||
+                parsed < 0 || !float.IsFinite(parsed))
+                return UsageError("--temperature must be a finite non-negative number.");
+            temperature = parsed;
+        }
+
+        var options = new EvalRunOptions
+        {
+            TaskFilter = Option(args, "--task"),
+            LimitPerTask = limit > 0 ? limit : null,
+            MaxNewTokensOverride = maxNewTokens > 0 ? maxNewTokens : null,
+            TemperatureOverride = temperature,
+            ResultFolder = Option(args, "--out") is { Length: > 0 } outDir ? Path.GetFullPath(outDir) : null,
+            JsonPath = Option(args, "--json") is { Length: > 0 } jsonPath ? Path.GetFullPath(jsonPath) : null,
+            MarkdownPath = Option(args, "--markdown") is { Length: > 0 } markdownPath
+                ? Path.GetFullPath(markdownPath)
+                : null,
+            SaveReport = !HasFlag(args, "--no-save"),
+            Log = Console.WriteLine,
+        };
+
+        try
+        {
+            EvalSuiteResult result = await EvalSuiteRunner.RunAsync(
+                suitePath, modelPath, options).ConfigureAwait(false);
+            Console.WriteLine();
+            PrintEvalSummary(result);
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"studio: {ex.GetType().Name}: {ex.Message}");
+            return 1;
+        }
+    }
+
+    private static int EvalList(string[] args)
+    {
+        string folder = Path.GetFullPath(Option(args, "--suites") ?? StudioPaths.EvalSuites);
+        IReadOnlyList<EvalSuiteInfo> suites = EvalSuiteCatalog.List(folder);
+        Console.WriteLine($"Eval suites ({folder})");
+        if (suites.Count == 0)
+        {
+            Console.WriteLine("  (none) - run 'studio eval init' to install the starter suite.");
+            return 0;
+        }
+        foreach (EvalSuiteInfo suite in suites)
+        {
+            Console.WriteLine($"  {suite.Id,-18} {suite.Name} ({suite.TaskCount} tasks)");
+            Console.WriteLine($"    {suite.Path}");
+        }
+        return 0;
+    }
+
+    private static int EvalInit(string[] args)
+    {
+        string folder = Path.GetFullPath(Option(args, "--suites") ?? StudioPaths.EvalSuites);
+        try
+        {
+            bool force = HasFlag(args, "--force");
+            string? path = EvalSuiteCatalog.EnsureStarterSuite(folder, force);
+            if (path is null)
+            {
+                Console.WriteLine($"Eval suites already exist under {folder}; pass --force to overwrite the starter files.");
+                return 0;
+            }
+            Console.WriteLine($"Starter eval suite written to {path}");
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"studio: {ex.GetType().Name}: {ex.Message}");
+            return 1;
+        }
+    }
+
+    private static int EvalValidate(string[] args)
+    {
+        if (args.Length < 3) return UsageError("eval validate needs a suite path.");
+        string path = Path.GetFullPath(args[2]);
+        try
+        {
+            LoadedEvalSuite suite = EvalSuiteLoader.Load(path);
+            Console.WriteLine($"Suite     {suite.Manifest.Name} ({suite.Manifest.Id})");
+            Console.WriteLine($"Schema    {suite.Manifest.Schema}");
+            Console.WriteLine($"File      {suite.SourcePath}");
+            Console.WriteLine($"SHA-256   {suite.Sha256}");
+            Console.WriteLine($"Tasks     {suite.Tasks.Count}");
+            foreach (LoadedEvalTask task in suite.Tasks)
+            {
+                Console.WriteLine($"  {task.Definition.Id,-18} {task.Definition.Type,-11} " +
+                                  $"{task.Items.Count,4} item(s)  {task.DataPath}");
+            }
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"studio: {ex.GetType().Name}: {ex.Message}");
+            return 1;
+        }
+    }
+
+    private static void PrintEvalSummary(EvalSuiteResult result)
+    {
+        Console.WriteLine($"Suite     {result.SuiteName} ({result.SuiteId})");
+        Console.WriteLine($"Model     {result.ModelPath}");
+        Console.WriteLine($"Duration  {result.DurationSeconds:0.0}s");
+        if (result.Accuracy is { } accuracy)
+        {
+            string ci = result.AccuracyLow is { } low && result.AccuracyHigh is { } high
+                ? $" (95% CI {low:P1} - {high:P1})"
+                : "";
+            Console.WriteLine($"Accuracy  {accuracy:P1} ({result.ClassifiedCorrect}/{result.ClassifiedSamples}){ci}");
+        }
+        if (result.BitsPerByte is { } bpb)
+            Console.WriteLine($"Bits/byte {bpb:0.0000}  loss {result.Loss:0.0000}  ({result.Tokens:N0} tokens)");
+        foreach (EvalTaskResult task in result.Tasks)
+        {
+            if (task.Accuracy is { } taskAcc)
+                Console.WriteLine($"  {task.Id,-18} {taskAcc,7:P1} ({task.Correct}/{task.Samples})  {task.DurationSeconds,5:0.0}s");
+            else if (task.BitsPerByte is { } taskBpb)
+                Console.WriteLine($"  {task.Id,-18} {taskBpb,7:0.0000} bits/byte, loss {task.Loss:0.0000}  {task.DurationSeconds,5:0.0}s");
+        }
+        if (result.ReportPath is { } report) Console.WriteLine($"JSON      {report}");
+        if (result.MarkdownPath is { } markdown) Console.WriteLine($"Markdown  {markdown}");
+    }
+
     private sealed class Relay<T>(Action<T> report) : IProgress<T>
     {
         public void Report(T value) => report(value);
@@ -649,6 +847,12 @@ internal static class StudioCli
         Console.WriteLine("               [--separator TEXT] [--drop REGEX] [--no-strip-html] [--no-normalize] [--no-dedupe]");
         Console.WriteLine("  studio train <job.smmt> [--plugins DIR] [--recipes DIR] [--steps N] [--export PATH] [--fresh|--resume]");
         Console.WriteLine("  studio exam <run.json> | <job.smmt> <model.smm> [--plugins DIR]");
+        Console.WriteLine("  studio eval list [--suites DIR]");
+        Console.WriteLine("  studio eval init [--suites DIR] [--force]");
+        Console.WriteLine("  studio eval validate <suite.json>");
+        Console.WriteLine("  studio eval <suite.json> <model.smm|gguf> [--task ID] [--limit N] [--max-new-tokens N]");
+        Console.WriteLine("              [--temperature T] [--out DIR] [--json PATH] [--markdown PATH] [--no-save]");
+        Console.WriteLine("  studio eval <suite.json> --run <run.json> [options]");
         Console.WriteLine("  studio version                   print versions");
     }
 

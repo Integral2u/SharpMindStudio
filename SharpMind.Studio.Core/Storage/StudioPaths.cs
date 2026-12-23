@@ -26,6 +26,9 @@ public static class StudioPaths
     public static string Models => Path.Combine(Root, "Models");
     public static string Corpus => Path.Combine(Root, "Corpus");
     public static string Training => Path.Combine(Root, "Training");
+    public static string Evals => Path.Combine(Root, "Evals");
+    public static string EvalSuites => Path.Combine(Evals, "Suites");
+    public static string EvalResults => Path.Combine(Evals, "Results");
     public static string DataFactory => Path.Combine(Training, "DataFactory");
     public static string ChatSessions => Path.Combine(Root, "Chat Sessions");
     public static string Projects => Path.Combine(Root, "Studio");
@@ -62,6 +65,9 @@ public static class StudioPaths
         Directory.CreateDirectory(Models);
         Directory.CreateDirectory(Corpus);
         Directory.CreateDirectory(Training);
+        Directory.CreateDirectory(Evals);
+        Directory.CreateDirectory(EvalSuites);
+        Directory.CreateDirectory(EvalResults);
         Directory.CreateDirectory(ChatSessions);
         Directory.CreateDirectory(Projects);
         Directory.CreateDirectory(Gateway);

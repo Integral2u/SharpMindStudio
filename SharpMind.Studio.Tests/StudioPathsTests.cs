@@ -17,6 +17,9 @@ public sealed class StudioPathsTests
         Assert.True(Directory.Exists(StudioPaths.Models));
         Assert.True(Directory.Exists(StudioPaths.Corpus));
         Assert.True(Directory.Exists(StudioPaths.Training));
+        Assert.True(Directory.Exists(StudioPaths.Evals));
+        Assert.True(Directory.Exists(StudioPaths.EvalSuites));
+        Assert.True(Directory.Exists(StudioPaths.EvalResults));
         Assert.True(Directory.Exists(StudioPaths.ChatSessions));
         Assert.True(Directory.Exists(StudioPaths.Projects));
         Assert.True(Directory.Exists(StudioPaths.Workspaces));

@@ -208,7 +208,7 @@ public partial class Training
 
     protected override void OnParametersSet()
     {
-        _tab = TabQuery is "new" or "improve" or "playbooks" or "data" or "runs" or "models" or "publish"
+        _tab = TabQuery is "new" or "improve" or "playbooks" or "data" or "runs" or "evals" or "models" or "publish"
             ? TabQuery
             : "new";
         if (_tab == "runs") EnsureCompareSelection();
@@ -997,6 +997,19 @@ public partial class Training
            && File.Exists(export)
            && run.Record.JobPath is { } job
            && File.Exists(job);
+
+    private static bool CanEvaluate(TrainingRunSummary run)
+        => run.Record.Success
+           && run.Record.ExportPath is { } export
+           && (export.EndsWith(".smm", StringComparison.OrdinalIgnoreCase)
+               || export.EndsWith(".gguf", StringComparison.OrdinalIgnoreCase))
+           && File.Exists(export);
+
+    private void OpenEval(TrainingRunSummary run)
+    {
+        if (CanEvaluate(run))
+            Nav.NavigateTo($"/training?tab=evals&run={Uri.EscapeDataString(run.Record.Id)}");
+    }
 
     private void StartExam(TrainingRunSummary run)
     {
