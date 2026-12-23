@@ -8,6 +8,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **Attached remote training metrics.** ComputeHost job snapshots now include
+  learning rate, gradient norm, tokens/s and elapsed seconds from job start.
+  Studio populates Learning rate / Tokens/s for attached jobs and shows the
+  actual remote elapsed time instead of the attach-clock time; older hosts
+  without the fields fall back gracefully.
+
 - **Permission gates for SSH and agent delegation.** `ssh_run`, `ssh_probe`,
   `delegate` and `spawn_agent` now consult the Work permission gate, so `Ask`
   prompts, `Never`/`Off` refuse, and `Always` runs; `ssh_profiles` remains an

@@ -25,6 +25,7 @@ public sealed class StudioTrainingService : IDisposable
     private readonly List<TrainingCurvePoint> _curve = [];
     private IReadOnlyList<TrainingRunSummary>? _historyCache;
     private readonly Stopwatch _clock = new();
+    private TimeSpan _elapsedOffset = TimeSpan.Zero;
     private const int MaxPollFailures = 30;
     private static readonly TimeSpan RemotePollTimeout = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan MaxPollFailureDuration = TimeSpan.FromMinutes(2);
@@ -113,7 +114,17 @@ public sealed class StudioTrainingService : IDisposable
     public double? TokensPerSecond { get { lock (_gate) return _tokensPerSecond; } }
     public double? BestValLoss { get { lock (_gate) return _bestValLoss; } }
     public int? BestValStep { get { lock (_gate) return _bestValStep; } }
-    public TimeSpan Elapsed { get { lock (_gate) return _clock.Elapsed; } }
+    public TimeSpan Elapsed
+    {
+        get
+        {
+            lock (_gate)
+            {
+                TimeSpan value = _clock.Elapsed + _elapsedOffset;
+                return value < TimeSpan.Zero ? TimeSpan.Zero : value;
+            }
+        }
+    }
     public IReadOnlyList<string> Log { get { lock (_gate) return [.. _log]; } }
 
     /// <summary>Logged steps in order, for the live loss curve.</summary>
@@ -194,6 +205,7 @@ public sealed class StudioTrainingService : IDisposable
             _log.Clear();
             _curve.Clear();
             _running = true;
+            _elapsedOffset = TimeSpan.Zero;
             _clock.Restart();
             _cts = new CancellationTokenSource();
         }
@@ -302,7 +314,12 @@ public sealed class StudioTrainingService : IDisposable
             _totalSteps = totalSteps;
             _loss = snapshot.Loss;
             _valLoss = snapshot.ValLoss;
-            _learningRate = _gradNorm = _tokensPerSecond = null;
+            _learningRate = snapshot.LearningRate;
+            _gradNorm = snapshot.GradNorm;
+            _tokensPerSecond = snapshot.TokensPerSecond;
+            _elapsedOffset = snapshot.ElapsedSeconds is { } elapsed
+                ? TimeSpan.FromSeconds(Math.Max(0, elapsed))
+                : TimeSpan.Zero;
             _bestValLoss = snapshot.ValLoss;
             _bestValStep = snapshot.ValLoss is not null ? snapshot.Step : null;
             _remoteProviderId = providerId;
@@ -412,6 +429,15 @@ public sealed class StudioTrainingService : IDisposable
                     _progress = (float)Math.Clamp(state.Progress, 0, 1);
                     if (state.Step is int step) _currentStep = step;
                     if (state.Loss is { } loss) _loss = loss;
+                    if (state.LearningRate is { } learningRate) _learningRate = learningRate;
+                    if (state.GradNorm is { } gradNorm) _gradNorm = gradNorm;
+                    if (state.TokensPerSecond is { } tokensPerSecond)
+                        _tokensPerSecond = tokensPerSecond;
+                    if (state.ElapsedSeconds is { } elapsedSeconds)
+                    {
+                        _elapsedOffset = TimeSpan.FromSeconds(Math.Max(0, elapsedSeconds))
+                            - _clock.Elapsed;
+                    }
                     if (state.ValLoss is { } valLoss)
                     {
                         _valLoss = valLoss;
@@ -833,6 +859,15 @@ public sealed class StudioTrainingService : IDisposable
                     _progress = (float)Math.Clamp(state.Progress, 0, 1);
                     if (state.Step is int step) _currentStep = step;
                     if (state.Loss is { } loss) _loss = loss;
+                    if (state.LearningRate is { } learningRate) _learningRate = learningRate;
+                    if (state.GradNorm is { } gradNorm) _gradNorm = gradNorm;
+                    if (state.TokensPerSecond is { } tokensPerSecond)
+                        _tokensPerSecond = tokensPerSecond;
+                    if (state.ElapsedSeconds is { } elapsedSeconds)
+                    {
+                        _elapsedOffset = TimeSpan.FromSeconds(Math.Max(0, elapsedSeconds))
+                            - _clock.Elapsed;
+                    }
                     if (state.ValLoss is { } valLoss) _valLoss = valLoss;
                     if (state.Step is int curveStep
                         && (_curve.Count == 0 || curveStep > _curve[^1].Step))

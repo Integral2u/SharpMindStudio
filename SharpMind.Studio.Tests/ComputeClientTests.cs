@@ -226,6 +226,25 @@ public sealed class ComputeClientTests
     }
 
     [Fact]
+    public async Task Job_ReadsTrainingMetricsAndElapsed()
+    {
+        var handler = new CaptureHandler(_ => Json(
+            """{"id":"job-2","status":"running","progress":0.5,"step":875,"loss":4.38,"valLoss":4.29,"learningRate":0.000123,"gradNorm":1.25,"tokensPerSecond":912.5,"elapsedSeconds":3600.5}"""));
+        using var http = new HttpClient(handler);
+        var client = new ComputeClient(http);
+
+        ComputeJob job = await client.GetJobAsync(Provider, "job-2");
+
+        Assert.Equal(875, job.Step);
+        Assert.Equal(4.38, job.Loss);
+        Assert.Equal(4.29, job.ValLoss);
+        Assert.Equal(0.000123, job.LearningRate);
+        Assert.Equal(1.25, job.GradNorm);
+        Assert.Equal(912.5, job.TokensPerSecond);
+        Assert.Equal(3600.5, job.ElapsedSeconds);
+    }
+
+    [Fact]
     public async Task Checkpoints_ReadsRetainedStepFoldersAndFiles()
     {
         var handler = new CaptureHandler(_ => Json(

@@ -49,7 +49,11 @@ public sealed record ComputeJob(
     bool? Success,
     string? ExportPath,
     string? AdapterPath,
-    string? Error);
+    string? Error,
+    double? LearningRate = null,
+    double? GradNorm = null,
+    double? TokensPerSecond = null,
+    double? ElapsedSeconds = null);
 
 public sealed class ComputeException : Exception
 {
@@ -656,7 +660,11 @@ public sealed class ComputeClient
                     : null,
             ReadString(root, "exportPath"),
             ReadString(root, "adapterPath"),
-            ReadString(root, "error"));
+            ReadString(root, "error"),
+            ReadDouble(root, "learningRate"),
+            ReadDouble(root, "gradNorm"),
+            ReadDouble(root, "tokensPerSecond"),
+            ReadDouble(root, "elapsedSeconds"));
 
     private static async Task<string> ReadErrorBodyAsync(
         HttpResponseMessage response,

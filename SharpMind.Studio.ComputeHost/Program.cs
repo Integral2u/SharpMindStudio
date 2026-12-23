@@ -408,10 +408,15 @@ app.MapGet("/v1/training/jobs", (TrainingJobManager jobs) => Results.Json(
         job.Step,
         job.Loss,
         job.ValLoss,
+        job.LearningRate,
+        job.GradNorm,
+        job.TokensPerSecond,
+        job.ElapsedSeconds,
         job.Success,
         job.ExportPath,
         job.Error,
         job.CreatedUtc,
+        job.StartedUtc,
         job.FinishedUtc,
     })));
 

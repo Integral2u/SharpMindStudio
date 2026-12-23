@@ -44,6 +44,9 @@ public sealed class TrainingJobState
     public int? Step { get; set; }
     public double? Loss { get; set; }
     public double? ValLoss { get; set; }
+    public double? LearningRate { get; set; }
+    public double? GradNorm { get; set; }
+    public double? TokensPerSecond { get; set; }
     public string? ExportPath { get; set; }
     public string? AdapterPath { get; set; }
     public string? CheckpointDir { get; set; }
@@ -52,5 +55,8 @@ public sealed class TrainingJobState
     public DateTimeOffset CreatedUtc { get; init; } = DateTimeOffset.UtcNow;
     public DateTimeOffset? StartedUtc { get; set; }
     public DateTimeOffset? FinishedUtc { get; set; }
+    public double? ElapsedSeconds => StartedUtc is { } started
+        ? Math.Max(0, ((FinishedUtc ?? DateTimeOffset.UtcNow) - started).TotalSeconds)
+        : null;
     public List<string> Log { get; } = [];
 }

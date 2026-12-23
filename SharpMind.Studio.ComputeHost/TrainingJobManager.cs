@@ -73,6 +73,9 @@ public sealed class TrainingJobManager
             state.Step = step.Step;
             state.Loss = step.Loss;
             state.ValLoss = step.ValLoss is { } value && double.IsFinite(value) ? value : null;
+            state.LearningRate = double.IsFinite(step.LearningRate) ? step.LearningRate : null;
+            state.GradNorm = double.IsFinite(step.GradNorm) ? step.GradNorm : null;
+            state.TokensPerSecond = double.IsFinite(step.TokensPerSecond) ? step.TokensPerSecond : null;
         };
 
         try
@@ -91,6 +94,13 @@ public sealed class TrainingJobManager
                 string? refusal = result.AcceleratorReason;
                 request.Job.Accelerator = null;
                 state.Progress = 0;
+                state.Step = null;
+                state.Loss = null;
+                state.ValLoss = null;
+                state.LearningRate = null;
+                state.GradNorm = null;
+                state.TokensPerSecond = null;
+                state.StartedUtc = DateTimeOffset.UtcNow;
                 result = await RunOnceAsync();
 
                 state.Success = result.Success;
