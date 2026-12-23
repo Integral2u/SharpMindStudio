@@ -46,7 +46,7 @@ dotnet run --project SharpMind.Studio
 ```
 
 In Visual Studio, open **`SharpMind.Studio.slnx`**. `main` builds against the
-published SharpMind 1.1.4 packages, so a clean clone needs no engine checkout.
+published SharpMind 1.1.5 packages, so a clean clone needs no engine checkout.
 
 ```powershell
 dotnet build SharpMind.Studio.slnx -c Debug
@@ -87,13 +87,13 @@ regex, glob and `.gitignore` support without an external program, and the
 opt-in `ssh_run`/`ssh_probe` tools reach saved Compute hosts in-process. Project
 archive/recovery, session moves and per-agent tool-call budgets are included.
 
-GPU training with the `1.1.4.1-gpu` Docker image (`:gpu`) — and Studio 1.1.5
-builds — supports **full from-scratch pretraining and LoRA fine-tuning** for
+GPU training with the `1.1.5-gpu` Docker image (`:gpu`) - and Studio 1.1.5
+builds - supports **full from-scratch pretraining and LoRA fine-tuning** for
 LLaMA/Qwen-style models (RMSNorm + RoPE/NoPE + gated FFN). The original
 `1.1.4-gpu` image and Studio 1.1.4 desktop builds remain LoRA-only for GPU
-training; from-scratch pretraining on those runs on the CPU. GPU inference also
-covers LayerNorm and dense-GELU models, and falls back to the CPU with a reason
-in `/health`.
+training; the `1.1.4.1-gpu` patch added from-scratch training to the Studio
+1.1.4 host. GPU inference also covers LayerNorm and dense-GELU models, and falls
+back to the CPU with a reason in `/health`.
 
 ## Compute hosts
 

@@ -75,10 +75,11 @@ reports what loaded and why inference may have stayed on the CPU:
 
 - An unsupported model or shape stays on the CPU and the reason is reported; it
   does not fail the chat. Inference covers RMSNorm/LayerNorm + gated or dense
-  GELU FFN. In `1.1.4.1-gpu` and later (`:gpu`) GPU training supports **full
+  GELU FFN. In `1.1.5-gpu` and later (`:gpu`) GPU training supports **full
   from-scratch pretraining and LoRA fine-tuning** for RMSNorm + RoPE/NoPE +
-  gated-FFN models; the original `1.1.4-gpu` tag was LoRA fine-tuning only.
-  LayerNorm, MoE, dense-FFN and quantization-aware training stay on the CPU.
+  gated-FFN models; the original `1.1.4-gpu` tag was LoRA fine-tuning only and
+  `1.1.4.1-gpu` was the Studio 1.1.4 patch. LayerNorm, MoE, dense-FFN and
+  quantization-aware training stay on the CPU.
 - `SHARPMIND_ACCELERATOR=auto` applies `ilgpu` to training jobs that do not name
   an accelerator. A job that names one is never overridden.
 - The driver (`libcuda.so.1`) is injected by the container runtime; the image

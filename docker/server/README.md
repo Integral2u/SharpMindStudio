@@ -168,7 +168,7 @@ small CPU inference. Vultr bills a stopped instance until it is destroyed.
 - `SHARPMIND_ACCELERATOR=auto` makes training jobs use the plugin when they do
   not name an accelerator. An explicit job accelerator is never overridden.
 - Inference supports RMSNorm or LayerNorm + RoPE/NoPE + gated or dense GELU FFN,
-  so GPT-2/BERT-style models run on the GPU too. In `1.1.4.1-gpu` and later
+  so GPT-2/BERT-style models run on the GPU too. In `1.1.5-gpu` and later
   (`:gpu`) GPU training supports **full from-scratch pretraining and LoRA
   fine-tuning** for RMSNorm + RoPE/NoPE + gated-FFN models; the original
   `1.1.4-gpu` tag was LoRA fine-tuning only. LayerNorm, MoE, dense-FFN and

@@ -3,7 +3,7 @@ FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 
 # The SharpMind packages come from NuGet. The preview package feed is not
-# copied here: publish the 1.1.4 packages before building the public image.
+# copied here: publish the 1.1.5 packages before building the public image.
 COPY Directory.Build.props Directory.Packages.props SharpMind.References.props ./
 COPY SharpMind.Studio.Core/ SharpMind.Studio.Core/
 COPY SharpMind.Studio/ SharpMind.Studio/
@@ -15,8 +15,8 @@ RUN dotnet publish SharpMind.Studio/SharpMind.Studio.csproj \
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 WORKDIR /app
 
-ARG SHARPMIND_VERSION=1.1.4
-ARG SHARPMIND_REVISION=2e4984a
+ARG SHARPMIND_VERSION=1.1.5
+ARG SHARPMIND_REVISION=46560b4
 LABEL org.opencontainers.image.title="SharpMind Studio" \
       org.opencontainers.image.description="SharpMind Studio web app." \
       org.opencontainers.image.version="${SHARPMIND_VERSION}" \

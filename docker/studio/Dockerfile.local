@@ -24,8 +24,8 @@ RUN dotnet publish /src/SharpMind.Studio/SharpMind.Studio/SharpMind.Studio.cspro
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 WORKDIR /app
 
-ARG SHARPMIND_VERSION=1.1.4
-ARG SHARPMIND_REVISION=2e4984a
+ARG SHARPMIND_VERSION=1.1.5
+ARG SHARPMIND_REVISION=46560b4
 LABEL org.opencontainers.image.title="SharpMind Studio" \
       org.opencontainers.image.description="SharpMind Studio web app." \
       org.opencontainers.image.version="${SHARPMIND_VERSION}" \

@@ -6,12 +6,14 @@
 | `docker/studio` | Studio web app only | Preview; local-source build works, package build after NuGet publish |
 | `docker/compute` | Compute API only | Preview; local Docker and Runpod instructions included |
 
-Published combined images: `integral2u/sharpmind-server:1.1.4` (CPU),
-`:gpu` (current GPU tag), `:1.1.4-gpu` (original 1.1.4 GPU tag) and
-`:1.1.4.1-gpu` (GPU patch: Studio 1.1.4 host with `SharpMind.GPU` from the
-1.1.5 cycle for full from-scratch GPU training). The separate Compute host
-image is published as `integral2u/sharpmind-compute:1.1.4` / `:latest` and
-built locally from `docker/compute` as `sharpmind-compute:local`.
+Published combined images: `integral2u/sharpmind-server:1.1.5` (CPU) and
+`integral2u/sharpmind-server:1.1.5-gpu` (also moved to the floating `:gpu` tag;
+full from-scratch and LoRA GPU training on Studio 1.1.5 + SharpMind 1.1.5).
+Older tags remain available: `:1.1.4`, `:1.1.4-gpu` (original LoRA-only GPU
+tag) and `:1.1.4.1-gpu` (GPU patch on the Studio 1.1.4 host). The separate
+Compute host image is published as `integral2u/sharpmind-compute:1.1.5` /
+`:latest`; older `:1.1.4` remains available, and the image can be built locally
+from `docker/compute` as `sharpmind-compute:local`.
 
 All are plain Docker images, so they run on local Docker or any host that
 provides a Docker daemon. The combined `server` image is the one to use for a
@@ -64,14 +66,16 @@ default. The combined image does both behind the same volume.
 - `/health` reports the plugin, its backend (`CUDA · cuBLAS` / `OpenCL`) and the
   reason for any CPU fallback.
 - Inference supports RMSNorm or LayerNorm + RoPE/NoPE + gated or dense GELU FFN.
-  In `1.1.4.1-gpu` and later (`:gpu`) GPU training supports **full from-scratch
+  In `1.1.5-gpu` and later (`:gpu`) GPU training supports **full from-scratch
   pretraining and LoRA fine-tuning** for RMSNorm + RoPE/NoPE + gated-FFN models;
-  the original `1.1.4-gpu` image was LoRA fine-tuning only. LayerNorm, MoE,
-  dense-FFN and quantization-aware training still run on the CPU engine.
+  the original `1.1.4-gpu` image was LoRA fine-tuning only. The `1.1.4.1-gpu`
+  patch added full training to the Studio 1.1.4 host; `1.1.5-gpu` is the first
+  full Studio 1.1.5 GPU release. LayerNorm, MoE, dense-FFN and
+  quantization-aware training still run on the CPU engine.
 
 ## Build order
 
-1. For public/CI images, publish the six SharpMind 1.1.4 packages.
+1. For public/CI images, publish the six SharpMind 1.1.5 packages.
 2. Build `docker/studio` or the combined `docker/server`.
 3. Build `docker/compute` for API-only workers.
 4. Test the CPU image first, then the GPU image on a GPU host such as Runpod or

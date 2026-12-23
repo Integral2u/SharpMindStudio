@@ -24,9 +24,9 @@ RUN dotnet publish /src/SharpMind.Studio/SharpMind.Studio.ComputeHost/SharpMind.
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 WORKDIR /app
 
-ARG SHARPMIND_VERSION=1.1.4
-ARG SHARPMIND_REVISION=2e4984a
-ARG SHARPMIND_CORE_REVISION=e7acce9
+ARG SHARPMIND_VERSION=1.1.5
+ARG SHARPMIND_REVISION=46560b4
+ARG SHARPMIND_CORE_REVISION=80d597a
 LABEL org.opencontainers.image.title="SharpMind Compute Host" \
       org.opencontainers.image.description="SharpMind Compute host API for inference and training jobs." \
       org.opencontainers.image.version="${SHARPMIND_VERSION}" \

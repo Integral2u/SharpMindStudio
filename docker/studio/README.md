@@ -6,7 +6,7 @@ Always Free, AWS Free Tier, SnapDeploy) and the persistent-data rules.
 
 ## Build
 
-The project references the SharpMind NuGet packages, so publish the 1.1.4
+The project references the SharpMind NuGet packages, so publish the 1.1.5
 packages (or point the build at a local feed) before building the image.
 
 ```powershell
