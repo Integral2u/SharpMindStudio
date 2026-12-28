@@ -116,9 +116,13 @@
                 <select class="input" value="@_draft.Cache" @onchange="e => Update(v => v with { Cache = Text(e) })">
                     @foreach (CacheOption option in Caches)
                     {
-                        <option value="@option.Name">@option.Name</option>
+                        <option value="@option.Name">@CacheLabel(option.Name)</option>
                     }
                 </select>
+                @if (IsF16Cache(_draft.Cache))
+                {
+                    <div class="small faint">F16 halves KV memory; speed is model-dependent and f16 rounding can change greedy output at logit ties. KVCacherBuilder (f32) stays the default.</div>
+                }
             </div>
             <div class="field">
                 <label class="field-label">Repetition penalty</label>
@@ -473,6 +477,12 @@
 
     private static float? Float(ChangeEventArgs args) =>
         float.TryParse(args.Value?.ToString(), out float value) ? value : null;
+
+    private static bool IsF16Cache(string? cache) =>
+        string.Equals(cache, "F16KVCacherBuilder", StringComparison.OrdinalIgnoreCase);
+
+    private static string CacheLabel(string? cache) =>
+        IsF16Cache(cache) ? "F16KVCacherBuilder (opt-in f16)" : cache ?? "";
 
     private static string Mb(long bytes) => $"{bytes / (1024.0 * 1024.0):N0} MB";
 }

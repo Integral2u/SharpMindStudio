@@ -180,6 +180,11 @@ small CPU inference. Vultr bills a stopped instance until it is destroyed.
 
 - The token is required for every API call; `/health` is open.
 - The Studio UI and API are separate ports; both must be exposed.
+- Optional prompt-lookup drafting is off by default. Enable it per chat request
+  with `prompt_lookup` / `prompt_lookup_draft`, or set a host default with
+  `SHARPMIND_PROMPT_LOOKUP=true` (6 tokens) or
+  `SHARPMIND_PROMPT_LOOKUP_DRAFT=<1-16>`; `SHARPMIND_THREADS` caps CPU compute
+  threads at engine startup.
 - Data, models, chats, jobs and training output live under `/data/SharpMind`.
   Keep the volume attached to survive a pod restart.
 - The Runpod HTTP proxy has a 100-second response timeout; training jobs return

@@ -177,10 +177,30 @@ public sealed class TunePlannerTests
     {
         var model = Model();
         long f32 = TunePlanner.EstimateKvBytes(model, "KVCacherBuilder", 4096);
+        long f16 = TunePlanner.EstimateKvBytes(model, "F16KVCacherBuilder", 4096);
         long int8 = TunePlanner.EstimateKvBytes(model, "Int8KVCacherBuilder", 4096);
 
-        Assert.True(f32 > int8);
+        Assert.True(f32 > f16);
+        Assert.Equal(f32 / 2, f16);
         Assert.Equal(f32 / 4, int8);
+    }
+
+    [Fact]
+    public void BuilderCatalog_ExposesF16CacheWhenTheEngineProvidesIt()
+    {
+        BuilderCatalogResult builders = BuilderCatalog.Discover(pluginsFolder: null);
+
+        Assert.Contains(builders.Caches, option =>
+            option.Name == "KVCacherBuilder" &&
+            option.Type == typeof(SharpMind.Model.KVCacherBuilder));
+        Type? f16Type = Type.GetType("SharpMind.Model.F16KVCacherBuilder, SharpMind.Model");
+        if (f16Type is not null)
+        {
+            Assert.Contains(builders.Caches, option =>
+                option.Name == "F16KVCacherBuilder" &&
+                option.Type == f16Type &&
+                !option.IsPlugin);
+        }
     }
 }
 

@@ -155,6 +155,8 @@ public sealed class ComputeClient
         float? temperature = null,
         float? topP = null,
         int? maxTokens = null,
+        bool? promptLookup = null,
+        int? promptLookupDraft = null,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         if (!provider.IsUsable)
@@ -169,6 +171,8 @@ public sealed class ComputeClient
         if (temperature is { } temperatureValue) body["temperature"] = temperatureValue;
         if (topP is { } topPValue) body["top_p"] = topPValue;
         if (maxTokens is int limit && limit > 0) body["max_tokens"] = limit;
+        if (promptLookup is { } lookup) body["prompt_lookup"] = lookup;
+        if (promptLookupDraft is { } draft) body["prompt_lookup_draft"] = draft;
 
         using var content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json");
         using HttpResponseMessage response = await SendAsync(

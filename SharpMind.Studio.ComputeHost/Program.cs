@@ -83,6 +83,7 @@ app.MapGet("/health", (
     dataRoot = options.DataRoot,
     modelsFolder = options.ModelsFolder,
     filesFolder = options.FilesFolder,
+    promptLookupDraft = options.PromptLookupDraft,
     runningJobs = jobs.List().Count(job => job.Status == "running"),
     accelerators = accelerators.Plugins.Select(plugin => new
     {

@@ -8,6 +8,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **SharpMind 1.1.6 engine handoff support.** Studio now exposes the opt-in
+  `F16KVCacherBuilder` when the loaded SharpMind engine provides it (the
+  cache planner estimates f16 at 2 bytes per element), while keeping
+  `KVCacherBuilder`/f32 as the default and labelling f16's memory/accuracy
+  tradeoff in the profile and tune editors. The Studio Compute host now
+  supports SharpMind prompt-lookup drafting: optional per-request
+  `prompt_lookup` / `prompt_lookup_draft` fields, host defaults via
+  `SHARPMIND_PROMPT_LOOKUP=true` (6 tokens) or
+  `SHARPMIND_PROMPT_LOOKUP_DRAFT=<1-16>`, and Studio remote chat forwards a
+  session's prompt-lookup override. Both features are off by default and
+  output remains identical when drafting is enabled. Existing Studio chat
+  already exposed prompt lookup, and Studio had no hybrid/recurrent
+  `--no-chat-batching` workaround to remove now that 1.1.6 batches those
+  models; `SHARPMIND_THREADS` is inherited automatically by the engine's CPU
+  thread budget.
+
 - **Reusable eval suites for training and any packaged model.** Training now has
   an **Evals** tab and every finished run has an **Eval** action. Suites are
   generic JSON/JSONL manifests supporting generation tasks (contains, exact,

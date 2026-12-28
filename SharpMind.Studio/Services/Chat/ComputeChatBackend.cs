@@ -78,6 +78,9 @@ public sealed class ComputeChatBackend(
         var lastNotify = TimeSpan.Zero;
         int? promptTokens = null;
         int? completionTokens = null;
+        int? promptLookup = document.Overrides.PromptLookupDraft;
+        bool? promptLookupEnabled = promptLookup is null ? null : promptLookup > 0;
+        int? promptLookupDraft = promptLookup is > 0 ? promptLookup : null;
 
         await foreach (ComputeStreamEvent entry in compute.Client.StreamChatAsync(
             provider,
@@ -86,6 +89,8 @@ public sealed class ComputeChatBackend(
             document.Overrides.Temperature,
             document.Overrides.TopP,
             document.Overrides.MaxNewTokens,
+            promptLookupEnabled,
+            promptLookupDraft,
             cancellationToken).WithCancellation(cancellationToken).ConfigureAwait(false))
         {
             if (!string.IsNullOrWhiteSpace(entry.Error))

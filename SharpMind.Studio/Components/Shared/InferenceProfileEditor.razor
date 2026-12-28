@@ -23,9 +23,13 @@
                 @if (AllowInherit) { <option value="">Inherit</option> }
                 @foreach (var option in Caches)
                 {
-                    <option value="@option.Name">@option.Name</option>
+                    <option value="@option.Name">@CacheLabel(option.Name)</option>
                 }
             </select>
+            @if (IsF16Cache(Value.Cache ?? Effective?.Cache))
+            {
+                <div class="small faint">F16 is opt-in: it halves KV memory (2 bytes per element). Speed is model-dependent, and f16 rounding can change greedy output at logit ties; KVCacherBuilder (f32) stays the default.</div>
+            }
             <div class="small faint editor-source">@SourceLabel("Cache")</div>
         </div>
 
@@ -365,6 +369,12 @@
         false => "false",
         _ => "",
     };
+
+    private static bool IsF16Cache(string? cache) =>
+        string.Equals(cache, "F16KVCacherBuilder", StringComparison.OrdinalIgnoreCase);
+
+    private static string CacheLabel(string? cache) =>
+        IsF16Cache(cache) ? "F16KVCacherBuilder (opt-in f16)" : cache ?? "";
 
     private string SourceLabel(string name)
     {

@@ -30,6 +30,11 @@ public static class BuilderCatalog
             new("PagedKVCacherBuilder", typeof(PagedKVCacherBuilder), false),
             new("QuantizedKVCacherBuilder", typeof(QuantizedKVCacherBuilder), false),
         };
+        // F16 KV is an opt-in engine 1.1.6 cache. Probe by name so Studio keeps
+        // building against published 1.1.5 packages and exposes it as soon as
+        // the host runs the newer engine assembly.
+        if (TryCreateBuiltInCache("F16KVCacherBuilder") is { } f16)
+            caches.Insert(1, f16);
         var generators = new List<GeneratorOption>
         {
             new("StandardGeneratorBuilder", typeof(StandardGeneratorBuilder<>), null, false),
@@ -94,5 +99,16 @@ public static class BuilderCatalog
         }
 
         return new(generators, caches, warnings);
+    }
+
+    private static CacheOption? TryCreateBuiltInCache(string name)
+    {
+        Type? type = typeof(KVCacherBuilder).Assembly.GetType(
+            "SharpMind.Model." + name, throwOnError: false);
+        if (type is null || !type.IsClass || type.IsAbstract ||
+            type.GetConstructor(Type.EmptyTypes) is null ||
+            !typeof(IKVCacheBuilder).IsAssignableFrom(type))
+            return null;
+        return new CacheOption(name, type, false);
     }
 }

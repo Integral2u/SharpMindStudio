@@ -4,6 +4,7 @@ using SharpMind.Inference;
 using SharpMind.Inference.Chat;
 using SharpMind.Model.Config;
 using SharpMind.Studio.Core.Chat;
+using SharpMind.Studio.Core.Compute;
 using SharpMind.Studio.Core.Inference;
 
 namespace SharpMind.Studio.ComputeHost;
@@ -90,6 +91,8 @@ public sealed class ModelRuntime : IAsyncDisposable
             session.MaxNewTokens = Math.Max(1, request.TokenLimit ?? 512);
             session.Temperature = request.Temperature ?? 0.7f;
             session.TopP = request.TopP ?? 0.9f;
+            session.PromptLookupDraft = _options.ResolvePromptLookupDraft(
+                request.PromptLookup, request.PromptLookupDraft);
 
             ChatCompletionMessage? last = request.Messages.LastOrDefault();
             if (last is not null && last.Role.Equals("user", StringComparison.OrdinalIgnoreCase))

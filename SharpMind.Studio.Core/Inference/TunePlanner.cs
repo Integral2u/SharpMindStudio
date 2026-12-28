@@ -220,7 +220,7 @@ public static class TunePlanner
     }
     public static long EstimateKvBytes(ModelDescriptor model, string cache, int contextTokens)
     {
-        int bytesPerElement = cache == "Int8KVCacherBuilder" ? 1 : 4;
+        int bytesPerElement = KvBytesPerElement(cache);
         int layers = LogicalLayerCount(model);
         (int kvLayers, int recurrentSlots) = CacheSlots(model, layers);
         long kv = (long)kvLayers *
@@ -230,6 +230,14 @@ public static class TunePlanner
                Math.Max(0, contextTokens);
         return kv + (long)recurrentSlots * Math.Max(0, model.RecurrentStateBytesPerSlot);
     }
+
+    private static int KvBytesPerElement(string cache) =>
+        cache.Trim().ToLowerInvariant() switch
+        {
+            "int8kvcacherbuilder" => 1,
+            "f16kvcacherbuilder" => 2,
+            _ => 4,
+        };
 
     private static int LogicalLayerCount(ModelDescriptor model) => Math.Max(1,
         model.NumLogicalLayers > 0

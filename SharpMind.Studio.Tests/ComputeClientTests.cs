@@ -99,7 +99,9 @@ public sealed class ComputeClientTests
             [new JsonObject { ["role"] = "user", ["content"] = "hi" }],
             temperature: 0.5f,
             topP: 0.9f,
-            maxTokens: 16))
+            maxTokens: 16,
+            promptLookup: true,
+            promptLookupDraft: 6))
         {
             events.Add(entry);
         }
@@ -111,6 +113,22 @@ public sealed class ComputeClientTests
         Assert.Equal("http://127.0.0.1:8080/v1/chat/completions", handler.LastUri);
         Assert.Contains("\"max_tokens\":16", handler.LastBody);
         Assert.Contains("\"top_p\"", handler.LastBody ?? "");
+        Assert.Contains("\"prompt_lookup\":true", handler.LastBody);
+        Assert.Contains("\"prompt_lookup_draft\":6", handler.LastBody);
+    }
+
+    [Fact]
+    public void PromptLookup_ResolvesHostDefaultsAndPerRequestOverrides()
+    {
+        Assert.Equal(0, PromptLookupPolicy.Resolve(0, null, null));
+        Assert.Equal(6, PromptLookupPolicy.Resolve(0, true, null));
+        Assert.Equal(8, PromptLookupPolicy.Resolve(8, null, null));
+        Assert.Equal(8, PromptLookupPolicy.Resolve(8, true, null));
+        Assert.Equal(0, PromptLookupPolicy.Resolve(8, false, null));
+        Assert.Equal(0, PromptLookupPolicy.Resolve(8, false, 10));
+        Assert.Equal(4, PromptLookupPolicy.Resolve(8, null, 4));
+        Assert.Equal(0, PromptLookupPolicy.Resolve(8, null, 0));
+        Assert.Equal(16, PromptLookupPolicy.Resolve(8, null, 99));
     }
 
     [Fact]

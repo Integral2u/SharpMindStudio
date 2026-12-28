@@ -61,6 +61,9 @@ curl.exe -X PUT "http://127.0.0.1:8080/v1/models/tinystories.smm?activate=true" 
 | `SHARPMIND_PLUGINS` | Plugin/accelerator folder (default `/app/plugins`) |
 | `SHARPMIND_ACCELERATOR` | Default training accelerator: `auto`, `ilgpu`, or `CPU`/blank |
 | `SHARPMIND_INFERENCE_ACCELERATOR` | Inference accelerator: `auto`/blank tries plugins, `CPU` disables them |
+| `SHARPMIND_PROMPT_LOOKUP` | Set `true` to enable prompt-lookup drafting by default (6 tokens); off unless set |
+| `SHARPMIND_PROMPT_LOOKUP_DRAFT` | Default prompt-lookup draft length `1-16`, or `0` for off; overrides `SHARPMIND_PROMPT_LOOKUP` |
+| `SHARPMIND_THREADS` | Optional CPU compute-thread cap (`1..logical processors`, read by the engine at startup) |
 | `ASPNETCORE_URLS` | Bind address; the image uses `http://0.0.0.0:8080` |
 
 ## GPU plugin
@@ -225,6 +228,11 @@ Invoke-RestMethod "$base/v1/chat/completions" `
 `curl.exe` works too, but pass JSON from a file (`--data-binary "@chat.json"`);
 PowerShell does not strip the backslashes in an inline `-d "{\"a\":1}"`
 argument.
+
+Chat requests also accept the optional SharpMind extensions `prompt_lookup`
+(`true`/`false`) and `prompt_lookup_draft` (`1-16`); host defaults are
+`SHARPMIND_PROMPT_LOOKUP=true` (6 tokens) and `SHARPMIND_PROMPT_LOOKUP_DRAFT`.
+Drafting is off by default and leaves generated output unchanged.
 
 ### 6. Upload a dataset and train
 

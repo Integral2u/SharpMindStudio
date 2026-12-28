@@ -21,6 +21,14 @@ public sealed class ChatCompletionRequest
     [System.Text.Json.Serialization.JsonPropertyName("max_completion_tokens")]
     public int? MaxCompletionTokens { get; set; }
 
+    /// <summary>SharpMind extension: prompt-lookup drafting for this request; null keeps the host default.</summary>
+    [System.Text.Json.Serialization.JsonPropertyName("prompt_lookup")]
+    public bool? PromptLookup { get; set; }
+
+    /// <summary>SharpMind extension: prompt-lookup draft length, 1..16; null keeps the host default.</summary>
+    [System.Text.Json.Serialization.JsonPropertyName("prompt_lookup_draft")]
+    public int? PromptLookupDraft { get; set; }
+
     public int? TokenLimit => MaxTokens ?? MaxCompletionTokens;
 }
 

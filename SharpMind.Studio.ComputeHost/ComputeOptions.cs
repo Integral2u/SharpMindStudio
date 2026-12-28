@@ -1,3 +1,4 @@
+using SharpMind.Studio.Core.Compute;
 using SharpMind.Studio.Core.Storage;
 
 namespace SharpMind.Studio.ComputeHost;
@@ -31,6 +32,17 @@ public sealed class ComputeOptions
     /// </summary>
     public bool AcceleratorFallback { get; init; } = true;
 
+    /// <summary>
+    /// Default prompt-lookup draft length for chat completions: 0 disables it,
+    /// 1..16 enables drafting. Set with SHARPMIND_PROMPT_LOOKUP=true (6) or
+    /// SHARPMIND_PROMPT_LOOKUP_DRAFT=&lt;n&gt;. Per-request prompt_lookup /
+    /// prompt_lookup_draft fields override this default.
+    /// </summary>
+    public int PromptLookupDraft { get; init; }
+
+    public int ResolvePromptLookupDraft(bool? requestEnabled, int? requestDraft) =>
+        PromptLookupPolicy.Resolve(PromptLookupDraft, requestEnabled, requestDraft);
+
     /// <summary>Uploaded datasets and other job inputs live here.</summary>
     public string FilesFolder => Path.Combine(DataRoot, "Files");
 
@@ -58,6 +70,13 @@ public sealed class ComputeOptions
                     .FirstOrDefault();
         }
 
+        int promptLookupDraft = 0;
+        if (int.TryParse(Env("SHARPMIND_PROMPT_LOOKUP_DRAFT"), out int parsedLookup))
+            promptLookupDraft = Math.Clamp(parsedLookup, 0, PromptLookupPolicy.MaxDraft);
+        else if (string.Equals(
+                     Env("SHARPMIND_PROMPT_LOOKUP"), "true", StringComparison.OrdinalIgnoreCase))
+            promptLookupDraft = PromptLookupPolicy.DefaultDraftWhenEnabled;
+
         return new ComputeOptions
         {
             Token = Env("SHARPMIND_TOKEN") ?? "",
@@ -71,6 +90,7 @@ public sealed class ComputeOptions
             InferenceAccelerator = Env("SHARPMIND_INFERENCE_ACCELERATOR"),
             AcceleratorFallback = !string.Equals(
                 Env("SHARPMIND_ACCELERATOR_FALLBACK"), "false", StringComparison.OrdinalIgnoreCase),
+            PromptLookupDraft = promptLookupDraft,
         };
     }
 
