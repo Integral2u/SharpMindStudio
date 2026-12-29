@@ -45,7 +45,7 @@
         <a href="wiki/troubleshooting.html">Troubleshooting</a>
     </nav>
     <div class="sidebar-foot">
-        <span class="pill"><span class="dot"></span> 1.1.4</span>
+        <span class="pill"><span class="dot"></span> 1.1.6</span>
         <span>Local-first.<br />GPU when you need it.</span>
         <a class="github-link" href="https://github.com/Integral2u/SharpMindStudio">github.com/Integral2u/SharpMindStudio</a>
     </div>
@@ -57,13 +57,13 @@
         <div class="orb b"></div>
         <div class="wrap hero-grid">
             <div>
-                <span class="eyebrow">SharpMind Studio · 1.1.4</span>
+                <span class="eyebrow">SharpMind Studio · 1.1.6</span>
                 <h1>Your models.<br /><span>Your machine. Or a GPU you rent for an hour.</span></h1>
                 <p>
-                    One workbench for chatting, building datasets, fine-tuning with LoRA, and
-                    running models. Start on this PC. Add a SharpMind Compute host on Runpod or
-                    Vultr when the job needs more memory — and keep the same workflow, token and
-                    data layout.
+                    One workbench for chatting, building datasets, pretraining, fine-tuning with
+                    LoRA or SFT, evaluating models, and running them. Start on this PC. Add a
+                    SharpMind Compute host on Runpod or Vultr when the job needs more memory -
+                    and keep the same workflow, token and data layout.
                 </p>
                 <div class="hero-actions">
                     <a class="button primary" href="https://apps.microsoft.com/detail/9n792cx03gtv">Download on Microsoft Store</a>
@@ -74,7 +74,7 @@
                 <div class="chips">
                     <span class="chip"><b>Local</b> · your weights</span>
                     <span class="chip"><b>Work</b> · softshell + Vault</span>
-                    <span class="chip"><b>LoRA</b> · GPU fine-tuning</span>
+                    <span class="chip"><b>GPU</b> · pretrain, LoRA, SFT</span>
                     <span class="chip"><b>Runpod</b> · API deploy</span>
                     <span class="chip"><b>Vultr</b> · SSH setup</span>
                     <span class="chip"><b>HuggingFace</b> · GGUF</span>
@@ -174,7 +174,7 @@
                         <span class="brief-num">01</span>
                         <div>
                             <h3>Build</h3>
-                            <p>Data Factory, pretraining, LoRA fine-tuning and SFT — with checkpoints, validation and a promotion exam.</p>
+                            <p>Data Factory, pretraining, LoRA and SFT - with checkpoints, validation, a promotion exam and reusable eval suites.</p>
                         </div>
                     </div>
                     <div class="brief-item">
@@ -211,8 +211,8 @@
                 <article class="feature">
                     <div class="icon">01</div>
                     <h3>Train, on the right device</h3>
-                    <p>From-scratch pretraining stays on the CPU. LoRA fine-tuning and instruction tuning run on an NVIDIA GPU when the base model fits the engine.</p>
-                    <span class="tag">pretrain · LoRA · SFT · CPU fallback</span>
+                    <p>From-scratch pretraining, LoRA fine-tuning and SFT run on the CPU, or on an NVIDIA GPU for supported dense RMSNorm/RoPE/gated-FFN models. Unsupported shapes fall back to the CPU with a reason.</p>
+                    <span class="tag">pretrain · LoRA · SFT · evals · CPU fallback</span>
                 </article>
                 <article class="feature">
                     <div class="icon">02</div>
@@ -263,7 +263,7 @@
                      alt="SharpMind Studio chat view: a local Qwen2 0.5B model answers a story prompt, with tools ok and 14.10 tokens per second in the header."
                      loading="lazy" />
                 <figcaption>
-                    <span>Version 1.1.4 · local Qwen2 0.5B instruct, chat view.</span>
+                    <span>Version 1.1.6 · local Qwen2 0.5B instruct, chat view.</span>
                     <a href="wiki/inference.html">Models &amp; chat guide →</a>
                 </figcaption>
             </figure>
@@ -273,20 +273,22 @@
     <section class="section">
         <div class="wrap split">
             <div>
-                <span class="eyebrow">GPU fine-tuning</span>
+                <span class="eyebrow">GPU training</span>
                 <h2 style="margin:.6rem 0 .7rem;font-size:clamp(1.8rem,3vw,2.6rem);letter-spacing:-.035em;">
-                    LoRA on a rented GPU.<br />The model stays portable.
+                    Pretrain, LoRA and SFT on a rented GPU.<br />The model stays portable.
                 </h2>
                 <p style="color:var(--muted);margin:0 0 1rem;">
-                    The GPU engine trains adapters, not whole weights. Upload a packaged
-                    <span class="mono">.smm</span> base with the job, train on the host, then
-                    download a merged model or an adapter back to this PC. No data leaves except
-                    the job you explicitly send.
+                    The GPU engine trains full models for supported dense shapes as well as
+                    adapters. Pretrain from scratch, upload a packaged
+                    <span class="mono">.smm</span> base for LoRA/SFT, then download a merged
+                    model or an adapter back to this PC. No data leaves except the job you
+                    explicitly send.
                 </p>
                 <ul class="checklist">
-                    <li>LLaMA/Qwen-style base: RMSNorm, RoPE or NoPE, gated FFN.</li>
-                    <li>From-scratch pretraining and MoE bases stay on the CPU.</li>
-                    <li>An unsupported base is refused with a reason, then retried on the CPU.</li>
+                    <li>LLaMA/Qwen-style dense model: RMSNorm, RoPE or NoPE, gated FFN (SwiGLU/GeGLU).</li>
+                    <li>Full-model pretraining and LoRA/SFT use the same optimizer path as the CPU engine.</li>
+                    <li>LayerNorm, MoE, dense FFN, QAT, untied heads and Q/K norms stay on the CPU.</li>
+                    <li>An unsupported shape is refused with a reason, then retried on the CPU.</li>
                     <li>Inference also covers LayerNorm and dense-GELU models.</li>
                 </ul>
                 <div class="badge-row">
@@ -329,7 +331,7 @@ to fail instead.</pre>
                 <article class="mode-card">
                     <span class="badge">LOCAL</span>
                     <h3>On this PC</h3>
-                    <p>Full privacy and zero token cost. Run a packaged model or convert a GGUF. Pretraining works on the CPU.</p>
+                    <p>Full privacy and zero token cost. Run a packaged model or convert a GGUF. Training works on the CPU, or on a supported NVIDIA GPU.</p>
                 </article>
                 <article class="mode-card">
                     <span class="badge">LOCAL DOCKER</span>
@@ -389,7 +391,7 @@ to fail instead.</pre>
         <div class="wrap quick">
             <div>
                 <span class="eyebrow">Build from source</span>
-                <h2 style="margin:.6rem 0 .7rem;font-size:clamp(1.8rem,3vw,2.5rem);letter-spacing:-.035em;">1.1.4, from source.</h2>
+                <h2 style="margin:.6rem 0 .7rem;font-size:clamp(1.8rem,3vw,2.5rem);letter-spacing:-.035em;">1.1.6, from source.</h2>
                 <p style="color:var(--muted);margin:0 0 1rem;">
                     The repository is the source of truth. Build, test and run the Studio locally;
                     publish your own server image when you are ready to use a host.
@@ -415,7 +417,7 @@ http://127.0.0.1:5117
 
     <footer>
         <div class="wrap">
-            <span>SharpMind Studio · 1.1.4 · local-first</span>
+            <span>SharpMind Studio · 1.1.6 · local-first</span>
             <span><a href="wiki/index.html">Wiki</a> · <a href="wiki/providers.html">Providers</a> · <a href="wiki/privacy.html">Privacy</a> · <a href="https://github.com/Integral2u/SharpMindStudio">GitHub</a></span>
         </div>
     </footer>

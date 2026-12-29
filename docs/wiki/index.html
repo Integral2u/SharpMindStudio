@@ -48,7 +48,7 @@
         <a href="privacy.html">Privacy</a>
     </nav>
     <div class="sidebar-foot">
-        <span class="pill"><span class="dot"></span> 1.1.4</span>
+        <span class="pill"><span class="dot"></span> 1.1.6</span>
         <span>Local-first.<br />GPU when you need it.</span>
         <a class="github-link" href="https://github.com/Integral2u/SharpMindStudio">github.com/Integral2u/SharpMindStudio</a>
     </div>
@@ -62,7 +62,7 @@
             <h1>Set up SharpMind anywhere.</h1>
             <p class="lead">
                 The same Studio, the same model format, four places to run it. Start with the
-                machine in front of you; add a GPU host when a fine-tune needs more memory.
+                machine in front of you; add a GPU host when a training run needs more memory.
                 Every guide includes the errors you are likely to see and what they mean.
             </p>
             <div class="hero-actions">
@@ -164,9 +164,9 @@
                 </a>
                 <a class="guide-card" href="training.html">
                     <span class="kicker">Train</span>
-                    <h3>Pretrain, LoRA and SFT</h3>
-                    <p>Which jobs use the GPU, which stay on the CPU, and why a LayerNorm base falls back.</p>
-                    <span class="meta">GPU fine-tuning: LoRA only</span>
+                    <h3>Pretrain, LoRA, SFT and evals</h3>
+                    <p>Run full pretraining, LoRA and SFT on CPU or a supported GPU, plus reusable eval suites for any packaged model.</p>
+                    <span class="meta">GPU pretraining, LoRA and SFT</span>
                 </a>
                 <a class="guide-card" href="troubleshooting.html">
                     <span class="kicker">Errors</span>
@@ -216,11 +216,12 @@
                     <tbody>
                         <tr><td>Chat with a packaged model</td><td>Yes</td><td>Yes</td><td>One active model per process on a host.</td></tr>
                         <tr><td>OpenAI-style API</td><td>—</td><td>Yes</td><td>Bearer token; <span class="mono">/v1/chat/completions</span>, models, files, training jobs.</td></tr>
-                        <tr><td>Pretrain from scratch</td><td>Yes (CPU)</td><td>Yes (CPU)</td><td>The GPU engine refuses whole-weight training by design.</td></tr>
+                        <tr><td>Pretrain from scratch</td><td>Yes (CPU, or a supported local/GPU model)</td><td>Yes (GPU or CPU)</td><td>Full-model GPU training covers dense RMSNorm + RoPE/NoPE + gated-FFN (SwiGLU/GeGLU) models; other shapes stay on CPU.</td></tr>
 <tr><td>Layer importance lab</td><td>Yes</td><td>-</td><td>Model-agnostic per-block attention/FFN ablation with activation RMS and loss deltas; source builds.</td></tr>
 <tr><td>LFM3-VL image input</td><td>Yes</td><td>-</td><td>Attach an image in Chat when the vision <span class="mono">mmproj</span> is next to the model; the native tower and 2x2 merge projector describe it. Source builds.</td></tr>
                         <tr><td>LoRA fine-tune</td><td>Yes (GPU or CPU)</td><td>Yes (GPU or CPU)</td><td>GPU needs RMSNorm + RoPE/NoPE + gated FFN; otherwise the CPU retry runs.</td></tr>
                         <tr><td>SFT (assistant-only loss)</td><td>Yes (GPU or CPU)</td><td>Yes (GPU or CPU)</td><td>Chat JSONL; the base supplies the tokenizer and template.</td></tr>
+                        <tr><td>Eval suites</td><td>Yes (Studio)</td><td>Evaluate exported model in Studio</td><td>Generation, multiple-choice and perplexity tasks; JSON and Markdown reports.</td></tr>
                         <tr><td>GPU inference</td><td>With a supported local GPU</td><td>Yes (GPU or CPU)</td><td>Also covers LayerNorm and dense-GELU models.</td></tr>
                         <tr><td>Local chat artifacts</td><td>Send / render / mic</td><td>Not yet</td><td>Images, audio, files and code. LFM3-Audio microphone and audio attachments transcribe locally.</td></tr>
                         <tr><td>LFM3 text (13 conv / 5 SWA / 6 global)</td><td>Smoke</td><td>Smoke</td><td>Layer map, per-head gate and templated chat validated; broad quality pending.</td></tr>
@@ -230,17 +231,13 @@
                 </table>
             </div>
             <div class="callout">
-                <strong>1.1.4 focus:</strong> local low-bit 1-bit/ternary and IQ quantized models,
-                Ouro / Nanbeige / SenseNova-Loop looped models with partial loops and
-                two-stream mHC, speech routing through SpeechModel, plugin secrets in the
-                Vault, Company mode with templates, git repositories, Builder chat and
-                post updates, SharpMind Arcade, the paid Studio plans with the native
-                in-app plan picker and Work chat limits, retained compute checkpoints
-                with remote resume, and automatic discovery and preview of tool-written
-                company artifacts.
+                <strong>1.1.6 focus:</strong> reusable eval suites for any packaged model, full-model
+                GPU pretraining and LoRA/SFT from 1.1.5, faster CPU prefill and decode, opt-in
+                f16 KV cache, prompt-lookup drafting on local and Compute-host paths, batched
+                hybrid/recurrent models, and stricter training safety guards.
             </div>
             <div class="callout warn">
-                <strong>Version 1.1.4.</strong> The repository is the source of truth. The
+                <strong>Version 1.1.6.</strong> The repository is the source of truth. The
                 server image contract is stable; later releases may still adjust screens or
                 flags.
             </div>
@@ -270,7 +267,7 @@
 
     <footer>
         <div class="wrap">
-            <span>SharpMind Studio · 1.1.4</span>
+            <span>SharpMind Studio · 1.1.6</span>
             <span><a href="../index.html">Home</a> · <a href="providers.html">Providers</a> · <a href="privacy.html">Privacy</a> · <a href="https://github.com/Integral2u/SharpMindStudio">GitHub</a></span>
         </div>
     </footer>

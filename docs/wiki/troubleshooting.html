@@ -45,7 +45,7 @@
         <a href="privacy.html">Privacy</a>
     </nav>
     <div class="sidebar-foot">
-        <span class="pill"><span class="dot"></span> 1.1.4</span>
+        <span class="pill"><span class="dot"></span> 1.1.6</span>
         <span>Local-first.<br />GPU when you need it.</span>
         <a class="github-link" href="https://github.com/Integral2u/SharpMindStudio">github.com/Integral2u/SharpMindStudio</a>
     </div>
@@ -175,15 +175,15 @@
                     </tr>
                     <tr>
                         <td><span class="mono">LayerNorm, only RMSNorm</span></td>
-                        <td>Use a LLaMA/Qwen-style base for GPU fine-tuning. GPT-2/BERT bases can still use GPU inference.</td>
+                        <td>Use a LLaMA/Qwen-style dense base for GPU training. GPT-2/BERT bases can still use GPU inference.</td>
                     </tr>
                     <tr>
                         <td><span class="mono">only LoRA adapters are trainable</span></td>
-                        <td>The job is a from-scratch pretrain. It belongs on the CPU; drop the GPU requirement or accept the fallback.</td>
+                        <td>An older GPU engine or a job shape outside the full-model trainer. Update to 1.1.6 for full-model pretraining and LoRA/SFT on supported dense RMSNorm + RoPE/NoPE + gated-FFN models, or use the CPU.</td>
                     </tr>
                     <tr>
-                        <td><span class="mono">MoE</span></td>
-                        <td>MoE training is not supported by the GPU engine. Use the CPU.</td>
+                        <td><span class="mono">MoE / dense FFN / QAT</span></td>
+                        <td>These shapes stay on the CPU training engine; GPU inference still covers dense-GELU models. Use the CPU for training.</td>
                     </tr>
                     <tr>
                         <td>GPU works but training is slow</td>
@@ -291,7 +291,7 @@
 
     <footer>
         <div class="wrap">
-            <span>SharpMind Studio · 1.1.4</span>
+            <span>SharpMind Studio · 1.1.6</span>
             <span><a href="index.html">Wiki</a> · <a href="providers.html">Providers</a> · <a href="privacy.html">Privacy</a> · <a href="../index.html">Home</a></span>
         </div>
     </footer>

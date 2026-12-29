@@ -45,7 +45,7 @@
         <a href="privacy.html">Privacy</a>
     </nav>
     <div class="sidebar-foot">
-        <span class="pill"><span class="dot"></span> 1.1.4</span>
+        <span class="pill"><span class="dot"></span> 1.1.6</span>
         <span>Local-first.<br />GPU when you need it.</span>
         <a class="github-link" href="https://github.com/Integral2u/SharpMindStudio">github.com/Integral2u/SharpMindStudio</a>
     </div>
@@ -63,6 +63,7 @@
             <a href="#remote">Remote runs</a>
             <a href="#progress">Progress and interrupt</a>
             <a href="#splits">Validation and exam splits</a>
+            <a href="#evals">Eval suites</a>
             <a href="#checkpoints">Checkpoints and chat</a>
             <a href="#errors">Accelerator errors</a>
         </aside>
@@ -72,8 +73,9 @@
             <span class="eyebrow">Train</span>
             <h1>Training and fine-tuning</h1>
             <p class="lead">
-                SharpMind has three training jobs. They share the data pipeline, checkpoints and
-                export, but they train different things and use different devices.
+                SharpMind has three training jobs and a reusable eval lab for any packaged model.
+                They share the data pipeline, checkpoints and export, and run on CPU or on a
+                supported GPU shape.
             </p>
 
             <h2 id="modes">Three modes</h2>
@@ -85,12 +87,12 @@
                             <td><strong>New model</strong> (pretrain)</td>
                             <td>Random weights</td>
                             <td>Every weight</td>
-                            <td>No — CPU only</td>
+                            <td>Yes - for supported dense shapes; CPU otherwise</td>
                         </tr>
                         <tr>
                             <td><strong>Improve</strong> (LoRA)</td>
                             <td>Packaged <span class="mono">.smm</span></td>
-                            <td>Small adapters</td>
+                            <td>Small adapters (rank &gt;= 2)</td>
                             <td>Yes, when the base fits</td>
                         </tr>
                         <tr>
@@ -102,25 +104,30 @@
                     </tbody>
                 </table>
             </div>
-            <div class="callout warn">
-                <strong>From-scratch pretraining cannot use the GPU engine.</strong> The GPU
-                trainer is LoRA-only by design. A pretrain that names <span class="mono">ilgpu</span>
-                is refused, then retried on the CPU with a loud log line.
+            <div class="callout">
+                <strong>GPU training covers full models on supported shapes.</strong> The GPU
+                engine trains full weights for dense RMSNorm + RoPE/NoPE + gated-FFN
+                (SwiGLU/GeGLU) models, including from-scratch pretraining as well as LoRA and
+                SFT. LayerNorm, MoE, dense (ungated) FFN, quantization-aware training, untied
+                heads and Q/K norms stay on the CPU. If a job names <span class="mono">ilgpu</span>
+                and the shape is unsupported, the engine refuses it with a reason and Studio
+                retries on the CPU unless <span class="mono">SHARPMIND_ACCELERATOR_FALLBACK=false</span>.
             </div>
 
             <h2 id="gpu">GPU support</h2>
-            <p>The GPU training engine accepts a base model with all of these:</p>
+            <p>The GPU training engine accepts a model with all of these:</p>
             <ul class="checklist">
-                <li>RMSNorm (not LayerNorm) — both in the blocks and the final norm.</li>
+                <li>Dense RMSNorm (not LayerNorm) - both in the blocks and the final norm.</li>
                 <li>RoPE or NoPE positional encoding.</li>
-                <li>Gated FFN (SwiGLU/GeGLU-style), not MoE.</li>
-                <li>An attention layout with <span class="mono">q_proj</span>, <span class="mono">k_proj</span>, <span class="mono">v_proj</span>, <span class="mono">o_proj</span> LoRA targets.</li>
-                <li>A packaged <span class="mono">.smm</span> base. Convert a GGUF first.</li>
+                <li>Gated FFN (SwiGLU/GeGLU-style), not dense (ungated) FFN or MoE.</li>
+                <li>MHA/GQA/MQA attention with <span class="mono">q_proj</span>, <span class="mono">k_proj</span>, <span class="mono">v_proj</span>, <span class="mono">o_proj</span> projections; LoRA needs rank &gt;= 2.</li>
+                <li>A packaged <span class="mono">.smm</span> base for LoRA/SFT (convert a GGUF first), or a compatible job shape for from-scratch pretraining.</li>
             </ul>
             <p>
-                LLaMA/Qwen-style bases satisfy this. GPT-2/BERT-style bases (LayerNorm, dense
-                GELU) do <strong>not</strong> for training, although GPU <em>inference</em> now
-                covers them.
+                LLaMA/Qwen-style dense bases satisfy this. GPT-2/BERT-style bases (LayerNorm,
+                dense GELU) do <strong>not</strong> for training, although GPU <em>inference</em>
+                covers them. Quantization-aware training, MoE, untied LM heads, block/final norm
+                biases and Q/K norms also stay on the CPU engine.
             </p>
             <p>
                 On a supported base the log shows:
@@ -265,6 +272,31 @@ Retrying on the CPU. Set SHARPMIND_ACCELERATOR_FALLBACK=false to fail instead.</
                 validation curve; load the job to see the percentages it actually used.
             </p>
 
+            <h2 id="evals">Eval suites</h2>
+            <p>
+                The <strong>Evals</strong> tab in Training scores any packaged
+                <span class="mono">.smm</span> or <span class="mono">.gguf</span>, including a
+                finished run's export. Suites live under <span class="mono">SharpMind/Evals/Suites</span>
+                as a JSON manifest plus JSONL data. Three task types are supported:
+            </p>
+            <ul class="checklist">
+                <li><strong>Generation</strong> - outputs scored with contains, exact, regex or numeric matching, plus required and forbidden phrases.</li>
+                <li><strong>Multiple choice</strong> - accuracy from continuation log-likelihoods, length-normalized by default.</li>
+                <li><strong>Perplexity</strong> - token-weighted loss, perplexity and bits-per-byte over prose documents.</li>
+            </ul>
+            <p>
+                Each run writes JSON and Markdown reports under
+                <span class="mono">SharpMind/Evals/Results</span>, with per-item outputs,
+                per-task and per-category roll-ups, and bootstrap 95% confidence intervals for
+                accuracy. Studio installs the bundled <span class="mono">starter-core</span> suite
+                on first use; every finished run also has an <strong>Eval</strong> button. In the
+                CLI, use <span class="mono">studio eval list</span>,
+                <span class="mono">studio eval validate &lt;suite.json&gt;</span>, and
+                <span class="mono">studio eval &lt;suite.json&gt; &lt;model&gt;</span> or
+                <span class="mono">--run &lt;run.json&gt;</span>. See
+                <a href="../evals.md">docs/evals.md</a> for the manifest format.
+            </p>
+
             <h2 id="checkpoints">Checkpoints and chat</h2>
             <p>
                 Checkpoints are written under the job's export folder
@@ -315,10 +347,10 @@ Retrying on the CPU. Set SHARPMIND_ACCELERATOR_FALLBACK=false to fail instead.</
             <table>
                 <thead><tr><th>Message</th><th>Meaning</th></tr></thead>
                 <tbody>
-                    <tr><td><span class="mono">only LoRA adapters are trainable in M1</span></td><td>The job is a pretrain. Use Improve/SFT for GPU, or let it fall back to CPU.</td></tr>
+                    <tr><td><span class="mono">only LoRA adapters are trainable in M1</span></td><td>The job shape is outside the GPU trainer. Use a supported dense base, or allow CPU fallback.</td></tr>
+                    <tr><td><span class="mono">QAT / MoE / dense FFN</span></td><td>Quantization-aware training, MoE and dense (ungated) FFN stay on the CPU engine in 1.1.6.</td></tr>
                     <tr><td><span class="mono">LayerNorm, only RMSNorm</span></td><td>The base is GPT-2/BERT-style. Use a LLaMA/Qwen base for GPU training.</td></tr>
                     <tr><td><span class="mono">No CUDA or OpenCL device</span></td><td>The container has no GPU access. Check <span class="mono">--gpus all</span>, the driver and the toolkit.</td></tr>
-                    <tr><td><span class="mono">MoE</span></td><td>MoE training is not supported by the GPU engine.</td></tr>
                     <tr><td>Val split produced no documents</td><td>The corpus is too small for a 64-token window; training continues without a validation curve.</td></tr>
                 </tbody>
             </table>
@@ -333,7 +365,7 @@ Retrying on the CPU. Set SHARPMIND_ACCELERATOR_FALLBACK=false to fail instead.</
 
     <footer>
         <div class="wrap">
-            <span>SharpMind Studio · 1.1.4</span>
+            <span>SharpMind Studio · 1.1.6</span>
             <span><a href="index.html">Wiki</a> · <a href="providers.html">Providers</a> · <a href="privacy.html">Privacy</a> · <a href="../index.html">Home</a></span>
         </div>
     </footer>

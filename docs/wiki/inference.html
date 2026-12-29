@@ -45,7 +45,7 @@
         <a href="privacy.html">Privacy</a>
     </nav>
     <div class="sidebar-foot">
-        <span class="pill"><span class="dot"></span> 1.1.4</span>
+        <span class="pill"><span class="dot"></span> 1.1.6</span>
         <span>Local-first.<br />GPU when you need it.</span>
         <a class="github-link" href="https://github.com/Integral2u/SharpMindStudio">github.com/Integral2u/SharpMindStudio</a>
     </div>
@@ -225,7 +225,9 @@
             </p>
             <ul>
                 <li>Sampling: temperature, top-p, top-k, repetition penalty, max tokens.</li>
-                <li>Context and KV-cache behaviour, where supported by the model shape.</li>
+                <li>Context and KV-cache behaviour, where supported by the model shape. <span class="mono">KVCacherBuilder</span> (f32) is the default; <span class="mono">F16KVCacherBuilder</span> is opt-in and halves KV memory, but speed is model-dependent and f16 rounding can change greedy output at logit ties. Int8, paged and quantized builders remain available.</li>
+                <li>Prompt-lookup drafting: <span class="mono">PromptLookupDraft</span> 0-16 (default off); it speeds repeated text and output stays identical.</li>
+                <li>CPU thread budget: set <span class="mono">SHARPMIND_THREADS</span> (1 to logical processors) before starting Studio or a Compute host.</li>
                 <li>Tool-call recovery: <strong>Strict</strong>, <strong>Lenient</strong> or <strong>Loose</strong>. Chat and Work can use different defaults.</li>
                 <li>Reasoning tags and prompt formatting through the family profile.</li>
             </ul>
@@ -279,7 +281,9 @@ POST /v1/training/jobs</code></pre>
             <ul>
                 <li><strong>One model per process.</strong> Activating another unloads the current one.</li>
                 <li>Chat is OpenAI-compatible with streaming. Tool calling on the Compute API is not there yet.</li>
-                <li>Uploads and training jobs are bearer-token protected; <span class="mono">/health</span> is open.</li>
+                <li>Uploads and training jobs are bearer-token protected; <span class="mono">/health</span> is open. <span class="mono">/health</span> reports the host's default prompt-lookup draft.</li>
+                <li>Batched chat supports Qwen3.5 hybrid Gated DeltaNet and LFM2 short-conv models; prompt-lookup and MTP drafting are disabled when a non-truncatable recurrent cache is present.</li>
+                <li>Optional prompt-lookup extensions on chat/completion requests: <span class="mono">prompt_lookup</span> (true/false) and <span class="mono">prompt_lookup_draft</span> (1-16). Host defaults: <span class="mono">SHARPMIND_PROMPT_LOOKUP=true</span> (6) or <span class="mono">SHARPMIND_PROMPT_LOOKUP_DRAFT=&lt;n&gt;</span>. Off by default; output stays identical.</li>
                 <li>Runpod's proxy has a 100-second response timeout; training returns 202 and is polled, so long jobs are fine.</li>
             </ul>
 
@@ -317,7 +321,7 @@ POST /v1/training/jobs</code></pre>
 
     <footer>
         <div class="wrap">
-            <span>SharpMind Studio · 1.1.4</span>
+            <span>SharpMind Studio · 1.1.6</span>
             <span><a href="index.html">Wiki</a> · <a href="providers.html">Providers</a> · <a href="privacy.html">Privacy</a> · <a href="../index.html">Home</a></span>
         </div>
     </footer>

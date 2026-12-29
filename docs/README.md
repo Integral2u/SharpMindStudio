@@ -38,8 +38,9 @@ docs/
 - Use the existing classes: `.guide-card`, `.steps`, `.checklist`, `.callout`,
   `.table-wrap`, `.badge`, `.pill-row`, `.toc`, `.wiki-layout`.
 - Do not add external fonts, analytics, or CDN scripts. The site is self-contained.
-- Keep the support claims honest: GPU training is LoRA-only; pretraining is CPU;
-  unsupported accelerators fall back to the CPU with a log line.
+- Keep the support claims honest: GPU training covers full-model pretraining, LoRA
+  and SFT for dense RMSNorm + RoPE/NoPE + gated-FFN models; other shapes fall back
+  to the CPU with a log line. GPU inference also covers LayerNorm and dense-GELU models.
 - Redact local paths, usernames, tokens and host addresses from screenshots before
   adding them. The landing-page chat shot is already redacted.
 
