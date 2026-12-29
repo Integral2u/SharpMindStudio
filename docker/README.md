@@ -6,14 +6,14 @@
 | `docker/studio` | Studio web app only | Preview; local-source build works, package build after NuGet publish |
 | `docker/compute` | Compute API only | Preview; local Docker and Runpod instructions included |
 
-Published combined images: `integral2u/sharpmind-server:1.1.5` (CPU) and
-`integral2u/sharpmind-server:1.1.5-gpu` (also moved to the floating `:gpu` tag;
-full from-scratch and LoRA GPU training on Studio 1.1.5 + SharpMind 1.1.5).
-Older tags remain available: `:1.1.4`, `:1.1.4-gpu` (original LoRA-only GPU
-tag) and `:1.1.4.1-gpu` (GPU patch on the Studio 1.1.4 host). The separate
-Compute host image is published as `integral2u/sharpmind-compute:1.1.5` /
-`:latest`; older `:1.1.4` remains available, and the image can be built locally
-from `docker/compute` as `sharpmind-compute:local`.
+Published combined images: `integral2u/sharpmind-server:1.1.6` (CPU) and
+`integral2u/sharpmind-server:1.1.6-gpu` (also moved to the floating `:gpu` tag;
+full from-scratch and LoRA GPU training on Studio 1.1.6 + SharpMind 1.1.6).
+Older tags remain available: `:1.1.5`, `:1.1.5-gpu`, `:1.1.4`, `:1.1.4-gpu`
+and `:1.1.4.1-gpu`. The separate Compute host image is published as
+`integral2u/sharpmind-compute:1.1.6` / `:latest`; older `:1.1.5` / `:1.1.4`
+remain available, and the image can be built locally from `docker/compute` as
+`sharpmind-compute:local`.
 
 All are plain Docker images, so they run on local Docker or any host that
 provides a Docker daemon. The combined `server` image is the one to use for a
@@ -69,8 +69,8 @@ default. The combined image does both behind the same volume.
   In `1.1.5-gpu` and later (`:gpu`) GPU training supports **full from-scratch
   pretraining and LoRA fine-tuning** for RMSNorm + RoPE/NoPE + gated-FFN models;
   the original `1.1.4-gpu` image was LoRA fine-tuning only. The `1.1.4.1-gpu`
-  patch added full training to the Studio 1.1.4 host; `1.1.5-gpu` is the first
-  full Studio 1.1.5 GPU release. LayerNorm, MoE, dense-FFN and
+  patch added full training to the Studio 1.1.4 host; `1.1.6-gpu` is the
+  current full Studio 1.1.6 GPU release. LayerNorm, MoE, dense-FFN and
   quantization-aware training still run on the CPU engine.
 
 ## Build order

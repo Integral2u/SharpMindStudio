@@ -26,6 +26,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   models; `SHARPMIND_THREADS` is inherited automatically by the engine's CPU
   thread budget.
 
+- **1.1.6 Docker images.** `integral2u/sharpmind-server:1.1.6` (CPU),
+  `integral2u/sharpmind-server:1.1.6-gpu` (also moved to `:gpu`; GPU plugin
+  built from SharpMind 1.1.6) and `integral2u/sharpmind-compute:1.1.6` /
+  `:latest` carry Studio 1.1.6 against the published SharpMind 1.1.6 packages.
+  Images label Studio revision `1441f24` and engine revision `fdccb97`;
+  `/health` smoke tests passed on the CPU, GPU and Compute images.
+
 - **Reusable eval suites for training and any packaged model.** Training now has
   an **Evals** tab and every finished run has an **Eval** action. Suites are
   generic JSON/JSONL manifests supporting generation tasks (contains, exact,
