@@ -3,7 +3,7 @@
 # Context is the parent folder that contains SharpMind/ and SharpMind.Studio/:
 #   docker build -f SharpMind.Studio/docker/server/Dockerfile.gpu.local -t sharpmind-server:gpu ..
 #
-# Release 1.1.5: Studio 1.1.5 host on the published SharpMind 1.1.5 packages,
+# Release 1.1.6: Studio 1.1.6 host on the published SharpMind 1.1.6 packages,
 # plus the SharpMind.GPU plugin built from the matching engine source, with
 # full from-scratch pretraining and LoRA fine-tuning (#92).
 #
@@ -41,9 +41,9 @@ WORKDIR /app
 
 # Bump these when building a different release so the published image is
 # self-describing (docker inspect -> Config.Labels).
-ARG SHARPMIND_VERSION=1.1.5
-ARG SHARPMIND_REVISION=46560b4
-ARG SHARPMIND_CORE_REVISION=80d597a
+ARG SHARPMIND_VERSION=1.1.6
+ARG SHARPMIND_REVISION=1441f24
+ARG SHARPMIND_CORE_REVISION=fdccb97
 LABEL org.opencontainers.image.title="SharpMind Server (GPU)" \
       org.opencontainers.image.description="SharpMind Studio web UI and Compute host with the ILGPU CUDA accelerator plugin." \
       org.opencontainers.image.version="${SHARPMIND_VERSION}" \

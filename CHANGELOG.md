@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.1.6.0] - 2026-12-29
+
 ### Added
 
 - **SharpMind 1.1.6 engine handoff support.** Studio now exposes the opt-in

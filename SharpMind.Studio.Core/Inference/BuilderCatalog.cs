@@ -30,9 +30,9 @@ public static class BuilderCatalog
             new("PagedKVCacherBuilder", typeof(PagedKVCacherBuilder), false),
             new("QuantizedKVCacherBuilder", typeof(QuantizedKVCacherBuilder), false),
         };
-        // F16 KV is an opt-in engine 1.1.6 cache. Probe by name so Studio keeps
-        // building against published 1.1.5 packages and exposes it as soon as
-        // the host runs the newer engine assembly.
+        // F16 KV is an opt-in engine 1.1.6 cache. Probe by name so package
+        // builds keep working if the engine assembly predates the cache, and
+        // expose it as soon as the newer engine assembly is present.
         if (TryCreateBuiltInCache("F16KVCacherBuilder") is { } f16)
             caches.Insert(1, f16);
         var generators = new List<GeneratorOption>
